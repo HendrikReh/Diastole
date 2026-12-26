@@ -1,0 +1,241 @@
+//! DIASTOLE: an original vertical shooter across the regions of a living world.
+
+mod about;
+mod arms;
+mod art;
+mod audio;
+mod bindings;
+mod boss;
+mod controls;
+mod design;
+mod fx;
+mod play;
+mod scene;
+mod scores;
+mod settings;
+mod shop;
+mod ui;
+mod voice;
+
+use std::{path::PathBuf, time::Duration};
+
+use bevy::{
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    time::TimeUpdateStrategy,
+    window::{PresentMode, WindowOccluded},
+};
+
+#[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Screen {
+    #[default]
+    Loading,
+    Title,
+    Playing,
+    Paused,
+    /// Reached from the title or from the pause menu, and goes back there.
+    Settings,
+    About,
+    /// The high score table, where a good flight is named.
+    Scores,
+    Shop,
+    GameOver,
+    Victory,
+}
+
+/// Two clocks: the world's, which slows while you hold your breath, and the player's.
+#[derive(Resource, Default)]
+pub struct Clock {
+    pub dt: f32,
+    pub real: f32,
+    pub scale: f32,
+    pub t: f32,
+    pub t_real: f32,
+    pub want_slow: bool,
+}
+
+/// Command-line options, mostly for unattended test runs.
+#[derive(Resource, Clone, Default)]
+pub struct Options {
+    /// Let the autopilot play.
+    pub demo: bool,
+    pub god: bool,
+    pub mute: bool,
+    pub level: usize,
+    pub shots: Option<PathBuf>,
+    pub every: f32,
+    pub quit_after: Option<f32>,
+    pub warp: f32,
+    /// Start with every graft at this level.
+    pub kit: u8,
+    /// Nectar to start with.
+    pub nectar: u32,
+    /// Skip ahead to this cue of the first level.
+    pub at: Option<design::Cue>,
+    pub size: Option<(u32, u32)>,
+    pub uncapped: bool,
+    /// No interface, for pictures.
+    pub bare: bool,
+    /// Presses to make at set times, for walking through menus unattended.
+    pub press: Vec<(f32, String)>,
+}
+
+/// Inside a .app bundle the assets live in Contents/Resources, otherwise in the project, a few folders above the program.
+/// Looked up while running, so that no path of the Mac that built it ends up in the program.
+fn asset_dir() -> String {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let project = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+    let places = exe.ancestors().skip(1).take(4).flat_map(|d| [d.join("Resources/assets"), d.join("assets")]);
+    places.into_iter().find(|p| p.is_dir()).unwrap_or(std::path::Path::new(&project).join("assets")).to_string_lossy().into()
+}
+
+impl Options {
+    /// Nobody is at the keys, so leave their mouse alone and carry on in the background.
+    pub fn unattended(&self) -> bool {
+        self.demo || !self.press.is_empty() || self.quit_after.is_some()
+    }
+}
+
+const HELP: &str = "DIASTOLE
+  --demo              let the autopilot play
+  --level <1-6>       start on a level
+  --god               take no hull damage
+  --mute              start silent
+  --shots <dir>       save screenshots
+  --every <seconds>   screenshot interval (default 5); 0 films every frame at 30 a second
+  --bare              hide the interface
+  --quit-after <s>    exit after this many seconds
+  --warp <x>          run the simulation x times faster
+  --kit <0-4>         start with every graft at this level
+  --nectar <n>        start with this much nectar
+  --at <cue>          skip to the guardian, shop or boss
+  --size <w>x<h>      window size, instead of the display setting
+  --press <list>      press these at these seconds, such as 2:down,3:accept
+  --uncapped          do not wait for the display, to measure speed";
+
+fn options() -> Result<Options, String> {
+    let mut o = Options { every: 5.0, warp: 1.0, ..default() };
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut value = || args.next().ok_or(format!("{a} needs a value"));
+        let number = |v: String| v.parse::<f32>().map_err(|_| format!("not a number: {v}"));
+        match a.as_str() {
+            "--demo" => o.demo = true,
+            "--god" => o.god = true,
+            "--mute" => o.mute = true,
+            "--level" => o.level = (number(value()?)? as usize).saturating_sub(1),
+            "--shots" => o.shots = Some(value()?.into()),
+            "--every" => o.every = number(value()?)?,
+            "--quit-after" => o.quit_after = Some(number(value()?)?),
+            "--warp" => o.warp = number(value()?)?.clamp(0.1, 8.0),
+            "--uncapped" => o.uncapped = true,
+            "--bare" => o.bare = true,
+            "--size" => {
+                let v = value()?;
+                o.size = Some(v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or(format!("not a size: {v}"))?);
+            }
+            "--press" => {
+                for step in value()?.split(',') {
+                    let (at, what) = step.split_once(':').ok_or(format!("not a press: {step}"))?;
+                    o.press.push((number(at.into())?, what.into()));
+                }
+            }
+            "--kit" => o.kit = number(value()?)? as u8,
+            "--nectar" => o.nectar = number(value()?)? as u32,
+            "--at" => {
+                o.at = Some(match value()?.as_str() {
+                    "guardian" => design::Cue::Guardian,
+                    "shop" => design::Cue::Shop,
+                    "boss" => design::Cue::Boss,
+                    v => return Err(format!("unknown cue {v}")),
+                })
+            }
+            _ => return Err(HELP.into()),
+        }
+    }
+    Ok(o)
+}
+
+fn main() -> AppExit {
+    let opts = match options() {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("{e}");
+            return AppExit::from_code(2);
+        }
+    };
+    // Unattended runs look the same on every machine.
+    let mut settings = if opts.demo { settings::Settings::default() } else { settings::Settings::load() };
+    let size = opts.size.unwrap_or(settings::Display::size(1000.0));
+    let film = opts.shots.is_some() && opts.every == 0.0;
+    let mut app = App::new();
+    if film {
+        settings.graphics = settings::Graphics::High;
+        // Every frame counts as a thirtieth of a second, however long saving it takes.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 30.0)));
+    }
+    app.add_plugins(DefaultPlugins.set(AssetPlugin { file_path: asset_dir(), ..default() }).set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "DIASTOLE".into(),
+                resolution: settings::resolution(size),
+                mode: if opts.size.is_some() { default() } else { settings.display.mode() },
+                present_mode: if opts.uncapped { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
+                ..default()
+            }),
+            ..default()
+        }))
+        .insert_resource(opts)
+        .insert_resource(settings)
+        .init_state::<Screen>()
+        .init_resource::<Clock>()
+        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, ui::plugin, shop::plugin, scores::plugin, settings::plugin, voice::plugin))
+        .add_systems(PreUpdate, tick)
+        .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
+        .run()
+}
+
+fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, screen: Res<State<Screen>>, mut c: ResMut<Clock>) {
+    // Clamp long frames so nothing tunnels through a wall after a hitch.
+    let dt = (time.delta_secs() * opts.warp * settings.pace()).min(0.05);
+    let playing = *screen.get() == Screen::Playing;
+    let want = if playing && c.want_slow { design::SLOW } else { 1.0 };
+    c.scale += (want - c.scale) * (1.0 - (-10.0 * dt).exp());
+    if matches!(screen.get(), Screen::Paused | Screen::Settings | Screen::About) {
+        (c.dt, c.real) = (0.0, 0.0);
+        return;
+    }
+    c.real = dt;
+    c.dt = dt * c.scale;
+    c.t += c.dt;
+    c.t_real += dt;
+}
+
+/// Unattended screenshots, timing and exit for test runs.
+fn camera_roll(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<Vec<f32>>, mut covered: MessageReader<WindowOccluded>, mut hidden: Local<bool>, mut exit: MessageWriter<AppExit>) {
+    for c in covered.read() {
+        *hidden = c.occluded;
+        info!("window {}", if c.occluded { "covered: the system stops drawing it" } else { "visible" });
+    }
+    *since += time.delta_secs();
+    *age += time.delta_secs();
+    if let Some(dir) = &opts.shots
+        && *since >= opts.every
+    {
+        *since = 0.0;
+        *n += 1;
+        // A covered window would only yield black pictures.
+        if !*hidden && std::fs::create_dir_all(dir).is_ok() {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(dir.join(format!("shot-{:04}.png", *n))));
+        }
+    }
+    // The first seconds are spent loading and compiling shaders.
+    if *age > 5.0 {
+        frames.push(time.delta_secs() * 1000.0);
+    }
+    if opts.quit_after.is_some_and(|q| *age > q) {
+        frames.sort_by(f32::total_cmp);
+        let at = |q: f32| frames.get((frames.len() as f32 * q) as usize).copied().unwrap_or(0.0);
+        info!("frame times: median {:.1} ms, 99th percentile {:.1} ms, worst {:.1} ms", at(0.5), at(0.99), at(0.9999));
+        exit.write(AppExit::Success);
+    }
+}

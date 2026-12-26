@@ -1,0 +1,237 @@
+//! One input snapshot per frame from keyboard, gamepad or the autopilot.
+
+use bevy::{
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+        mouse::AccumulatedMouseMotion,
+    },
+    prelude::*,
+    window::{CursorGrabMode, CursorOptions},
+};
+
+use crate::{
+    Options, Screen,
+    bindings::{BOMB, BREATH, Bind, DOWN, FIRE, LEFT, RIGHT, UP},
+    design::{COLS, HALF_H, HALF_W, circle_vs_box, column_x},
+    play::{Enemy, Pickup, Player, Run, Shot, Solid},
+    settings::Settings,
+};
+
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct Controls {
+    pub dir: Vec2,
+    /// How far the mouse asks the ship to move this frame.
+    pub mouse: Vec2,
+    pub fire: bool,
+    pub slow: bool,
+    /// True for one frame.
+    pub bomb: bool,
+    // Menu edges, true for one frame.
+    pub up: bool,
+    pub down: bool,
+    pub left: bool,
+    pub right: bool,
+    pub accept: bool,
+    pub sell: bool,
+    pub back: bool,
+    pub pause: bool,
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Controls>()
+        .add_systems(Update, (hold_cursor, announce))
+        .add_systems(PreUpdate, (read.after(bevy::input::InputSystems), autopilot.run_if(in_state(Screen::Playing).and_then(|o: Res<Options>| o.demo))).chain());
+}
+
+/// World units per point the mouse moves, at sensitivity 5.
+const MOUSE_REACH: f32 = 0.032;
+
+fn read(
+    keys: Res<ButtonInput<KeyCode>>,
+    pads: Query<&Gamepad>,
+    clicks: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    settings: Res<Settings>,
+    screen: Res<State<Screen>>,
+    time: Res<Time<Real>>,
+    mut opts: ResMut<Options>,
+    mut out: ResMut<Controls>,
+    mut tilt: Local<Vec2>,
+    window: Single<Entity, With<Window>>,
+    mut typed: MessageWriter<KeyboardInput>,
+) {
+    use KeyCode::*;
+    let hit = |k: &[KeyCode]| keys.any_just_pressed(k.iter().copied());
+    let key = |action: usize| settings.keys[action].code;
+    // The arrows always fly, next to the keys the player has chosen.
+    let axis = |neg: [KeyCode; 2], pos: [KeyCode; 2]| keys.any_pressed(pos) as i8 as f32 - keys.any_pressed(neg) as i8 as f32;
+    let mut c = Controls {
+        dir: vec2(axis([ArrowLeft, key(LEFT)], [ArrowRight, key(RIGHT)]), axis([ArrowDown, key(DOWN)], [ArrowUp, key(UP)])),
+        mouse: Vec2::ZERO,
+        fire: keys.pressed(key(FIRE)),
+        slow: keys.pressed(key(BREATH)),
+        bomb: keys.just_pressed(key(BOMB)),
+        up: hit(&[ArrowUp, key(UP)]),
+        down: hit(&[ArrowDown, key(DOWN)]),
+        left: hit(&[ArrowLeft, key(LEFT)]),
+        right: hit(&[ArrowRight, key(RIGHT)]),
+        accept: hit(&[Enter, NumpadEnter, Space]),
+        sell: hit(&[Backspace]),
+        back: hit(&[Tab]),
+        pause: hit(&[Escape]),
+    };
+    if settings.mouse > 0 && *screen.get() == Screen::Playing && !opts.unattended() {
+        c.mouse = motion.delta * vec2(1.0, -1.0) * MOUSE_REACH * settings.mouse as f32 / 5.0;
+        c.fire |= clicks.pressed(MouseButton::Left);
+        c.slow |= clicks.pressed(MouseButton::Right);
+        c.bomb |= clicks.just_pressed(MouseButton::Middle);
+    }
+    let mut lean = Vec2::ZERO;
+    for p in &pads {
+        use GamepadButton::*;
+        let stick = p.left_stick();
+        if stick.length() > 0.18 {
+            c.dir = stick;
+            lean = stick;
+        } else if p.dpad() != Vec2::ZERO {
+            c.dir = p.dpad();
+        }
+        let [fire, bomb, breath] = settings.pad;
+        c.fire |= p.pressed(fire);
+        c.bomb |= p.just_pressed(bomb);
+        c.slow |= p.pressed(breath);
+        c.up |= p.just_pressed(DPadUp);
+        c.down |= p.just_pressed(DPadDown);
+        c.left |= p.just_pressed(DPadLeft);
+        c.right |= p.just_pressed(DPadRight);
+        c.accept |= p.just_pressed(South);
+        c.sell |= p.just_pressed(West);
+        c.back |= p.just_pressed(East);
+        c.pause |= p.just_pressed(Start);
+    }
+    // A push of the stick is one step in a menu.
+    const PUSH: f32 = 0.6;
+    c.up |= lean.y > PUSH && tilt.y <= PUSH;
+    c.down |= lean.y < -PUSH && tilt.y >= -PUSH;
+    c.right |= lean.x > PUSH && tilt.x <= PUSH;
+    c.left |= lean.x < -PUSH && tilt.x >= -PUSH;
+    *tilt = lean;
+    let now = time.elapsed_secs();
+    opts.bypass_change_detection().press.retain(|(at, what)| {
+        if *at > now {
+            return true;
+        }
+        match what.as_str() {
+            "up" => c.up = true,
+            "down" => c.down = true,
+            "left" => c.left = true,
+            "right" => c.right = true,
+            "accept" => c.accept = true,
+            "sell" => c.sell = true,
+            "back" => c.back = true,
+            "pause" => c.pause = true,
+            "bomb" => c.bomb = true,
+            // Any other key goes in where the real ones do, to try out assigning it.
+            _ => match Bind::read(what) {
+                Some(k) => {
+                    typed.write(KeyboardInput { key_code: k.code, logical_key: Key::Dead(None), state: ButtonState::Pressed, text: None, repeat: false, window: *window });
+                }
+                None => warn!("cannot press {what}"),
+            },
+        }
+        false
+    });
+    *out = c;
+}
+
+/// Plays the game for the attract mode and for unattended test runs: scores a
+/// handful of nearby positions by danger, line of fire and loot.
+fn autopilot(
+    mut out: ResMut<Controls>,
+    run: Res<Run>,
+    player: Query<&Transform, With<Player>>,
+    shots: Query<(&Transform, &Shot)>,
+    enemies: Query<(&Transform, &Enemy)>,
+    solids: Query<(&Transform, &Solid)>,
+    loot: Query<&Transform, With<Pickup>>,
+) {
+    let Ok(t) = player.single() else { return };
+    let me = t.translation.truncate();
+    let speed = run.loadout.speed();
+    let blocked = |p: Vec2| {
+        solids.iter().any(|(st, s)| s.active && circle_vs_box(p, 0.8, st.translation.truncate(), s.half).is_some())
+    };
+    // Which column stays open for longest ahead of us?
+    let clear = |col: usize| {
+        let x = column_x(col);
+        (0..12).take_while(|i| !blocked(vec2(x, me.y + 1.0 + *i as f32 * 1.6))).count() as f32
+    };
+    let lane = (0..COLS)
+        .max_by(|a, b| (clear(*a) - (column_x(*a) - me.x).abs() * 0.12).total_cmp(&(clear(*b) - (column_x(*b) - me.x).abs() * 0.12)))
+        .map_or(0.0, column_x);
+    let tight = (0..12).any(|i| blocked(vec2(me.x, me.y + 1.0 + i as f32)));
+
+    let score = |dir: Vec2| {
+        let mut s = 0.0;
+        for step in [0.12, 0.28, 0.5] {
+            let p = me + dir * speed * step;
+            if p.x.abs() > HALF_W - 1.0 || p.y < -HALF_H + 1.2 || p.y > 2.0 {
+                s -= 14.0;
+            }
+            if blocked(p) {
+                s -= 26.0;
+            }
+            for (st, sh) in shots.iter().filter(|(_, s)| s.foe) {
+                let d = (st.translation.truncate() + sh.vel * step).distance(p);
+                s -= 30.0 * (1.7 - d).max(0.0);
+            }
+            for (et, e) in &enemies {
+                let d = et.translation.truncate().distance(p) - e.radius;
+                s -= 18.0 * (2.4 - d).max(0.0);
+            }
+        }
+        let p = me + dir * speed * 0.3;
+        let aim = enemies
+            .iter()
+            .filter(|(et, e)| !e.armored && et.translation.y > p.y + 1.0 && et.translation.y < HALF_H)
+            .map(|(et, _)| (et.translation.x - p.x).abs())
+            .fold(26.0, f32::min);
+        let treat = loot
+            .iter()
+            .filter(|l| l.translation.y < 5.0 && l.translation.y > -HALF_H + 1.0)
+            .map(|l| l.translation.truncate().distance(p))
+            .fold(20.0, f32::min);
+        s -= aim * 0.55 + treat * 0.5 + (p.y + 7.5).abs() * 0.35;
+        if tight {
+            s -= (p.x - lane).abs() * 4.0;
+        }
+        s
+    };
+    let best = (0..16)
+        .map(|i| Vec2::from_angle(i as f32 / 16.0 * std::f32::consts::TAU))
+        .chain([Vec2::ZERO])
+        .max_by(|a, b| score(*a).total_cmp(&score(*b)))
+        .unwrap_or_default();
+    let near = shots.iter().filter(|(st, s)| s.foe && st.translation.truncate().distance(me) < 3.4).count();
+    out.dir = best;
+    out.fire = true;
+    out.slow = near >= 3 && run.breath > 0.4;
+    // Bombs are for being cornered.
+    out.bomb = near >= 5 && run.bombs > 0;
+}
+
+/// In flight the mouse belongs to the ship. In menus it is a pointer again.
+fn hold_cursor(settings: Res<Settings>, screen: Res<State<Screen>>, opts: Res<Options>, window: Single<(&Window, &mut CursorOptions)>) {
+    let (window, mut cursor) = window.into_inner();
+    let hold = settings.mouse > 0 && window.focused && *screen.get() == Screen::Playing && !opts.unattended();
+    let mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
+    if cursor.grab_mode != mode {
+        cursor.grab_mode = mode;
+        cursor.visible = !hold;
+    }
+}
+
+fn announce(new: Query<&Name, Added<Gamepad>>) {
+    new.iter().for_each(|n| info!("controller: {n}"));
+}

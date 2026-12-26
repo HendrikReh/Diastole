@@ -1,0 +1,21 @@
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
+# Which local database the issues are in
+.beads/metadata.json
+
+# Rust
+/target
+
+# Playtest screenshots
+/shots
+
+# Blender backups
+*.blend1
+
+# The built app
+/dist
+__pycache__/

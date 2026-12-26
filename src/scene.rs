@@ -1,0 +1,607 @@
+//! Camera, lighting, atmosphere and the living landscapes below the action.
+
+use bevy::{
+    anti_alias::smaa::Smaa,
+    camera::Hdr,
+    core_pipeline::tonemapping::Tonemapping,
+    light::{
+        CascadeShadowConfigBuilder, DirectionalLightShadowMap, FogVolume, GeneratedEnvironmentMapLight,
+        NotShadowCaster, NotShadowReceiver, VolumetricFog, VolumetricLight,
+    },
+    pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
+    post_process::{
+        bloom::Bloom,
+        dof::{DepthOfField, DepthOfFieldMode},
+        effect_stack::{ChromaticAberration, Vignette},
+    },
+    ecs::system::SystemParam,
+    math::Affine2,
+    prelude::*,
+    render::view::{ColorGrading, ColorGradingGlobal},
+};
+
+use crate::{
+    Clock, Screen,
+    art::{Art, Flap, Glow, Pulse, Spin, Sway},
+    design::{HALF_H, HALF_W},
+    play::{Player, Run},
+    settings::{Graphics, Settings},
+};
+
+/// Camera height above the play plane, and the field of view that makes the
+/// playfield exactly fill the window height.
+const CAM_Z: f32 = 40.0;
+/// How much the land below softens.
+const FIELD_STOP: f32 = 0.11;
+
+#[derive(Resource, Default)]
+pub struct Shake(pub f32);
+
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Quality {
+    High,
+    Fast,
+}
+
+/// Which region the backdrop shows.
+#[derive(Resource, Default, PartialEq, Clone, Copy)]
+pub struct Theme(pub usize);
+
+/// Liquid lying in the valleys of a landscape.
+#[derive(Clone, Copy, PartialEq)]
+enum Liquid {
+    None,
+    Water,
+    Reef,
+    Bog,
+    Magma,
+}
+
+/// Everything that makes one region look like itself.
+struct Look {
+    fog: Color,
+    haze: Color,
+    haze_density: f32,
+    sun: Color,
+    lux: f32,
+    sky: f32,
+    land: &'static str,
+    liquid: Liquid,
+    /// Model, how many, depth, and scale range.
+    props: &'static [(&'static str, usize, f32, (f32, f32))],
+    clouds: usize,
+    mist: Color,
+    motes: Glow,
+}
+
+/// Depth of the ground below the play plane.
+const GROUND: f32 = -17.0;
+
+fn look(theme: Theme) -> Look {
+    match theme.0 {
+        0 => Look {
+            fog: Color::srgb(0.045, 0.085, 0.045),
+            haze: Color::srgb(0.86, 1.0, 0.62),
+            haze_density: 0.020,
+            sun: Color::srgb(1.0, 0.94, 0.76),
+            lux: 13500.0,
+            sky: 1150.0,
+            land: "land_jungle",
+            liquid: Liquid::Water,
+            props: &[("bg_palm", 7, -8.5, (0.8, 1.15)), ("bg_fern", 9, -13.0, (0.55, 0.95)), ("bg_root", 5, -15.0, (0.8, 1.1)), ("bg_vine", 4, -7.0, (0.8, 1.0))],
+            clouds: 3,
+            mist: Color::srgba(0.62, 0.80, 0.52, 0.10),
+            motes: Glow::Amber,
+        },
+        1 => Look {
+            fog: Color::srgb(0.050, 0.062, 0.034),
+            haze: Color::srgb(0.70, 0.88, 0.55),
+            haze_density: 0.036,
+            sun: Color::srgb(0.88, 0.95, 0.70),
+            lux: 8000.0,
+            sky: 850.0,
+            land: "land_swamp",
+            liquid: Liquid::Bog,
+            props: &[("bg_lily", 11, -16.2, (0.6, 1.0)), ("bg_caps", 7, -12.0, (0.6, 1.0)), ("bg_root", 7, -14.0, (0.8, 1.2)), ("bg_vine", 4, -7.0, (0.8, 1.0))],
+            clouds: 9,
+            mist: Color::srgba(0.42, 0.52, 0.34, 0.34),
+            motes: Glow::Teal,
+        },
+        2 => Look {
+            fog: Color::srgb(0.010, 0.170, 0.240),
+            haze: Color::srgb(0.50, 0.95, 1.0),
+            haze_density: 0.012,
+            sun: Color::srgb(1.0, 0.98, 0.90),
+            lux: 13500.0,
+            sky: 1300.0,
+            land: "land_water",
+            liquid: Liquid::Reef,
+            props: &[("bg_coral", 9, -17.5, (0.8, 1.3)), ("bg_weed", 8, -17.5, (0.7, 1.1)), ("bg_lily", 4, -13.6, (0.6, 0.9))],
+            clouds: 3,
+            mist: Color::srgba(0.45, 0.95, 1.0, 0.10),
+            motes: Glow::Moon,
+        },
+        3 => Look {
+            fog: Color::srgb(0.330, 0.200, 0.120),
+            haze: Color::srgb(1.0, 0.76, 0.46),
+            haze_density: 0.014,
+            sun: Color::srgb(1.0, 0.84, 0.60),
+            lux: 14500.0,
+            sky: 1000.0,
+            land: "land_desert",
+            liquid: Liquid::None,
+            props: &[("skeleton", 2, -13.2, (1.0, 1.15)), ("bg_cactus", 7, -15.6, (0.6, 1.0)), ("bg_skull", 3, -14.6, (0.7, 1.2))],
+            clouds: 4,
+            mist: Color::srgba(1.0, 0.70, 0.40, 0.16),
+            motes: Glow::Amber,
+        },
+        4 => Look {
+            fog: Color::srgb(0.190, 0.300, 0.460),
+            haze: Color::srgb(0.86, 0.93, 1.0),
+            haze_density: 0.022,
+            sun: Color::srgb(1.0, 0.88, 0.70),
+            lux: 15500.0,
+            sky: 800.0,
+            land: "land_mountain",
+            liquid: Liquid::None,
+            props: &[("bg_pines", 11, -14.5, (0.6, 1.05))],
+            clouds: 12,
+            mist: Color::srgba(0.90, 0.95, 1.0, 0.42),
+            motes: Glow::Moon,
+        },
+        _ => Look {
+            fog: Color::srgb(0.100, 0.020, 0.010),
+            haze: Color::srgb(1.0, 0.36, 0.14),
+            haze_density: 0.024,
+            sun: Color::srgb(1.0, 0.72, 0.54),
+            lux: 9500.0,
+            sky: 560.0,
+            land: "land_lava",
+            liquid: Liquid::Magma,
+            props: &[("bg_vent", 7, -16.0, (0.7, 1.2)), ("bg_lobe", 6, -13.5, (0.7, 1.1)), ("bg_skull", 1, -14.0, (0.8, 1.0))],
+            clouds: 9,
+            mist: Color::srgba(0.10, 0.055, 0.05, 0.55),
+            motes: Glow::Ruby,
+        },
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.insert_resource(DirectionalLightShadowMap { size: 4096 })
+        .insert_resource(GlobalAmbientLight::NONE)
+        .insert_resource(ClearColor(Color::BLACK))
+        .insert_resource(Quality::High)
+        .init_resource::<Shake>()
+        .init_resource::<Theme>()
+        .add_systems(Startup, setup)
+        .add_systems(OnExit(Screen::Loading), backdrop)
+        .add_systems(
+            Update,
+            (toggle_quality, apply_quality, retheme, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
+        )
+        .add_systems(PostUpdate, aim_camera.before(TransformSystems::Propagate));
+}
+
+#[derive(Component)]
+struct KeyLight;
+
+fn setup(mut commands: Commands, art: Res<Art>) {
+    commands.spawn((
+        Camera3d::default(),
+        Hdr,
+        Msaa::Off,
+        Transform::from_xyz(0.0, 0.0, CAM_Z),
+        Projection::from(PerspectiveProjection { near: 1.0, far: 140.0, ..default() }),
+        Tonemapping::TonyMcMapface,
+        ColorGrading { global: ColorGradingGlobal { post_saturation: 1.18, ..default() }, ..default() },
+        GeneratedEnvironmentMapLight { environment_map: art.studio.clone(), intensity: 1000.0, ..default() },
+        DistanceFog { falloff: FogFalloff::Linear { start: CAM_Z + 3.0, end: CAM_Z + 50.0 }, ..default() },
+        Bloom { intensity: 0.20, ..Bloom::NATURAL },
+        Smaa::default(),
+        Vignette { intensity: 0.45, ..default() },
+        ChromaticAberration { intensity: 0.0, ..default() },
+    ));
+    commands.spawn((
+        KeyLight,
+        DirectionalLight { shadow_maps_enabled: true, ..default() },
+        Transform::from_xyz(-9.0, 13.0, 17.0).looking_at(Vec3::ZERO, Vec3::Y),
+        CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: 46.0, maximum_distance: 80.0, minimum_distance: 20.0, ..default() }.build(),
+    ));
+}
+
+/// F2 switches by hand. Until then, a machine that stays slow gets the light
+/// version by itself: a steady game matters more than fog.
+fn toggle_quality(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, screen: Res<State<Screen>>, mut settings: ResMut<Settings>, mut q: ResMut<Quality>, mut slow: Local<f32>, mut was: Local<Graphics>) {
+    if settings.graphics != *was {
+        *was = settings.graphics;
+        *slow = 0.0;
+        *q = if *was == Graphics::Fast { Quality::Fast } else { Quality::High };
+        info!("graphics: {:?}", *q);
+    }
+    if settings.graphics == Graphics::Auto && *q == Quality::High && *screen.get() == Screen::Playing {
+        let late = time.delta_secs() > 1.0 / 42.0;
+        *slow = (*slow + if late { time.delta_secs() } else { -time.delta_secs() * 0.5 }).max(0.0);
+        if *slow > 3.0 {
+            *q = Quality::Fast;
+            info!("graphics: Fast, because frames were arriving late (F2 switches back)");
+        }
+    }
+    if keys.just_pressed(KeyCode::F2) {
+        settings.graphics = if *q == Quality::High { Graphics::Fast } else { Graphics::High };
+        settings.save();
+    }
+}
+
+fn apply_quality(
+    mut commands: Commands,
+    q: Res<Quality>,
+    theme: Res<Theme>,
+    cam: Single<Entity, With<Camera3d>>,
+    sun: Single<Entity, With<KeyLight>>,
+    volumes: Query<Entity, With<FogVolume>>,
+) {
+    if !(q.is_changed() || theme.is_changed()) {
+        return;
+    }
+    let mut cam = commands.entity(*cam);
+    for v in &volumes {
+        cam.commands().entity(v).despawn();
+    }
+    if *q == Quality::Fast {
+        cam.remove::<(ScreenSpaceAmbientOcclusion, DepthOfField, VolumetricFog)>();
+        commands.entity(*sun).remove::<VolumetricLight>();
+        return;
+    }
+    cam.insert((
+        ScreenSpaceAmbientOcclusion { quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium, ..default() },
+        // Macro-photography depth: the play plane is sharp, the land below softens.
+        DepthOfField {
+            mode: DepthOfFieldMode::Bokeh,
+            focal_distance: CAM_Z,
+            aperture_f_stops: FIELD_STOP,
+            max_circle_of_confusion_diameter: 14.0,
+            ..default()
+        },
+        VolumetricFog { step_count: 24, ambient_intensity: 0.03, ..default() },
+    ));
+    commands.entity(*sun).insert(VolumetricLight);
+    commands.spawn((
+        FogVolume {
+            fog_color: look(*theme).haze,
+            density_factor: look(*theme).haze_density * 0.45,
+            absorption: 0.12,
+            scattering: 0.42,
+            scattering_asymmetry: 0.35,
+            ..default()
+        },
+        Transform::from_xyz(0.0, 0.0, -14.0).with_scale(Vec3::new(90.0, 60.0, 20.0)),
+    ));
+}
+
+/// A backdrop piece: scrolls at `rate` of the world and wraps after `span`.
+#[derive(Component)]
+struct Drift {
+    rate: f32,
+    span: f32,
+    /// Lands somewhere new, facing a new way, each time it wraps.
+    scatter: bool,
+}
+
+#[derive(Component)]
+struct Backdrop;
+
+fn backdrop(mut commands: Commands, art: Res<Art>, mut meshes: ResMut<Assets<Mesh>>, theme: Res<Theme>) {
+    build_backdrop(&mut commands, &art, &mut meshes, *theme);
+}
+
+fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, theme: Theme) {
+    let look = look(theme);
+    let mut rng = fastrand::Rng::with_seed(40 + theme.0 as u64);
+    // The ground: strips that join seamlessly, all moving at one speed with
+    // everything that stands on them.
+    const STRIPS: usize = 3;
+    const LENGTH: f32 = 32.0;
+    for i in 0..STRIPS {
+        commands.spawn((
+            Backdrop,
+            NotShadowCaster,
+            art.model(look.land),
+            Transform::from_xyz(0.0, (i as f32 - 1.0) * LENGTH, GROUND),
+            Drift { rate: 1.0, span: LENGTH * STRIPS as f32, scatter: false },
+        ));
+    }
+    let surface = match look.liquid {
+        Liquid::None => None,
+        Liquid::Water => Some((art.water.clone(), -0.35)),
+        Liquid::Reef => Some((art.reef.clone(), 3.2)),
+        Liquid::Bog => Some((art.bog.clone(), 0.15)),
+        Liquid::Magma => Some((art.magma.clone(), 0.0)),
+    };
+    if let Some((mat, level)) = surface {
+        let plane = Plane3d::new(Vec3::Z, vec2(48.0, 40.0)).mesh().build().with_generated_tangents();
+        match plane {
+            Ok(mesh) => {
+                // Shadows belong on the bed, not on the surface.
+                commands.spawn((Backdrop, NotShadowCaster, NotShadowReceiver, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat), Transform::from_xyz(0.0, 0.0, GROUND + level)));
+            }
+            Err(e) => warn!("no tangents for the water plane: {e}"),
+        }
+    }
+    for &(model, count, depth, (lo, hi)) in look.props {
+        let span = if model == "skeleton" { 104.0 } else { 78.0 };
+        // The second half stands further out to the sides.
+        for i in 0..count * 2 {
+            let flank = i >= count && !matches!(model, "skeleton" | "bg_vine");
+            if i >= count && !flank {
+                break;
+            }
+            let i = i % count;
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let y = (i as f32 + rng.f32() * 0.6) / count as f32 * span - span / 2.0;
+            let mut t = Transform::from_xyz(side * (2.0 + rng.f32() * 13.0), y, depth + rng.f32() * 0.8)
+                .with_rotation(Quat::from_rotation_z(rng.f32() * std::f32::consts::TAU))
+                .with_scale(Vec3::splat(lo + (hi - lo) * rng.f32()));
+            if model == "skeleton" {
+                t.translation.x = side * 9.0;
+                t.rotation = Quat::from_rotation_z(side * 0.22 + if i % 2 == 0 { 0.0 } else { std::f32::consts::PI });
+            } else if model == "bg_vine" {
+                t.translation.x = side * (21.0 + rng.f32() * 3.0);
+                t.rotation = Quat::from_rotation_z((rng.f32() - 0.5) * 0.7);
+            }
+            if flank {
+                t.translation.x += side * 14.0;
+            }
+            commands.spawn((Backdrop, art.model(model), t, Drift { rate: if depth > -10.0 { 1.12 } else { 1.0 }, span, scatter: !flank && !matches!(model, "skeleton" | "bg_vine") }));
+        }
+    }
+    let puff = (look.clouds > 0).then(|| meshes.add(Rectangle::new(1.0, 1.0)));
+    for (i, puff) in (0..look.clouds).zip(std::iter::repeat(puff).flatten()) {
+        let y = i as f32 / look.clouds as f32 * 70.0 - 35.0;
+        commands
+            .spawn((Backdrop, Transform::from_xyz((rng.f32() - 0.5) * 28.0, y, -7.5 + rng.f32() * 2.5), Visibility::default(), Drift { rate: 1.3, span: 70.0, scatter: true }))
+            .with_children(|c| {
+                for k in 0..4 {
+                    let size = vec3(11.0 + rng.f32() * 9.0, 8.0 + rng.f32() * 6.0, 1.0);
+                    c.spawn((
+                        NotShadowCaster,
+                        Mesh3d(puff.clone()),
+                        MeshMaterial3d(art.cloud.clone()),
+                        Transform::from_xyz((k as f32 - 1.5) * 3.6, (rng.f32() - 0.5) * 5.0, k as f32 * 0.4)
+                            .with_rotation(Quat::from_rotation_z(rng.f32() * std::f32::consts::TAU))
+                            .with_scale(size),
+                    ));
+                }
+            });
+    }
+}
+
+fn retheme(
+    mut commands: Commands,
+    theme: Res<Theme>,
+    art: Res<Art>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    old: Query<Entity, With<Backdrop>>,
+    cam: Single<(&mut DistanceFog, &mut GeneratedEnvironmentMapLight)>,
+    mut sun: Single<&mut DirectionalLight, With<KeyLight>>,
+    mut clear: ResMut<ClearColor>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut worn: Local<Option<Theme>>,
+) {
+    if *worn == Some(*theme) {
+        return;
+    }
+    let look = look(*theme);
+    let (mut fog, mut sky) = cam.into_inner();
+    fog.color = look.fog;
+    sky.intensity = look.sky;
+    clear.0 = look.fog;
+    if let Some(mut m) = mats.get_mut(&art.cloud) {
+        m.base_color = look.mist;
+    }
+    sun.color = look.sun;
+    sun.illuminance = look.lux;
+    if worn.is_some() {
+        old.iter().for_each(|e| commands.entity(e).despawn());
+        build_backdrop(&mut commands, &art, &mut meshes, *theme);
+    }
+    *worn = Some(*theme);
+}
+
+fn drift(clock: Res<Clock>, run: Option<Res<Run>>, mut q: Query<(&mut Transform, &Drift)>) {
+    // The land keeps passing while a boss holds the map.
+    let speed = run.map_or(1.6, |r| r.scroll_speed.max(1.4));
+    for (mut t, d) in &mut q {
+        t.translation.y -= speed * d.rate * clock.dt;
+        if t.translation.y < -d.span / 2.0 {
+            t.translation.y += d.span;
+            if d.scatter {
+                t.translation.x = t.translation.x.signum() * (2.0 + fastrand::f32() * 13.0);
+                t.rotate_z(fastrand::f32() * std::f32::consts::TAU);
+            }
+        }
+    }
+}
+
+/// Slides the liquids' ripples along with the land, plus a current of their own.
+fn flow(clock: Res<Clock>, run: Option<Res<Run>>, art: Res<Art>, theme: Res<Theme>, mut mats: ResMut<Assets<StandardMaterial>>, mut at: Local<f32>) {
+    let (mat, scale) = match look(*theme).liquid {
+        Liquid::None => return,
+        Liquid::Water => (&art.water, 3.0),
+        Liquid::Reef => (&art.reef, 3.0),
+        Liquid::Bog => (&art.bog, 3.0),
+        Liquid::Magma => (&art.magma, 6.0),
+    };
+    // The plane is 80 units across and its texture repeats `scale` times.
+    *at = (*at + run.map_or(1.6, |r| r.scroll_speed.max(1.4)) * clock.dt * scale / 80.0).fract();
+    let sway = 0.05 * (clock.t * 0.4).sin();
+    if let Some(mut m) = mats.get_mut(mat) {
+        m.uv_transform = Affine2::from_scale_angle_translation(Vec2::splat(scale), 0.0, vec2(sway, -*at));
+    }
+}
+
+/// Everything soft: petals rock, glands and lungs swell.
+fn breathe(clock: Res<Clock>, mut sways: Query<(&mut Transform, &Sway), Without<Pulse>>, mut pulses: Query<(&mut Transform, &Pulse)>) {
+    for (mut t, s) in &mut sways {
+        let a = clock.t * s.rate + s.phase;
+        t.rotation = Quat::from_rotation_z(0.075 * a.sin()) * s.rest * Quat::from_rotation_x(0.10 * (a * 0.83 + 1.0).sin());
+    }
+    for (mut t, p) in &mut pulses {
+        // A quick swell and a slower release, like a heartbeat.
+        let b = (clock.t * p.rate + p.phase).sin().max(0.0).powi(3);
+        t.scale = Vec3::splat(1.0 + 0.075 * b);
+    }
+}
+
+fn turn_parts(
+    clock: Res<Clock>,
+    mut spins: Query<(&mut Transform, &Spin), Without<Flap>>,
+    mut flaps: Query<(&mut Transform, &Flap)>,
+) {
+    for (mut t, s) in &mut spins {
+        t.rotate_local_z(s.0 * clock.dt);
+    }
+    for (mut t, f) in &mut flaps {
+        t.rotation = Quat::from_rotation_y(f.0.signum() * (0.25 - 0.75 * (f.0.abs() * clock.t).sin()));
+    }
+}
+
+/// Pollen, fireflies, spray or embers hanging in the light.
+#[derive(Component)]
+struct Mote(Vec3);
+
+fn motes(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    theme: Res<Theme>,
+    art: Res<Art>,
+    mut q: Query<(Entity, &mut Transform, &Mote)>,
+) {
+    if theme.is_changed() {
+        q.iter().for_each(|(e, ..)| commands.entity(e).despawn());
+        for _ in 0..50 {
+            let z = -16.0 + fastrand::f32() * 20.0;
+            commands.spawn((
+                Mote(Vec3::new(fastrand::f32() - 0.5, -0.8 - fastrand::f32() * 1.6, 0.0)),
+                NotShadowCaster,
+                Mesh3d(art.orb.clone()),
+                art.glow(look(*theme).motes),
+                Transform::from_xyz((fastrand::f32() - 0.5) * 34.0, (fastrand::f32() - 0.5) * 34.0, z)
+                    .with_scale(Vec3::splat(0.06 + fastrand::f32() * 0.09)),
+            ));
+        }
+        return;
+    }
+    for (_, mut t, e) in &mut q {
+        let sway = (clock.t * 0.9 + t.translation.z * 3.0).sin() * 0.4;
+        t.translation += (e.0 + Vec3::X * sway) * clock.dt;
+        if t.translation.y < -18.0 {
+            t.translation.y += 36.0;
+        }
+    }
+}
+
+/// A painted room right in front of the camera. It hides the world while the player is in the
+/// Grafter's Hollow or looks at the high scores, and whatever stands in it is a child as well.
+#[derive(Component)]
+pub struct Stage;
+
+#[derive(SystemParam)]
+pub struct Painter<'w, 's> {
+    pub commands: Commands<'w, 's>,
+    pub art: Res<'w, Art>,
+    window: Single<'w, 's, &'static Window>,
+    cam: Single<'w, 's, Entity, With<Camera3d>>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    mats: ResMut<'w, Assets<StandardMaterial>>,
+}
+
+impl Painter<'_, '_> {
+    /// Half of what the camera sees at this distance.
+    pub fn view(&self, distance: f32) -> Vec2 {
+        let aspect = self.window.width() / self.window.height().max(1.0);
+        let half = HALF_H.max(HALF_W / aspect) / CAM_Z * distance;
+        vec2(half * aspect, half)
+    }
+
+    /// Paints the backdrop so that it covers the window, and returns half its size as seen at `distance`.
+    pub fn backdrop(&mut self, picture: &str, tint: LinearRgba, distance: f32) -> Vec2 {
+        const FAR: f32 = 15.0;
+        let view = self.view(FAR) * 1.01;
+        let half = Vec2::new(16.0 / 9.0, 1.0) * view.y.max(view.x * 9.0 / 16.0);
+        self.quad(picture, tint, half, vec3(0.0, 0.0, -FAR));
+        half / FAR * distance
+    }
+
+    /// One unlit picture, `at` relative to the camera.
+    pub fn quad(&mut self, picture: &str, tint: LinearRgba, half: Vec2, at: Vec3) -> Entity {
+        let mat = self.mats.add(StandardMaterial {
+            base_color: tint.into(),
+            base_color_texture: Some(self.art.picture(picture)),
+            unlit: true,
+            fog_enabled: false,
+            alpha_mode: if picture == "hollow" { AlphaMode::Opaque } else { AlphaMode::Blend },
+            ..default()
+        });
+        let mesh = self.meshes.add(Rectangle::from_size(half * 2.0));
+        self.commands.spawn((Stage, NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at), ChildOf(*self.cam))).id()
+    }
+
+    /// Something that stands in the room.
+    pub fn prop(&mut self, bundle: impl Bundle) -> Entity {
+        self.commands.spawn((Stage, bundle, ChildOf(*self.cam))).id()
+    }
+}
+
+/// The lens focuses on the play plane, or on the stage while there is one.
+fn focus(stage: Query<(), With<Stage>>, mut lens: Query<&mut DepthOfField>) {
+    let (distance, stop) = if stage.is_empty() { (CAM_Z, FIELD_STOP) } else { (12.0, 16.0) };
+    for mut l in &mut lens {
+        if l.focal_distance != distance {
+            (l.focal_distance, l.aperture_f_stops) = (distance, stop);
+        }
+    }
+}
+
+/// Frames the playfield at any window shape, follows the ship slightly for
+/// parallax, and applies screen shake.
+fn aim_camera(
+    time: Res<Time>,
+    clock: Res<Clock>,
+    mut shake: ResMut<Shake>,
+    player: Query<&Transform, (With<Player>, Without<Camera>)>,
+    cam: Single<(&mut Transform, &mut Projection, &Camera, &mut ChromaticAberration, &mut Vignette)>,
+    mut lean: Local<Vec2>,
+) {
+    let (mut t, mut proj, camera, mut fringe, mut rim) = cam.into_inner();
+    let aspect = camera.logical_viewport_size().map_or(1.0, |s| s.x / s.y.max(1.0));
+    let half = HALF_H.max(HALF_W / aspect);
+    if let Projection::Perspective(p) = &mut *proj {
+        let fov = 2.0 * (half / CAM_Z).atan();
+        if (p.fov - fov).abs() > 1e-4 {
+            p.fov = fov;
+        }
+    }
+    let dt = time.delta_secs();
+    let target = player.single().map_or(Vec2::ZERO, |p| p.translation.truncate() * vec2(0.08, 0.06));
+    let l = *lean;
+    *lean = l + (target - l) * (1.0 - (-4.0 * dt).exp());
+    shake.0 = (shake.0 - 1.7 * dt).max(0.0);
+    let s = shake.0 * shake.0;
+    let e = time.elapsed_secs() * 31.0;
+    let jolt = vec3((e * 1.1).sin(), (e * 1.7 + 1.0).sin(), 0.0) * s * 0.7;
+    // The eye moves and keeps looking at the centre of the play plane, so the
+    // layers slide against each other without the field itself shifting.
+    t.translation = lean.extend(CAM_Z) + jolt;
+    t.look_at(jolt * 0.6, Vec3::Y);
+    // Slowed time splits the light at the edges of the lens and lets them glow like the breath bar.
+    let held = if clock.scale < 0.9 { 1.0 } else { 0.0 };
+    let want = if clock.scale < 0.9 { 0.012 } else { 0.0 } + s * 0.01;
+    let ease = 1.0 - (-9.0 * dt).exp();
+    fringe.intensity += (want - fringe.intensity) * ease;
+    let (dark, teal) = (Vec3::ZERO, vec3(0.005, 0.20, 0.17));
+    let c = rim.color.to_linear().to_vec3();
+    rim.color = LinearRgba::from_vec3(c + (dark.lerp(teal, held) - c) * ease).into();
+    rim.intensity += (0.45 + 0.15 * held - rim.intensity) * ease;
+    // Low is a narrow rim: the shots to dodge stay as clear as before.
+    rim.smoothness += (5.0 - 4.5 * held - rim.smoothness) * ease;
+}

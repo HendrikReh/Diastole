@@ -1,0 +1,137 @@
+# Diastole
+
+**[Project page](https://hendrikreh.github.io/Diastole/)** · **[Controls and help](https://hendrikreh.github.io/Diastole/help.html)** · **[Changelog](CHANGELOG.md)**
+
+A vertical shooter over a living world, for Apple silicon Macs. Written in Rust with [Bevy](https://bevy.org) 0.20, with
+every model grown by a script in Blender.
+
+You are a samara, a winged seed. Something is choking the heart of the world, and you fly there over six regions: jungle,
+swamp, reef, desert, mountains and lava. The field fills the whole wide picture, so there is usually more than one way
+through. Collect nectar and have the Grafter turn it into rockets, a laser, drones, bombs and a shield. When it gets too
+tight, hold your breath: the world slows down, and you do not.
+
+[![A samara fires a laser past the ribs of a dinosaur skeleton in the desert](pages/assets/desert.webp)](https://hendrikreh.github.io/Diastole/)
+
+| The Canopy | The Drowned Wood |
+| --- | --- |
+| ![Fern crowns and roots far below the ship](pages/assets/jungle.webp) | ![Dark water between round pads, a guardian blooms ahead](pages/assets/swamp.webp) |
+| **The Reef** | **The Bone Desert** |
+| ![Branching coral under clear blue water](pages/assets/reef.webp) | ![A skeleton half buried in rippled sand](pages/assets/desert.webp) |
+| **The High Ridge** | **The Lava Field** |
+| ![Snowy walls and clouds over a mountain range](pages/assets/mountains.webp) | ![Black crust with glowing cracks](pages/assets/lava.webp) |
+
+Every texture, sound and piece of music is synthesized. The game plays offline, has no account and sends nothing.
+
+## Install
+
+**[Download Diastole for Mac](https://github.com/HendrikReh/Diastole/releases/latest)**, unzip it and move it to your
+applications. It needs a Mac with Apple silicon and is signed and notarized by Apple.
+
+Or build it yourself. That takes Apple’s command line tools (`xcode-select --install`) and Rust 1.97.1 or newer from
+[rustup.rs](https://rustup.rs). Blender is only needed to change the models or sounds.
+
+```bash
+git clone https://github.com/HendrikReh/Diastole.git
+cd Diastole
+./tools/package.sh
+open dist/Diastole.app
+```
+
+The first build compiles the Bevy engine and takes several minutes. An app you build yourself is signed only for the Mac that
+built it.
+
+Developed and tested on macOS 27.3 with an M4 Pro.
+
+## Play
+
+| | Keyboard | Mouse | PS5 controller |
+| --- | --- | --- | --- |
+| Fly | Arrow keys or W, A, S, D | Move it | Left stick or D-pad |
+| Fire, hold for rapid fire | Space | Left button | ✕ |
+| Bomb | B | Middle button | R1 |
+| Hold your breath | Left Shift | Right button | L1 |
+| Pause | Esc | | Options |
+| Choose, back | Enter, Esc | Click | ✕, ○ |
+| Give an upgrade back | Backspace | | □ |
+| Sound off | M | | |
+
+Connect the controller with a USB cable, before or during the game. Bluetooth and controllers from other makers should work
+as well, but nobody has tried yet.
+
+**Upgrades.** The Grafter’s Hollow opens twice in every region, halfway and after the boss. It sells a stronger gun, a
+spread, a rear gun, rockets, a laser, drones, bombs, a shield that grows back, a faster engine, more breath, repairs and
+lives, each with a picture, and shows on your ship what you are about to buy. Give an upgrade back and you get half of
+its price. Shooting down a whole formation leaves a capsule with a random gift, sometimes a gun level.
+
+**Walls** push the ship along. If it has nowhere left to go, between a wall and the edge of the picture, it is crushed.
+
+**High scores.** The ten best flights are kept with a name, the region they reached and the game speed.
+
+**Settings** are on the title screen and in the pause menu:
+
+- a wide window or the full screen
+- graphics, which drop from high to fast by themselves if your Mac cannot keep up
+- volumes for music, effects and the voice that announces regions, bosses and upgrades
+- the game speed, from 75 to 200 percent. Every point counts as many times as the game is fast
+- god mode: nothing harms the ship and every upgrade is free, but the flight does not count for the high scores
+- the sensitivity of the mouse, and which key or button does what
+
+**About** on the title screen has the version, and a button that copies what a bug report needs.
+
+Your high scores and your settings are in `~/Library/Application Support/Diastole`.
+
+## Change things
+
+| Path | What |
+| --- | --- |
+| `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |
+| `assets/levels/` | The six regions as text files. [How they work](assets/levels/README.md) |
+| `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs, drones and shield |
+| `src/boss.rs` | Guardians and bosses |
+| `src/scene.rs` | Camera, light, water, fog and the land of each region |
+| `src/art.rs`, `src/fx.rs` | Models and materials; explosions and sparks |
+| `src/ui.rs`, `src/about.rs` | Title, menus, settings and end screens; what the About dialog and the bug report say |
+| `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
+| `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
+| `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
+| `tools/make_models.py`, `tools/make_textures.py` | Grow the models and the surfaces |
+| `tools/make_pictures.py` | Renders the pictures in the shop and the high scores from those models |
+| `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
+| `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
+| `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |
+| `AGENTS.md` | Rules and facts for coding agents. `CLAUDE.md` only imports it |
+| `pages/` | Project page and help. GitHub publishes it after a push to `main` that changes it |
+
+`cargo run --release` starts the game from the source. The scripts for models, textures and audio run inside Blender 5.3:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/make_models.py
+```
+
+The announcer was recorded with the open speech model [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M).
+`tools/make_voice.py` says what it needs.
+
+## Test
+
+```bash
+cargo test
+```
+
+The game can also play itself. This flies over the desert for half a minute and saves a picture every three seconds:
+
+```bash
+cargo run --release -- --demo --god --level 4 --kit 2 --shots shots/desert --every 3 --quit-after 30
+```
+
+`cargo run --release -- --help` lists all options.
+
+## Licence
+
+© 2026 Hendrik Reh. The source is public, and the game is free for noncommercial use under the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). You may play it, read it, change it and share it, with or without your
+changes, as long as nobody makes money with it. Pass the licence and its "Required Notice" line on with every copy. This
+covers everything in this repository: code, models, pictures, sounds, music, voices and texts.
+
+Bevy and the other libraries the build downloads have their own licences, and so does Kokoro-82M (Apache 2.0), which is not
+part of this repository. The app carries their texts in `Third-party licences.txt`, next to its assets. The marked sections at the end of `AGENTS.md` and the folders `.agents`, `.beads`, `.codex` and
+`.cursor` come from the issue tracker [Beads](https://github.com/gastownhall/beads) and are under its MIT licence.

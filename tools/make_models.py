@@ -1,0 +1,1232 @@
+"""Grows every DIASTOLE model and writes assets/models/*.glb.
+
+Run:  Blender -b --factory-startup -P tools/make_models.py [-- --sheet out.png]
+
+Conventions shared with the game:
+  * Models are authored in game space: +X right, +Y up-screen, +Z to camera,
+    and exported without the glTF Y-up conversion.
+  * Materials carry only a name. The game maps names to shared PBR materials
+    (the surfaces from make_textures.py and "glow_*" bioluminescence).
+  * Vertex colour tints the shared texture: a base-to-tip gradient, darkened in
+    creases, so one petal texture serves every flower.
+  * Node names animate: "spin_<turns/s>_*" turns about local Z,
+    "flap_<hz>_*" beats about local Y, "sway_<hz>_*" rocks about local Z and
+    "pulse_<hz>_*" breathes in scale.
+"""
+import math
+import os
+import random
+import sys
+
+import bmesh
+import bpy
+from mathutils import Matrix, Vector, noise
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "assets", "models")
+os.makedirs(OUT, exist_ok=True)
+TAU, PI = math.tau, math.pi
+WHITE = (1, 1, 1)
+
+# Preview colours for the contact sheet: colour, roughness, emission.
+MATS = {
+    "bark": ((0.30, 0.20, 0.13), 0.8, 0), "moss": ((0.13, 0.26, 0.06), 0.9, 0), "flesh": ((0.62, 0.20, 0.18), 0.3, 0),
+    "petal": ((0.92, 0.90, 0.88), 0.5, 0), "chitin": ((0.12, 0.24, 0.30), 0.25, 0), "pith": ((0.82, 0.76, 0.66), 0.6, 0),
+    "resin": ((0.85, 0.40, 0.06), 0.12, 0), "sand": ((0.80, 0.58, 0.35), 0.85, 0), "rock": ((0.38, 0.37, 0.36), 0.8, 0),
+    "snow": ((0.92, 0.95, 1.0), 0.6, 0), "bone": ((0.90, 0.84, 0.70), 0.6, 0), "lava": ((0.9, 0.16, 0.02), 0.6, 1.5), "glow_amber": ((1.0, 0.50, 0.10), 0.4, 5), "glow_teal": ((0.10, 0.90, 0.80), 0.4, 5),
+    "glow_ruby": ((1.0, 0.07, 0.10), 0.4, 5), "glow_moon": ((0.60, 0.75, 1.0), 0.4, 5),
+}
+
+
+def material(name):
+    m = bpy.data.materials.get(name)
+    if m:
+        return m
+    color, rough, emit = MATS[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    vc = nt.nodes.new("ShaderNodeVertexColor")
+    vc.layer_name = "Col"
+    mul = nt.nodes.new("ShaderNodeVectorMath")
+    mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = color
+    nt.links.new(vc.outputs[0], mul.inputs[0])
+    nt.links.new(mul.outputs[0], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = rough
+    if emit:
+        b.inputs["Emission Color"].default_value = (*color, 1)
+        b.inputs["Emission Strength"].default_value = emit
+    return m
+
+
+def lerp(a, b, t):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def fbm(p, freq, seed=0.0, octaves=4):
+    """Fractal noise in roughly -1..1."""
+    return noise.fractal(Vector(p) * freq + Vector((seed * 7.3, seed * 3.1, seed * 5.7)), 1.0, 2.0, octaves)
+
+
+def polar(r, a, z=0.0):
+    return Vector((r * math.cos(a), r * math.sin(a), z))
+
+
+def spline(pts, n):
+    """Catmull-Rom through the points."""
+    p = [Vector(q) for q in pts]
+    p = [p[0] * 2 - p[1]] + p + [p[-1] * 2 - p[-2]]
+    out = []
+    for i in range(n + 1):
+        u = i / n * (len(p) - 3)
+        k = min(int(u), len(p) - 4)
+        t = u - k
+        a, b, c, d = p[k:k + 4]
+        out.append(0.5 * ((2 * b) + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return out
+
+
+def ramp(vals, t):
+    x = t * (len(vals) - 1)
+    i = min(int(x), len(vals) - 2)
+    return vals[i] + (vals[i + 1] - vals[i]) * (x - i)
+
+
+def euler(r):
+    return Matrix.Rotation(r[2], 4, "Z") @ Matrix.Rotation(r[1], 4, "Y") @ Matrix.Rotation(r[0], 4, "X")
+
+
+class Part:
+    """One glTF node. Primitives accumulate into a single multi-material mesh."""
+
+    def __init__(self, name="body", at=(0, 0, 0)):
+        self.name, self.at = name, Vector(at)
+        self.bm = bmesh.new()
+        self.col = self.bm.loops.layers.color.new("Col")
+        self.uv = self.bm.loops.layers.uv.new("UVMap")
+        self.slots = []
+
+    def add(self, mat, verts, faces, tint=None, uvs=None, at=(0, 0, 0), rot=(0, 0, 0)):
+        """verts are points; tint is one colour or one per vertex; uvs one per vertex or None."""
+        if mat not in self.slots:
+            self.slots.append(mat)
+        idx, m = self.slots.index(mat), Matrix.Translation(at) @ euler(rot)
+        vs = [self.bm.verts.new(m @ Vector(v)) for v in verts]
+        for f in faces:
+            try:
+                face = self.bm.faces.new([vs[i] for i in f])
+            except ValueError:
+                continue
+            face.material_index, face.smooth = idx, True
+            for l, i in zip(face.loops, f):
+                c = tint[i] if isinstance(tint, list) else (tint or WHITE)
+                l[self.col] = (*c, 1)
+                # u = -999 marks "project me later".
+                l[self.uv].uv = uvs[i] if uvs else (-999, 0)
+        return self
+
+    def blob(self, mat, r, at=(0, 0, 0), scale=(1, 1, 1), amp=0.12, freq=1.6, seed=0.0, tint=None, tip=None, ribs=0, rib=0.08,
+             rot=(0, 0, 0), sub=4):
+        """A sphere sculpted by fractal noise; `ribs` cuts lengthwise furrows about Y."""
+        bm = bmesh.new()
+        bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1)
+        verts, cols = [], []
+        for v in bm.verts:
+            n = v.co.normalized()
+            k = 1 + amp * fbm(n, freq, seed)
+            if ribs:
+                k *= 1 + rib * math.cos(ribs * math.atan2(n.x, n.z)) * (1 - n.y * n.y)
+            verts.append(Vector((n.x * scale[0], n.y * scale[1], n.z * scale[2])) * r * k)
+            cols.append(lerp(tint or WHITE, tip or tint or WHITE, n.y * 0.5 + 0.5))
+        faces = [[v.index for v in f.verts] for f in bm.faces]
+        bm.free()
+        return self.add(mat, verts, faces, cols, at=at, rot=rot)
+
+    def tube(self, mat, pts, radii, n=12, amp=0.10, freq=1.4, seed=0.0, tint=None, tip=None, at=(0, 0, 0), rot=(0, 0, 0), steps=None):
+        """A tendril: rounded, noisy tube swept along a spline."""
+        steps = steps or max(8, 7 * (len(pts) - 1))
+        path = spline(pts, steps)
+        verts, cols, uvs, faces = [], [], [], []
+        t0 = (path[1] - path[0]).normalized()
+        side = t0.orthogonal().normalized()
+        length = 0.0
+        for i, p in enumerate(path):
+            t = (path[min(i + 1, steps)] - path[max(i - 1, 0)]).normalized()
+            side = (side - t * side.dot(t)).normalized()
+            up = t.cross(side)
+            u = i / steps
+            r = ramp(radii, u) * (min(1.0, math.sqrt(max(0.02, 1 - (1 - min(1, u * steps / 1.6)) ** 2))))
+            length += (p - path[i - 1]).length if i else 0
+            for j in range(n + 1):
+                a = TAU * j / n
+                d = side * math.cos(a) + up * math.sin(a)
+                verts.append(p + d * r * (1 + amp * fbm(p + d * r, freq / max(0.15, ramp(radii, 0)) * 0.4, seed)))
+                cols.append(lerp(tint or WHITE, tip or tint or WHITE, u))
+                uvs.append((length / 3.0, j / n * max(0.12, r * 2)))
+        for i in range(steps):
+            for j in range(n):
+                a, b = i * (n + 1) + j, (i + 1) * (n + 1) + j
+                faces.append((a, a + 1, b + 1, b))
+        for i, p, rev in ((0, path[0], True), (steps, path[-1], False)):
+            c = len(verts)
+            verts.append(p)
+            cols.append(cols[i * (n + 1)])
+            uvs.append(uvs[i * (n + 1)])
+            for j in range(n):
+                a = i * (n + 1) + j
+                faces.append((c, a + 1, a) if rev else (c, a, a + 1))
+        return self.add(mat, verts, faces, cols, uvs, at, rot)
+
+    def petal(self, mat, length, width, at=(0, 0, 0), rot=(0, 0, 0), curl=0.0, cup=0.25, ruffle=0.04, waves=5, belly=0.62,
+              thick=0.035, tint=None, tip=None, vein=0.03, nu=20, nv=10, seed=0.0):
+        """A leaf, petal or wing growing along +Y from the origin."""
+        top, cols, uvs = [], [], []
+        for i in range(nu + 1):
+            u = i / nu
+            w = width * math.sin(PI * min(1.0, 0.04 + 0.96 * u) ** (math.log(0.5) / math.log(belly))) ** 0.75 if 0 < u < 1 else width * 0.10 * (1 - u)
+            for j in range(nv + 1):
+                v = j / nv * 2 - 1
+                rib = vein * (math.exp(-(v * 6) ** 2) + 0.45 * max(0, math.cos((u * 7 - abs(v) * 2.2) * TAU)) ** 6 * (1 - abs(v)))
+                z = curl * u * u * length + cup * width * v * v * (1 - 0.4 * u) + rib
+                z += ruffle * abs(v) ** 2 * math.sin(u * waves * TAU + seed + v) + 0.02 * fbm((u * 3, v, seed), 1.5, seed)
+                top.append(Vector((v * w, u * length, z)))
+                edge = 1 - 0.18 * abs(v) ** 3
+                c = lerp(tint or WHITE, tip or tint or WHITE, min(1, u * 0.8 + 0.25 * abs(v)))
+                cols.append(tuple(x * edge * (1 - 0.16 * rib / max(vein, 1e-6)) for x in c))
+                uvs.append((v * w / 3 + 0.5, u * length / 3))
+        k = len(top)
+        verts = top + [p - Vector((0, 0, thick)) for p in top]
+        idx = lambda i, j: i * (nv + 1) + j
+        faces = []
+        for i in range(nu):
+            for j in range(nv):
+                q = (idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j))
+                faces += [q, tuple(x + k for x in reversed(q))]
+        rim = [idx(0, j) for j in range(nv + 1)] + [idx(i, nv) for i in range(1, nu + 1)] + [idx(nu, j) for j in range(nv - 1, -1, -1)] + [idx(i, 0) for i in range(nu - 1, 0, -1)]
+        for a, b in zip(rim, rim[1:] + rim[:1]):
+            faces.append((b, a, a + k, b + k))
+        return self.add(mat, verts, faces, cols + cols, uvs + uvs, at, rot)
+
+    def dish(self, mat, profile, at=(0, 0, 0), rot=(0, 0, 0), n=72, amp=0.05, freq=1.0, seed=0.0, lobes=0, lobe=0.05, tint=None, tip=None):
+        """Revolved (radius, z) profile with wobble and optional lobed rim."""
+        rmax = max(r for r, _ in profile)
+        verts, cols, faces = [], [], []
+        for k, (r, z) in enumerate(profile):
+            for i in range(n):
+                a = TAU * i / n
+                q = r * (1 + lobe * math.cos(lobes * a) * (r / rmax) ** 2) if lobes else r
+                p = polar(q, a, z)
+                d = 1 + amp * fbm(p, freq, seed)
+                verts.append(Vector((p.x * d, p.y * d, z + amp * 0.6 * fbm(p, freq * 1.4, seed + 9))))
+                cols.append(lerp(tint or WHITE, tip or tint or WHITE, r / rmax))
+        for k in range(len(profile) - 1):
+            for i in range(n):
+                a, b = k * n + i, k * n + (i + 1) % n
+                faces.append((a, b, b + n, a + n))
+        return self.add(mat, verts, faces, cols, at=at, rot=rot)
+
+    def mass(self, mat, shapes, voxel=0.10, amp=0.05, freq=1.5, seed=0.0, tint=None, tip=None, smooth=4):
+        """Fuses balls (x, y, z, r) and tubes (points, radii) into one skin."""
+        tmp = Part("tmp")
+        for s in shapes:
+            if len(s) == 4 and not hasattr(s[0], "__len__"):
+                tmp.blob(mat, s[3], s[:3], amp=0.16, freq=1.3, seed=seed + s[0], sub=3)
+            else:
+                tmp.tube(mat, s[0], s[1], n=10, seed=seed)
+        me = bpy.data.meshes.new("mass")
+        tmp.bm.to_mesh(me)
+        tmp.bm.free()
+        o = bpy.data.objects.new("mass", me)
+        bpy.context.scene.collection.objects.link(o)
+        r = o.modifiers.new("r", "REMESH")
+        r.mode, r.voxel_size = "VOXEL", voxel
+        sm = o.modifiers.new("s", "SMOOTH")
+        sm.iterations, sm.factor = smooth, 0.5
+        ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        em = ev.to_mesh()
+        zs = [v.co.z for v in em.vertices]
+        lo, hi = min(zs), max(zs)
+        verts, cols = [], []
+        for v in em.vertices:
+            verts.append(v.co + v.normal * amp * fbm(v.co, freq, seed))
+            cols.append(lerp(tint or WHITE, tip or tint or WHITE, (v.co.z - lo) / max(1e-6, hi - lo)))
+        faces = [tuple(p.vertices) for p in em.polygons]
+        ev.to_mesh_clear()
+        bpy.data.objects.remove(o)
+        return self.add(mat, verts, faces, cols)
+
+    def build(self):
+        bm = self.bm
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.normal_update()
+        # Crease shading: vertices sunk below their neighbours go darker and warmer.
+        shade = {}
+        for v in bm.verts:
+            if not v.link_edges:
+                continue
+            c = sum((e.other_vert(v).co - v.co).normalized().dot(v.normal) for e in v.link_edges) / len(v.link_edges)
+            shade[v] = max(0.42, min(1.16, 1.0 - 2.1 * c))
+        for f in bm.faces:
+            n = f.normal
+            ax = max(range(3), key=lambda i: abs(n[i]))
+            for l in f.loops:
+                k = shade.get(l.vert, 1.0)
+                r, g, b, _ = l[self.col]
+                l[self.col] = (min(1, r * k), min(1, g * k ** 1.12), min(1, b * k ** 1.08), 1)
+                if l[self.uv].uv.x < -900:
+                    c = l.vert.co + self.at
+                    p = (c.y, c.z) if ax == 0 else (c.x, c.z) if ax == 1 else (c.x, c.y)
+                    l[self.uv].uv = (p[0] / 5.0, p[1] / 5.0)
+        me = bpy.data.meshes.new(self.name)
+        bm.to_mesh(me)
+        bm.free()
+        for s in self.slots:
+            me.materials.append(material(s))
+        me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
+        o = bpy.data.objects.new(self.name, me)
+        bpy.context.scene.collection.objects.link(o)
+        o.location = self.at
+        return o
+
+
+SHEET = []
+
+
+def export(name, *parts):
+    objs = [p.build() for p in parts]
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True,
+                              export_yup=False, export_tangents=True, export_apply=True, export_animations=False,
+                              export_vertex_color="ACTIVE", export_all_vertex_colors=False)  # else COLOR_0 is a white dummy
+    tris = sum(len(p.vertices) - 2 for o in objs for p in o.data.polygons)
+    print(f"model {name:12} {tris:6} tris")
+    for o in objs:              # node names must stay free for the next export
+        o.name = o.data.name = "done_" + name
+    SHEET.append((name, objs))
+
+
+# Tints, multiplied into the pale petal and pith textures.
+ROSE, MAGENTA, CREAM = (0.95, 0.42, 0.50), (0.62, 0.07, 0.30), (1.0, 0.93, 0.78)
+LEAF, LIME, PLUM = (0.16, 0.40, 0.14), (0.62, 0.85, 0.28), (0.30, 0.10, 0.36)
+GOLD, RUST, ICE = (1.0, 0.70, 0.22), (0.72, 0.24, 0.10), (0.62, 0.84, 1.0)
+DUSK, BONE = (0.26, 0.34, 0.62), (0.95, 0.90, 0.80)
+
+
+def nectary(p, r, at, glow="glow_ruby", lip="flesh", tint=None):
+    """A glowing gland in a fleshy collar: the game's 'shoot here' sign."""
+    x, y, z = at
+    p.dish(lip, [(r * 1.75, -r * 0.7), (r * 1.68, -r * 0.1), (r * 1.42, r * 0.34), (r * 1.12, r * 0.40), (r * 0.90, r * 0.12), (r * 0.7, -r * 0.2)],
+           at, n=36, amp=0.09, freq=2.0 / r, seed=x + y, tint=tint)
+    p.blob(glow, r, (x, y, z + r * 0.05), (1, 1, 0.72), amp=0.05, sub=3)
+
+
+def whorl(p, mat, count, r, length, width, z=0.0, tilt=0.35, phase=0.0, **kw):
+    """Petals arranged round a centre, bases at radius r."""
+    for i in range(count):
+        a = TAU * (i + phase) / count
+        p.petal(mat, length, width, polar(r, a, z), (tilt, 0, a - PI / 2), seed=i * 1.7, **kw)
+    return p
+
+
+def spines(p, mat, count, r, length, base, at=(0, 0, 0), front=False, **kw):
+    """Thorns spread evenly over a ball (Fibonacci sphere)."""
+    for i in range(count):
+        z = 1 - 2 * (i + 0.5) / count
+        if front and z < -0.35:
+            continue
+        s, a = math.sqrt(1 - z * z), i * 2.399963
+        d = Vector((s * math.cos(a), s * math.sin(a), z))
+        o = Vector(at)
+        p.tube(mat, [o + d * r * 0.9, o + d * (r + length * 0.5), o + d * (r + length)], [base, base * 0.55, base * 0.08], n=7, steps=5, **kw)
+
+
+# --- player -----------------------------------------------------------------
+
+def samara():
+    """The player's ship: a winged seed that has learnt to steer."""
+    b = Part()
+    b.blob("petal", 0.46, (0, 0.02, 0.05), (0.86, 2.35, 0.78), amp=0.06, freq=1.4, ribs=7, rib=0.07, tint=LIME, tip=CREAM)
+    b.blob("chitin", 0.34, (0, -0.52, 0.10), (1.15, 1.5, 0.9), amp=0.08, seed=2, tint=(1.0, 1.0, 1.0))
+    b.blob("glow_teal", 0.17, (0, 0.40, 0.34), (0.85, 1.9, 0.5), amp=0.04, sub=3)
+    b.dish("pith", [(0.24, -0.02), (0.22, 0.05), (0.155, 0.05)], (0, 0.40, 0.30), n=28, tint=BONE)
+    for s in (-1, 1):
+        b.tube("bark", [(s * 0.10, 0.80, 0.04), (s * 0.24, 1.15, 0.05), (s * 0.17, 1.52, 0.06)], [0.085, 0.055, 0.035], tint=(1.5, 1.3, 1.0))
+        b.blob("glow_amber", 0.075, (s * 0.17, 1.56, 0.06), amp=0.0, sub=2)
+        b.tube("flesh", [(s * 0.32, -0.45, 0.0), (s * 0.42, -0.80, -0.02), (s * 0.41, -1.06, -0.02)], [0.17, 0.20, 0.17], tint=(1.0, 0.8, 0.7))
+        b.blob("glow_amber", 0.135, (s * 0.41, -1.08, -0.02), (1, 0.6, 1), amp=0.05, sub=2)
+        b.tube("petal", [(s * 0.2, -0.75, 0.02), (s * 0.55, -1.15, 0.0), (s * 0.62, -1.55, 0.04)], [0.05, 0.035, 0.01], tint=LEAF, tip=LIME, n=8)
+    wings = []
+    for s in (-1, 1):
+        w = Part(f"flap_{'-' if s < 0 else ''}0.55_wing", (s * 0.26, -0.02, 0.03))
+        w.petal("petal", 1.45, 0.46, (0, 0, 0), (0.0, 0, -s * 1.95), curl=0.04, cup=0.10, ruffle=0.03, belly=0.66, tint=GOLD, tip=(0.95, 0.96, 0.62), vein=0.05)
+        w.petal("petal", 0.95, 0.26, (0, 0.12, 0.05), (0.0, 0, -s * 1.45), curl=0.10, cup=0.12, ruffle=0.03, tint=LEAF, tip=LIME, vein=0.04)
+        w.tube("bark", [(0, 0, 0.04), (s * 0.55, -0.10, 0.09), (s * 1.12, -0.38, 0.07)], [0.085, 0.055, 0.02], n=9, tint=(1.6, 1.3, 0.9))
+        wings.append(w)
+    export("samara", b, *wings)
+
+
+def mounts():
+    """Grafts. Each one grows on the ship once bought."""
+    p = Part()                                                      # fan spines
+    for s in (-1, 1):
+        for i, l in enumerate((0.62, 0.50, 0.38)):
+            x, y = s * (0.58 + i * 0.15), -0.22 - i * 0.12
+            p.tube("chitin", [(x, y, 0.13), (x + s * 0.05, y + l * 0.6, 0.20), (x + s * 0.13, y + l, 0.18)], [0.075, 0.05, 0.02], n=9)
+            p.blob("glow_teal", 0.05, (x + s * 0.13, y + l, 0.18), amp=0, sub=2)
+        p.blob("moss", 0.20, (s * 0.72, -0.34, 0.10), (1.4, 0.8, 0.6), amp=0.3, sub=3)
+    export("mount_spines", p)
+    p = Part()                                                      # back thorn
+    p.tube("chitin", [(0, -0.85, 0.12), (0, -1.15, 0.16), (0, -1.50, 0.10)], [0.15, 0.13, 0.05])
+    p.blob("glow_amber", 0.075, (0, -1.50, 0.10), amp=0, sub=2)
+    for k in range(5):
+        p.petal("petal", 0.34, 0.10, (0, -0.92, 0.2), (0.35, 0, PI + (k - 2) * 0.5), curl=0.2, tint=RUST, tip=GOLD, nu=10, nv=6)
+    export("mount_tail", p)
+    p = Part()                                                      # hornet nests
+    for s in (-1, 1):
+        p.blob("pith", 0.21, (s * 1.02, -0.46, 0.16), (0.9, 1.35, 0.8), amp=0.16, freq=2.2, tint=(0.85, 0.66, 0.42), ribs=5, sub=3)
+        for k in range(3):
+            q = (s * 1.02 + (k - 1) * 0.10, -0.24 - 0.05 * abs(k - 1), 0.26)
+            p.blob("glow_ruby", 0.045, q, amp=0, sub=2)
+    export("mount_hornets", p)
+    p = Part()                                                      # sunlance blossom
+    whorl(p, "petal", 6, 0.06, 0.36, 0.13, 0.05, 0.9, curl=0.1, ruffle=0.01, vein=0.015, tint=DUSK, tip=ICE, nu=10, nv=6)
+    for v in p.bm.verts:                                            # face the bloom up-screen
+        v.co = Vector((v.co.x, 1.20 + v.co.z, 0.16 - v.co.y))
+    p.blob("glow_moon", 0.105, (0, 1.36, 0.16), amp=0, sub=3)
+    export("mount_lance", p)
+    p = Part("spin_0.45_burr")                                      # orbiting burr
+    p.blob("chitin", 0.28, amp=0.10, freq=2.5, sub=3)
+    spines(p, "bark", 30, 0.26, 0.20, 0.05, tint=(1.6, 1.2, 0.7), tip=(2.2, 1.9, 1.2))
+    for i in range(3):
+        p.blob("glow_teal", 0.085, polar(0.17, TAU * i / 3, 0.22), amp=0, sub=2)
+    export("burr", p)
+
+
+# --- enemies ----------------------------------------------------------------
+
+def enemies():
+    p = Part("spin_0.35_spore")                                     # Spore: spiked pollen
+    p.blob("resin", 0.52, amp=0.10, freq=2.4, tint=(1.0, 0.92, 0.7))
+    spines(p, "petal", 46, 0.50, 0.30, 0.075, tint=RUST, tip=CREAM)
+    c = Part()
+    nectary(c, 0.17, (0, 0, 0.50), tint=(1.0, 0.7, 0.5))
+    export("spore", p, c)
+
+    b = Part()                                                      # Moth: petal-winged
+    b.blob("pith", 0.21, (0, 0.22, 0), (0.95, 2.4, 0.95), amp=0.10, freq=3, tint=PLUM, tip=(0.55, 0.32, 0.55), ribs=0)
+    for i in range(5):
+        b.dish("pith", [(0.20 - i * 0.018, -0.05), (0.235 - i * 0.02, 0), (0.20 - i * 0.018, 0.05)], (0, 0.16 + i * 0.13, 0), (PI / 2, 0, 0), n=24, tint=(0.9, 0.72, 0.62))
+    b.blob("pith", 0.25, (0, -0.24, 0.03), (1.1, 1.0, 1.0), amp=0.30, freq=5, tint=(0.95, 0.80, 0.62), sub=4)
+    b.blob("pith", 0.16, (0, -0.52, 0.04), amp=0.12, tint=PLUM, sub=3)
+    for s in (-1, 1):
+        b.blob("glow_ruby", 0.065, (s * 0.105, -0.60, 0.09), amp=0, sub=2)
+        b.tube("petal", [(s * 0.05, -0.62, 0.08), (s * 0.18, -0.88, 0.16), (s * 0.40, -1.02, 0.10)], [0.025, 0.03, 0.012], n=7, tint=GOLD)
+    wings = []
+    for s in (-1, 1):
+        w = Part(f"flap_{'-' if s < 0 else ''}2.6_wing", (s * 0.14, -0.10, 0.07))
+        w.petal("petal", 1.28, 0.46, (0, 0, 0.02), (0, 0, -s * 1.95), cup=0.05, ruffle=0.03, belly=0.70, tint=PLUM, tip=ROSE, vein=0.04)
+        w.petal("petal", 1.02, 0.42, (0, 0.10, -0.02), (0, 0, -s * 0.98), cup=0.05, ruffle=0.05, belly=0.64, tint=MAGENTA, tip=GOLD, vein=0.03)
+        w.blob("glow_amber", 0.09, (s * 0.80, -0.30, 0.05), (1, 1, 0.4), amp=0.05, sub=2)
+        w.dish("petal", [(0.17, 0.0), (0.145, 0.045), (0.09, 0.03)], (s * 0.80, -0.30, 0.03), n=24, tint=(0.12, 0.05, 0.14))
+        wings.append(w)
+    export("moth", b, *wings)
+
+    p = Part()                                                      # Dangler: bulb on a vine
+    p.tube("bark", [(0, 2.3, 0), (0.10, 1.75, 0.05), (-0.08, 1.2, 0), (0, 0.6, 0)], [0.07, 0.055, 0.06, 0.10], tint=(0.7, 1.1, 0.5))
+    p.blob("flesh", 0.72, (0, 0, 0), (0.95, 1.12, 0.85), amp=0.07, ribs=8, rib=0.07, tint=(1.0, 0.55, 0.65), tip=(0.6, 0.85, 0.45))
+    for i in range(6):
+        a = TAU * i / 6
+        p.petal("petal", 0.75, 0.17, (0.12 * math.cos(a), 0.70, 0.12 * math.sin(a)), (0.2, 0, PI + 0.85 * math.cos(a)), curl=0.25, tint=LEAF, tip=LIME)
+    for i in range(5):
+        x = (i - 2) * 0.17
+        p.tube("petal", [(x, -0.62, 0.1), (x * 1.3, -0.95, 0.15), (x * 1.9, -1.18, 0.1)], [0.05, 0.03, 0.01], n=7, tint=ROSE, tip=GOLD)
+    nectary(p, 0.23, (0, 0.02, 0.58), "glow_amber")
+    export("dangler", p)
+
+    p = Part()                                                      # Dart: lunging thorn seed
+    p.tube("chitin", [(0, 0.45, 0), (0, 0.0, 0), (0, -0.55, 0), (0, -1.08, 0)], [0.10, 0.27, 0.20, 0.02], n=16)
+    p.blob("glow_ruby", 0.11, (0, -0.22, 0.22), (0.8, 1.7, 0.6), amp=0, sub=2)
+    for i in range(3):
+        a = TAU * i / 3
+        p.petal("petal", 0.55, 0.13, (0.18 * math.cos(a), -0.18, 0.18 * math.sin(a)), (0, a, 0.0), curl=0.1, tint=RUST, tip=GOLD)
+    for i in range(13):                                             # feathery parachute
+        a = i * 2.4
+        d = Vector((math.cos(a), 0, math.sin(a))) * (0.18 + 0.36 * (i % 3) / 2)
+        p.tube("petal", [(0, 0.38, 0), d * 0.55 + Vector((0, 0.75, 0)), d + Vector((0, 1.12, 0))], [0.03, 0.02, 0.008], n=6, steps=7, tint=CREAM)
+        p.blob("petal", 0.045, d + Vector((0, 1.12, 0)), amp=0.2, sub=1, tint=BONE)
+    export("dart", p)
+
+    p = Part()                                                      # Puffball: hopping mushroom
+    p.tube("pith", [(0, 0, -0.55), (0.02, 0, -0.2), (0, 0, 0.12)], [0.38, 0.26, 0.32], n=18, tint=BONE)
+    p.dish("petal", [(0.30, 0.05), (0.72, 0.02), (0.90, 0.08)], n=60, amp=0.03, lobes=30, lobe=0.05, tint=(0.8, 0.5, 0.4), tip=ROSE)
+    p.dish("flesh", [(0.90, 0.07), (0.93, 0.15), (0.80, 0.36), (0.52, 0.54), (0.25, 0.60), (0.02, 0.61)], n=60, amp=0.07, freq=1.8, tint=(1.0, 0.72, 0.62))
+    rnd = random.Random(4)
+    for i in range(13):
+        a, r = i * 2.4, 0.34 + 0.45 * ((i * 0.618) % 1)
+        z = 0.64 - 0.42 * r * r
+        p.blob("pith", rnd.uniform(0.045, 0.10), polar(r, a, z), (1, 1, 0.5), amp=0.2, sub=2, tint=CREAM)
+    nectary(p, 0.18, (0, 0, 0.60))
+    export("puffball", p)
+
+    p = Part()                                                      # Gourd: armoured pod
+    p.blob("chitin", 0.92, (0, -0.05, 0), (0.92, 1.18, 0.88), amp=0.05, ribs=9, rib=0.10, tint=(1, 1, 1))
+    p.tube("bark", [(0, 0.95, 0.05), (0.10, 1.25, 0.12), (-0.05, 1.45, 0.05)], [0.18, 0.11, 0.06], tint=(1.2, 1.1, 0.8))
+    whorl(p, "petal", 6, 0.10, 0.62, 0.17, 0.35, 0.1, tint=LEAF, tip=LIME, curl=-0.2)
+    for i in range(3):
+        y = -0.52 + i * 0.36
+        for s in (-1, 1):
+            p.blob("glow_amber", 0.10, (s * 0.21, y, 0.76 - 0.18 * abs(i - 1)), (0.7, 1.4, 0.45), amp=0.05, sub=2)
+    spines(p, "bark", 34, 0.86, 0.24, 0.07, front=True, tint=(1.3, 1.0, 0.7), tip=(2.0, 1.7, 1.2))
+    export("gourd", p)
+
+    p = Part("pulse_0.8_bloom")                                     # Bloom: flower turret
+    whorl(p, "petal", 9, 0.22, 0.86, 0.26, 0.02, 0.30, curl=0.12, tint=MAGENTA, tip=ROSE)
+    whorl(p, "petal", 7, 0.16, 0.58, 0.20, 0.12, 0.62, phase=0.5, curl=0.10, tint=ROSE, tip=CREAM)
+    for i in range(12):
+        a = TAU * i / 12
+        p.tube("petal", [polar(0.18, a, 0.12), polar(0.30, a, 0.42), polar(0.40, a, 0.58)], [0.03, 0.02, 0.02], n=6, steps=6, tint=GOLD)
+        p.blob("resin", 0.05, polar(0.40, a, 0.59), amp=0.1, sub=1)
+    nectary(p, 0.17, (0, 0, 0.36), "glow_teal", tint=(0.8, 0.9, 0.5))
+    export("bloom", p)
+
+
+# --- guardians and bosses ---------------------------------------------------
+
+def bosses():
+    parts = []                                                      # guardian: the Matron bloom
+    for i in range(9):
+        a = TAU * i / 9
+        w = Part(f"sway_{0.22 + 0.03 * (i % 3):.2f}_petal", polar(0.65, a, -0.15))
+        w.petal("petal", 1.75, 0.52, (0, 0, 0), (0.18, 0, a - PI / 2), curl=0.16, cup=0.2, ruffle=0.08, tint=PLUM, tip=ROSE, vein=0.05, seed=i)
+        parts.append(w)
+    c = Part("pulse_0.9_core")
+    c.blob("flesh", 1.0, (0, 0, 0), (1, 1, 0.75), amp=0.12, freq=1.9, ribs=0, tint=(1.0, 0.8, 0.8))
+    whorl(c, "petal", 8, 0.45, 0.85, 0.28, 0.45, 0.75, tint=MAGENTA, tip=GOLD)
+    nectary(c, 0.40, (0, 0, 0.78))
+    export("matron", *parts, c)
+    p = Part("spin_0.2_bud")                                        # its orbiting buds
+    p.blob("flesh", 0.55, amp=0.10, freq=2, tint=(0.75, 0.9, 0.45))
+    whorl(p, "petal", 6, 0.20, 0.72, 0.24, -0.05, 0.55, tint=LEAF, tip=LIME)
+    spines(p, "petal", 20, 0.5, 0.22, 0.05, front=True, tint=RUST, tip=CREAM)
+    nectary(p, 0.20, (0, 0, 0.48), "glow_amber")
+    export("bud", p)
+
+    # Boss 1: the Sunmaw, a carnivorous bloom.
+    disc = Part()
+    disc.dish("moss", [(3.35, -0.45), (3.45, -0.1), (3.1, 0.12), (2.5, 0.10), (1.6, 0.02), (0.6, -0.1), (0.05, -0.1)], n=110, amp=0.06, freq=1.0)
+    for i in range(150):                                            # seed spiral
+        r, a = 1.30 + 1.75 * math.sqrt(i / 150), i * 2.399963
+        disc.tube("chitin", [polar(r, a, 0.0), polar(r + 0.06, a, 0.26)], [0.10, 0.03], n=6, steps=3)
+    for i in range(6):
+        disc.tube("bark", [polar(1.1, TAU * i / 6 + 0.5, 0.05), polar(2.0, TAU * i / 6 + 0.62, 0.22), polar(3.2, TAU * i / 6 + 0.5, 0.05)], [0.16, 0.13, 0.08], tint=(0.9, 1.1, 0.6))
+    petals = []
+    for i in range(22):
+        a = TAU * i / 22
+        w = Part(f"sway_{0.25 + 0.05 * (i % 4):.2f}_ray", polar(3.1, a, -0.20 - 0.10 * (i % 2)))
+        w.petal("petal", 1.9 if i % 2 else 1.6, 0.52, (0, 0, 0), (0.16 + 0.18 * (i % 2), 0, a - PI / 2), curl=0.10, ruffle=0.07, tint=RUST, tip=GOLD, vein=0.05, seed=i)
+        petals.append(w)
+    export("sunmaw", disc, *petals)
+    p = Part("pulse_1.1_core")
+    p.blob("flesh", 1.30, (0, 0, -0.1), (1, 1, 0.55), amp=0.10, freq=1.5)
+    for i in range(18):                                             # teeth round the throat
+        a = TAU * i / 18
+        p.tube("pith", [polar(1.18, a, 0.30), polar(1.02, a, 0.66), polar(0.70, a, 0.80)], [0.13, 0.09, 0.015], n=8, steps=8, tint=BONE)
+    nectary(p, 0.50, (0, 0, 0.50))
+    export("mawcore", p)
+    p = Part("pulse_1.4_sac")                                       # nectar sacs, the outer weak points
+    p.blob("flesh", 0.66, (0, 0, 0), (1, 1, 0.62), amp=0.10, freq=2, tint=(1.0, 0.75, 0.55))
+    whorl(p, "petal", 6, 0.35, 0.50, 0.17, 0.02, 0.5, tint=LEAF, tip=LIME)
+    nectary(p, 0.33, (0, 0, 0.34))
+    export("sac", p)
+    p = Part()                                                      # arching tendril with two stingers
+    x, y = 5.0 * math.sin(0.95), -5.0 + 5.0 * math.cos(0.95)
+    arc = [(5.0 * math.sin(t), -5.0 + 5.0 * math.cos(t) + 0.1 * math.sin(t * 9), 0.15 * math.cos(t * 7)) for t in [-0.95 + 1.9 * i / 8 for i in range(9)]]
+    p.tube("bark", arc, [0.16, 0.30, 0.42, 0.30, 0.16], n=16, tint=(0.8, 1.05, 0.6))
+    p.tube("moss", [(q[0], q[1] + 0.16, q[2] + 0.18) for q in arc[1:-1]], [0.10, 0.22, 0.24, 0.20, 0.10], n=10, amp=0.5)
+    p.tube("bark", [(0, 0, 0), (0.2, 0.9, -0.2), (-0.1, 2.4, -0.4), (0.2, 5.5, -0.8)], [0.42, 0.34, 0.30, 0.34], n=14, tint=(0.8, 1.05, 0.6))
+    for s in (-1, 1):
+        p.blob("flesh", 0.42, (s * x, y + 0.05, 0), (0.9, 1.1, 0.9), amp=0.14)
+        p.tube("glow_ruby", [(s * x, y - 0.25, 0.1), (s * (x + 0.12), y - 0.7, 0.12), (s * (x - 0.02), y - 1.2, 0.1)], [0.17, 0.12, 0.02], n=10)
+        for k in range(5):
+            p.petal("petal", 0.8, 0.2, (s * x, y + 0.2, 0.1), (0.3, 0, s * 0.4 + (k - 2) * 0.55), curl=0.2, tint=LEAF, tip=LIME)
+    nectary(p, 0.24, (0, 0, 0.42), "glow_amber")
+    export("stinger", p)
+
+    # Boss 2: the Pale Cap, seen from below its gills.
+    p = Part()
+    p.dish("pith", [(0.4, -0.5), (3.6, -0.62), (4.5, -0.3), (4.62, 0.0), (4.35, 0.16), (4.1, 0.05)], n=128, amp=0.04, freq=0.8, tint=DUSK, tip=ICE)
+    for i in range(66):
+        a, short = TAU * i / 66, i % 2
+        r0 = 2.9 if short else 2.25
+        p.petal("petal", 4.2 - r0, 0.20, polar(r0, a, -0.10), (0, PI / 2, a - PI / 2), cup=0.0, ruffle=0.05, thick=0.05, belly=0.5, vein=0, nu=10, nv=4, tint=DUSK, tip=ICE, seed=i)
+    rnd = random.Random(29)
+    for i in range(40):
+        a, r = rnd.uniform(0, TAU), rnd.uniform(2.5, 4.4)
+        p.blob("glow_moon", rnd.uniform(0.035, 0.085), polar(r, a, 0.16), amp=0, sub=1)
+    export("palecap", p)
+    p = Part("pulse_0.5_core")
+    p.blob("pith", 2.0, (0, 0, 0), (1, 1, 0.40), amp=0.06, freq=1.2, tint=(0.75, 0.80, 1.0), sub=5)
+    for i in range(20):
+        a, r = i * 2.4, 0.95 + 0.85 * ((i * 0.618) % 1)
+        p.blob("petal", rnd.uniform(0.08, 0.20), polar(r, a, 0.80 * math.sqrt(max(0, 1 - (r / 2) ** 2))), (1, 1, 0.55), amp=0.2, sub=2, tint=DUSK, tip=ICE)
+    nectary(p, 0.55, (0, 0, 0.72), "glow_moon", "pith", ICE)
+    export("capcore", p)
+    p = Part()                                                      # veiled lids that close over the core
+    for k in range(3):
+        p.petal("flesh", 4.5 - k * 0.5, 0.95 - k * 0.12, (-0.55 - k * 0.38, -2.25 + k * 0.25, k * 0.07), (0, 0.10, 0.0), curl=0.0, cup=0.22, ruffle=0.10, belly=0.5, thick=0.10, tint=(0.55, 0.42, 0.85), tip=(0.8, 0.7, 1.0), vein=0.06, nu=30)
+    for i in range(9):
+        t = -0.85 + 1.7 * i / 8
+        p.tube("petal", [(0.16 - 0.35 * t * t, t * 1.9, 0.12), (0.5 - 0.4 * t * t, t * 2.0, 0.24)], [0.05, 0.01], n=6, steps=5, tint=ICE)
+    export("lid", p)
+    p = Part("pulse_0.9_puff")                                      # orbiting spore lanterns
+    p.dish("pith", [(0.10, 0.25), (0.55, 0.20), (0.86, 0.0), (0.92, -0.12), (0.55, -0.20), (0.05, -0.20)], n=44, amp=0.08, freq=2, lobes=9, lobe=0.06, tint=DUSK, tip=ICE)
+    for i in range(9):
+        a = TAU * i / 9
+        p.tube("petal", [polar(0.8, a, -0.1), polar(1.05, a + 0.2, -0.3), polar(1.1, a + 0.5, -0.6)], [0.04, 0.03, 0.01], n=6, steps=8, tint=ICE)
+    nectary(p, 0.32, (0, 0, 0.18), "glow_moon", "pith", ICE)
+    export("puff", p)
+
+    # Boss 3: the Overgrown Heart.
+    p = Part("pulse_1.2_heart")
+    p.mass("flesh", [(0, -0.6, 0, 1.75), (-1.35, 0.55, 0.0, 1.45), (1.35, 0.55, 0.0, 1.45), (0, 0.8, -0.2, 1.35), (0, -1.75, 0, 0.95),
+                     ([(-0.9, 1.4, 0), (-1.2, 2.5, 0.1), (-2.3, 3.1, 0), (-3.4, 3.0, -0.4)], [0.75, 0.62, 0.55, 0.50]),
+                     ([(0.6, 1.4, 0), (0.75, 2.7, 0), (1.9, 3.5, -0.1), (3.2, 3.8, -0.6)], [0.80, 0.70, 0.60, 0.55]),
+                     ([(0, 1.2, 0.3), (-0.1, 2.4, 0.4), (0.2, 3.8, 0.0)], [0.62, 0.52, 0.45])],
+           voxel=0.085, amp=0.10, freq=1.4, tint=(0.62, 0.45, 0.5), tip=(1.0, 0.88, 0.84), smooth=8)
+    for i in range(11):                                             # coronary vessels
+        a = -2.7 + i * 0.40
+        q = [Vector((0.3 * math.cos(a), 0.4 + 0.3 * math.sin(a), 1.55))]
+        for k in range(1, 5):
+            r = 0.55 * k
+            q.append(Vector((r * math.cos(a + 0.18 * math.sin(k * 2 + i)), 0.2 + r * 0.92 * math.sin(a + 0.2 * math.sin(k + i)), 1.62 - 0.17 * k * k * 0.55)))
+        p.tube("flesh", q, [0.12, 0.09, 0.07, 0.03], n=8, tint=(0.55, 0.10, 0.22), amp=0.2)
+    for i in range(9):                                              # strangling roots
+        a = TAU * i / 9
+        p.tube("bark", [polar(3.4, a, -0.7), polar(2.55, a + 0.25, 0.55), polar(1.75, a + 0.55, 1.05), polar(1.5, a + 1.0, 1.0)], [0.26, 0.20, 0.13, 0.04], n=10, tint=(0.8, 0.8, 0.7))
+        p.blob("moss", 0.30, polar(2.5, a + 0.27, 0.72), (1.2, 1.0, 0.6), amp=0.4, freq=3, sub=3)
+    export("heart", p)
+    p = Part("pulse_1.8_core")
+    p.blob("flesh", 1.05, (0, 0, 0), (1, 1, 0.55), amp=0.14, freq=2, tint=(1, 0.8, 0.7))
+    whorl(p, "petal", 9, 0.55, 0.70, 0.22, 0.18, 0.55, tint=MAGENTA, tip=GOLD)
+    nectary(p, 0.46, (0, 0, 0.48), "glow_amber")
+    export("heartcore", p)
+    p = Part()                                                      # root club: pivot at origin, knot at -Y
+    p.tube("bark", [(0, 1.6, -0.6), (0.15, 0.4, 0), (-0.15, -1.2, 0.05), (0.1, -2.5, 0), (0, -3.6, 0)], [0.55, 0.46, 0.36, 0.36, 0.55], n=16, tint=(1.0, 0.95, 0.85))
+    p.tube("bark", [(0.3, 1.2, -0.3), (-0.35, -0.2, 0.25), (0.3, -1.6, 0.25), (-0.2, -3.0, 0.3)], [0.18, 0.16, 0.15, 0.10], n=9, tint=(0.8, 0.9, 0.6))
+    p.blob("bark", 1.0, (0, -3.7, 0), (1.1, 1.0, 0.85), amp=0.26, freq=1.8, tint=(1.0, 0.9, 0.8))
+    spines(p, "pith", 26, 0.95, 0.42, 0.15, (0, -3.7, 0), tint=RUST, tip=BONE)
+    for y in (-0.6, -1.9):
+        p.blob("moss", 0.34, (0.1, y, 0.25), (1, 1.5, 0.6), amp=0.4, freq=3, sub=3)
+    export("club", p)
+
+
+# --- pickups, scenery, logo -------------------------------------------------
+
+def pickups():
+    p = Part("pulse_1.2_drop")                                      # nectar bead in a leaf cup
+    p.blob("glow_amber", 0.20, (0, 0, 0.08), amp=0.04, sub=3)
+    whorl(p, "petal", 4, 0.08, 0.34, 0.12, -0.02, 0.35, tint=LEAF, tip=LIME, nu=10, nv=6)
+    export("nectar", p)
+    p = Part("pulse_0.9_drop")
+    p.blob("glow_teal", 0.27, (0, 0, 0.12), amp=0.04, sub=3)
+    whorl(p, "petal", 6, 0.12, 0.52, 0.18, -0.02, 0.35, tint=DUSK, tip=ICE, nu=12, nv=6)
+    export("bignectar", p)
+    p = Part("spin_0.12_pod")                                       # gift pod
+    whorl(p, "petal", 5, 0.12, 0.74, 0.25, -0.10, 0.45, curl=0.25, tint=LEAF, tip=LIME)
+    for i in range(3):
+        a = TAU * i / 3
+        p.tube("bark", [polar(0.40, a, 0.1), polar(0.52, a + 0.9, 0.18), polar(0.42, a + 1.9, 0.1)], [0.04, 0.05, 0.02], n=7, tint=(1.6, 1.4, 0.9))
+    q = Part("pulse_1.5_seed")
+    q.blob("glow_teal", 0.33, (0, 0, 0.18), amp=0.05, sub=3)
+    export("capsule", p, q)
+    p = Part("pulse_1.0_salve")                                     # salve: four-petalled amber
+    whorl(p, "petal", 4, 0.06, 0.66, 0.26, 0.0, 0.25, tint=CREAM, tip=ROSE)
+    p.blob("glow_amber", 0.24, (0, 0, 0.14), amp=0.05, sub=3)
+    whorl(p, "petal", 4, 0.10, 0.80, 0.14, -0.08, 0.1, phase=0.5, tint=LEAF, tip=LIME)
+    export("salve", p)
+
+
+def slab(p, mat, seed, half=2.06, depth=1.5, amp=0.20, freq=0.55, n=26, **kw):
+    """A rounded cushion that fills one 4x4 map cell and laps over its neighbours."""
+    verts, cols, faces = [], [], []
+    for i in range(n + 1):
+        for j in range(n + 1):
+            u, v = i / n * 2 - 1, j / n * 2 - 1
+            edge = max(abs(u), abs(v))
+            z = depth * (1 - edge ** 7) ** 0.55 - 0.55 * depth
+            q = Vector((u * half, v * half, 0))
+            wob = Vector((fbm(q, freq * 2, seed), fbm(q, freq * 2, seed + 4), 0)) * amp * 0.8
+            z += amp * 2.2 * fbm(q, freq, seed + 8) * (1 - edge ** 4) + amp * 0.7 * fbm(q, freq * 3.2, seed + 2)
+            verts.append(q + wob + Vector((0, 0, z)))
+            cols.append(lerp(kw.get("tint", WHITE), kw.get("tip", WHITE), max(0, min(1, z / depth + 0.4))))
+    m = n + 1
+    for i in range(n):
+        for j in range(n):
+            a = i * m + j
+            faces.append((a, a + m, a + m + 1, a + 1))
+    rim = [i * m for i in range(m)] + [n * m + j for j in range(1, m)] + [i * m + n for i in range(n - 1, -1, -1)] + [j for j in range(n - 1, 0, -1)]
+    k = len(verts)
+    for r in rim:
+        verts.append(verts[r] * 0.94 + Vector((0, 0, -2.6)))
+        cols.append(tuple(c * 0.35 for c in cols[r]))
+    for i in range(len(rim)):
+        j = (i + 1) % len(rim)
+        faces.append((rim[i], k + i, k + j, rim[j]))
+    p.add(mat, verts, faces, cols)
+
+
+def branching(p, mat, start, heading, length, r, depth, seed, rise=0.0, spread=(0.35, 0.85), **kw):
+    """A tapering, forking root, vessel or coral."""
+    g = random.Random(seed)
+    pts, at, h = [Vector(start)], Vector(start), heading
+    for _ in range(4):
+        h += g.uniform(-0.4, 0.4)
+        at = at + Vector((math.cos(h), math.sin(h), g.uniform(-0.1, 0.1) + rise)) * length / 4
+        pts.append(at.copy())
+    p.tube(mat, pts, [r, r * 0.85, r * 0.62], n=12 if r > 0.25 else 8, amp=0.18, seed=seed, **kw)
+    if depth:
+        for s in (-1, 1):
+            branching(p, mat, at, h + s * g.uniform(*spread), length * g.uniform(0.62, 0.82), r * 0.62, depth - 1, seed * 2 + s + 7, rise, spread, **kw)
+
+
+def mushroom(p, x, y, z, h, r, tilt, seed, tint, tip, stalk=BONE):
+    p.tube("pith", [(x, y, z), (x, y, h)], [r * 0.32, r * 0.24], n=10, steps=6, tint=stalk)
+    p.dish("pith", [(0.02, 0.30 * r), (0.45 * r, 0.26 * r), (0.85 * r, 0.06 * r), (r, -0.10 * r), (0.8 * r, -0.13 * r), (0.2 * r, -0.05 * r)],
+           (x, y, h), tilt, n=36, amp=0.07, freq=2.5, seed=seed, tint=tint, tip=tip)
+
+
+def pine(p, x, y, z, h, r, seed):
+    """A snow-dusted conifer seen from above and a little to the side."""
+    g = random.Random(seed)
+    p.tube("bark", [(x, y, z), (x, y, z + h * 0.9)], [r * 0.12, r * 0.03], n=7, steps=5)
+    for t in range(5):
+        k = 1 - t / 5.6
+        for i in range(8):
+            a = TAU * i / 8 + t * 0.4 + g.uniform(-.1, .1)
+            p.petal("petal", r * k, r * 0.20 * k + 0.04, (x, y, z + h * (0.18 + 0.17 * t)), (-0.42, 0, a), cup=-0.3, ruffle=0.03, vein=0.0,
+                    tint=(0.06, 0.20, 0.15), tip=(0.62, 0.78, 0.80), nu=6, nv=4, thick=0.05, seed=i)
+
+
+def walls():
+    """Two 4x4 wall blocks per region."""
+    for v in range(2):
+        rnd = random.Random(70 + v)
+        spot = lambda k=1.6: (rnd.uniform(-k, k), rnd.uniform(-k, k))
+
+        p = Part()                                                  # jungle: roots, moss, epiphytes
+        slab(p, "bark", v * 11 + 1, tint=(0.75, 0.75, 0.7), tip=(1.15, 1.1, 1.0))
+        for i in range(6):
+            y = -1.7 + i * 0.68
+            pts = [(-2.3, y + rnd.uniform(-.4, .4), 0.45), (-0.9, y + rnd.uniform(-.8, .8), 1.05), (0.6, y + rnd.uniform(-.8, .8), 1.0), (2.3, y + rnd.uniform(-.4, .4), 0.4)]
+            if (i + v) % 2:
+                pts = [(a[1], a[0], a[2]) for a in pts]
+            r = rnd.uniform(0.17, 0.34)
+            p.tube("bark", pts, [r * 0.8, r, r * 0.9, r * 0.6], n=12, amp=0.22, seed=i + v * 9)
+        for i in range(8):
+            p.blob("moss", rnd.uniform(0.35, 0.72), (*spot(), 0.82), (1, 1, 0.42), amp=0.35, freq=2.4, seed=i, sub=3)
+        for i in range(6):
+            x, y = spot()
+            for k in range(5):
+                p.petal("petal", rnd.uniform(0.6, 1.1), 0.18, (x, y, 1.0), (0.55, 0, k * 1.3 + i), curl=-0.35, tint=LEAF, tip=LIME, nu=10, nv=6)
+            if i % 2:
+                whorl(p, "petal", 5, 0.03, 0.30, 0.12, 1.2 , 0.5, tint=MAGENTA, tip=GOLD, nu=8, nv=4) if i == 1 else p.blob("glow_teal", 0.055, (x, y, 1.25), amp=0, sub=1)
+        export(f"wall_jungle_{v}", p)
+
+        p = Part()                                                  # swamp: peat, rotten wood, toadstools
+        slab(p, "moss", v * 13 + 3, amp=0.26, tint=(0.42, 0.36, 0.26), tip=(0.95, 1.0, 0.7))
+        for i in range(3):
+            a = rnd.uniform(0, TAU)
+            p.tube("bark", [polar(2.4, a, 0.3), polar(0.9, a + 0.5, 1.0), polar(0.8, a + 2.4, 1.0), polar(2.4, a + 2.9, 0.3)], [0.30, 0.36, 0.30, 0.2], n=12, amp=0.3, tint=(0.55, 0.55, 0.45))
+        for i in range(10):
+            r = rnd.uniform(0.24, 0.72)
+            mushroom(p, *spot(1.5), 0.2, rnd.uniform(0.85, 1.3), r, (rnd.uniform(-.4, .4), rnd.uniform(-.4, .4), 0), i, *(((0.62, 0.16, 0.08), (0.95, 0.52, 0.22)) if i % 3 else ((0.70, 0.66, 0.42), CREAM)))
+        for i in range(6):
+            p.blob("glow_teal", rnd.uniform(0.04, 0.09), (*spot(), 1.15), amp=0, sub=1)
+        export(f"wall_swamp_{v}", p)
+
+        p = Part()                                                  # water: living reef
+        slab(p, "rock", v * 19 + 2, amp=0.28, tint=(0.35, 0.55, 0.58), tip=(0.95, 0.90, 0.85))
+        for i in range(5):
+            branching(p, "pith", (*spot(1.2), 0.7), rnd.uniform(0, TAU), 0.75, 0.12, 2, 300 + i + v * 31, 0.55, (0.5, 1.1), tint=(ROSE, (1.0, 0.55, 0.20), (0.62, 0.35, 0.85))[i % 3], tip=CREAM)
+        for i in range(4):
+            p.blob("pith", rnd.uniform(0.40, 0.70), (*spot(1.4), 0.85), (1, 1, 0.6), amp=0.16, freq=5, ribs=0, seed=i, tint=((0.95, 0.72, 0.30), (0.45, 0.85, 0.65))[i % 2])
+        for i in range(5):
+            x, y = spot()
+            for k in range(11):                                     # soft waving polyps
+                a = k * 2.4
+                p.tube("petal", [(x, y, 0.8), (x + 0.16 * math.cos(a), y + 0.16 * math.sin(a), 1.1), (x + 0.34 * math.cos(a + 0.4), y + 0.34 * math.sin(a + 0.4), 1.30)], [0.05, 0.045, 0.03], n=6, steps=6, tint=(0.25, 0.60, 0.55), tip=(0.95, 0.75, 0.85))
+        export(f"wall_water_{v}", p)
+
+        p = Part()                                                  # desert: sandstone with fossils and cacti
+        slab(p, "sand", v * 23 + 4, amp=0.22, tint=(0.70, 0.52, 0.45), tip=(1.0, 0.95, 0.9))
+        for i in range(4):
+            p.blob("sand", rnd.uniform(0.7, 1.1), (*spot(1.3), 0.6), (1.3, 0.8, 0.5), amp=0.25, freq=1.4, seed=i + v, tint=(0.85, 0.55, 0.42), tip=(1, 0.85, 0.7))
+        y0 = -1.0 + 1.2 * v
+        for i in range(6):
+            p.tube("bone", [(-1.5 + i * 0.5, y0, 0.95), (-1.42 + i * 0.5, y0 + 0.55, 1.22), (-1.5 + i * 0.5, y0 + 1.15, 0.85)], [0.07, 0.06, 0.03], n=8)
+        p.tube("bone", [(-1.8, y0, 0.95), (0, y0 - 0.1, 1.08), (1.4, y0 + 0.1, 0.9)], [0.12, 0.14, 0.08], n=10, amp=0.4)
+        for i in range(3):
+            x, y = spot(1.3)
+            p.blob("moss", 0.42, (x, y, 1.15), (0.85, 0.85, 1.15), amp=0.04, ribs=0, tint=(0.9, 1.0, 0.8))
+            spines(p, "bone", 40, 0.40, 0.13, 0.018, (x, y, 1.15))
+            whorl_at = [(x + 0.1 * math.cos(k), y + 0.1 * math.sin(k)) for k in range(6)]
+            for k, (qx, qy) in enumerate(whorl_at):
+                p.petal("petal", 0.24, 0.08, (qx, qy, 1.58), (0.6, 0, k), tint=MAGENTA, tip=ROSE, nu=6, nv=4)
+        export(f"wall_desert_{v}", p)
+
+        p = Part()                                                  # mountains: crag, snow, pines
+        slab(p, "snow", v * 29 + 6, amp=0.30, freq=0.7, tint=(0.52, 0.64, 0.82), tip=(1.0, 1.0, 1.0))
+        for i in range(6):
+            x, y = spot(1.4)
+            r = rnd.uniform(0.45, 0.85)
+            p.blob("rock", r, (x, y, 0.80), (1, 0.85, 0.9), amp=0.42, freq=1.5, seed=i + v * 7, tint=(0.62, 0.60, 0.66))
+            p.blob("snow", r * 0.72, (x - 0.08, y + 0.14, 0.82 + r * 0.38), (1, 0.8, 0.6), amp=0.30, freq=1.5, seed=i + v * 7)
+        for i in range(4):
+            pine(p, *spot(1.5), 0.7, rnd.uniform(0.9, 1.3), rnd.uniform(0.5, 0.75), i + v * 5)
+        export(f"wall_mountain_{v}", p)
+
+        p = Part()                                                  # lava field: basalt split by fire and vessels
+        slab(p, "lava", v * 31 + 7, amp=0.24, freq=0.7)
+        for i in range(8):
+            p.blob("rock", rnd.uniform(0.40, 0.95), (*spot(1.5), 0.72), (1.1, 0.95, 0.65), amp=0.34, freq=1.8, seed=i + v * 3, sub=3, tint=(0.20, 0.17, 0.18), tip=(0.36, 0.30, 0.30))
+        for i in range(4):
+            a, r = rnd.uniform(0, TAU), rnd.uniform(0.08, 0.17)
+            p.tube("flesh", [polar(2.3, a, 0.4), polar(1.2, a + 0.4, 1.1), polar(0.5, a + 1.2, 1.25), polar(1.4, a + 2.4, 1.1), polar(2.3, a + 2.8, 0.35)], [r, r * 1.1, r, r * 0.8], n=9, amp=0.2, seed=i, tint=(0.62, 0.22, 0.26))
+        for i in range(4):
+            nectary(p, rnd.uniform(0.09, 0.17), (*spot(1.4), 1.12), "glow_ruby" if i % 2 else "glow_amber")
+        export(f"wall_lava_{v}", p)
+
+
+class Sheet:
+    """Landscape strip that tiles in Y.
+
+    `height(q, x)` shapes it, `field(z, slope, n)` picks the first material where
+    positive and the second where negative, and `tint(z)` colours it. The border
+    between the materials is cut along field = 0, so it is a smooth line."""
+    W, H, NX, NY = 96.0, 32.0, 216, 72
+
+    def __init__(self, name, mats, height, field, tint):
+        self.name, self.mats, self.height, self.field, self.tint = name, mats, height, field, tint
+
+    def z(self, x, y):
+        a = TAU * y / self.H
+        # Walking a circle in noise space makes the strip repeat without a seam.
+        return self.height(Vector((x * 0.16, 0.815 * math.cos(a), 0.815 * math.sin(a))), x)
+
+    def build(self):
+        verts, normals, cols, faces, slots, cut = [], [], [], [], [], {}
+
+        def vertex(x, y):
+            z, e = self.z(x, y), 0.12
+            n = Vector((self.z(x - e, y) - self.z(x + e, y), self.z(x, y - e) - self.z(x, y + e), 2 * e)).normalized()
+            verts.append(Vector((x, y, z)))
+            normals.append(n)
+            shade = 0.62 + 0.38 * n.z ** 2
+            cols.append(tuple(min(1.0, c * shade) for c in self.tint(z)) + (1.0,))
+            a = TAU * y / self.H
+            return self.field(z, n.z, noise.noise(Vector((x * 0.6, 3.05 * math.cos(a), 3.05 * math.sin(a)))))
+
+        f = [vertex(-self.W / 2 + self.W * i / self.NX, -self.H / 2 + self.H * j / self.NY) for j in range(self.NY + 1) for i in range(self.NX + 1)]
+
+        def crossing(a, b):
+            k = (min(a, b), max(a, b))
+            if k not in cut:
+                u = f[a] / (f[a] - f[b])
+                cut[k] = len(verts)
+                verts.append(verts[a].lerp(verts[b], u))
+                normals.append(normals[a].lerp(normals[b], u).normalized())
+                cols.append(tuple(p + (q - p) * u for p, q in zip(cols[a], cols[b])))
+            return cut[k]
+        for j in range(self.NY):
+            for i in range(self.NX):
+                a = j * (self.NX + 1) + i
+                for tri in ((a, a + 1, a + self.NX + 2), (a, a + self.NX + 2, a + self.NX + 1)):
+                    for slot, sign in ((0, 1), (1, -1)):
+                        poly = []
+                        for k in range(3):
+                            p, q = tri[k], tri[(k + 1) % 3]
+                            if f[p] * sign >= 0:
+                                poly.append(p)
+                            if f[p] * f[q] < 0:
+                                poly.append(crossing(p, q))
+                        if len(poly) > 2:
+                            faces.append(poly)
+                            slots.append(slot)
+        me = bpy.data.meshes.new(self.name)
+        me.from_pydata(verts, [], faces)
+        for m in self.mats:
+            me.materials.append(material(m))
+        me.polygons.foreach_set("material_index", slots)
+        me.polygons.foreach_set("use_smooth", [True] * len(faces))
+        uv, col = me.uv_layers.new(name="uv"), me.color_attributes.new("tint", "FLOAT_COLOR", "CORNER")
+        for l in me.loops:
+            v = verts[l.vertex_index]
+            uv.data[l.index].uv = (v.x / 8, v.y / 8)
+            col.data[l.index].color = cols[l.vertex_index]
+        me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
+        me.normals_split_custom_set_from_vertices(normals)
+        o = bpy.data.objects.new(self.name, me)
+        bpy.context.scene.collection.objects.link(o)
+        return o
+
+
+def ridge(q, f, s=0.0):
+    return 1 - abs(fbm(q, f, s)) * 2
+
+
+def landscapes():
+    def ramp2(lo, hi, a, b):
+        return lambda z: lerp(lo, hi, max(0.0, min(1.0, (z - a) / (b - a))))
+
+    def land(name, *args):
+        export(f"land_{name}", Sheet(name, *args))
+    # Height zero is the liquid level in regions that have one.
+    land("jungle", ("moss", "bark"), lambda q, x: 1.7 * fbm(q, 1.0, 3) + 0.9 * ridge(q, 1.9, 5) + 0.4 * fbm(q, 5, 1),
+         lambda z, s, n: z + 0.5 + 0.9 * n, ramp2((0.60, 0.62, 0.45), (1.0, 1.0, 0.80), -1.8, 1.8))
+    land("swamp", ("moss", "bark"), lambda q, x: 1.35 * fbm(q, 1.5, 7) + 0.40 * fbm(q, 5, 2) - 0.10,
+         lambda z, s, n: z - 0.15 + 0.6 * n, ramp2((0.26, 0.24, 0.16), (0.85, 0.80, 0.55), -0.8, 1.3))
+    land("water", ("rock", "sand"), lambda q, x: 1.8 * fbm(q, 1.2, 11) + 0.4 * fbm(q, 5, 2) - 1.9,
+         lambda z, s, n: z + 1.0 + 0.8 * n, ramp2((0.45, 0.80, 0.82), (1.05, 1.0, 0.85), -4.0, 0.2))
+    land("desert", ("sand", "rock"), lambda q, x: 2.0 * abs(fbm(q, 0.8, 13)) ** 0.8 + 1.0 * ridge(q, 0.7, 4) + 0.10 * fbm(q, 6, 2),
+         lambda z, s, n: s - 0.52 + 0.1 * n, ramp2((0.62, 0.42, 0.36), (1.0, 0.95, 0.88), -0.6, 2.4))
+    land("mountain", ("snow", "rock"), lambda q, x: 7.5 * max(0, ridge(q, 1.0, 17)) ** 1.6 + 1.6 * fbm(q, 2.4, 3) + 0.5 * fbm(q, 7, 5) - 1.0,
+         lambda z, s, n: min(z + 0.9 + 1.6 * n, (s - 0.34) * 6), ramp2((0.62, 0.72, 0.80), (1.0, 1.0, 1.0), -1.5, 4.0))
+    land("lava", ("rock", "lava"), lambda q, x: 1.9 * fbm(q, 1.5, 19) + 0.8 * ridge(q, 2.6, 5) + 0.35 * fbm(q, 7, 5) + 0.55,
+         lambda z, s, n: z + 0.1 + 0.3 * n, ramp2((0.16, 0.11, 0.11), (0.42, 0.35, 0.35), -0.5, 1.8))
+
+
+OLD = (0.60, 0.50, 0.40)
+
+
+def skeleton():
+    """A great predator's skeleton, half sunk in the sand: 34 units nose to tail."""
+    p = Part()
+    spine = [(0.5, 10.5, 1.1), (-0.6, 8.0, 1.8), (0.2, 5.0, 2.3), (0.8, 1.5, 2.4), (0.2, -2.0, 1.9), (-1.2, -6.0, 1.2), (-0.6, -10.5, 0.7), (1.8, -14.5, 0.3), (4.8, -17.0, -0.1)]
+    path = spline(spine, 58)
+    for i, q in enumerate(path):
+        u = i / 58
+        r = ramp([0.34, 0.52, 0.62, 0.60, 0.46, 0.30, 0.18, 0.07], u)
+        d = (path[min(i + 1, 58)] - path[max(i - 1, 0)]).normalized()
+        n = Vector((-d.y, d.x, 0)).normalized()
+        p.blob("bone", r, q, (1.0, 0.72, 0.9), amp=0.16, freq=2, seed=i, sub=2, rot=(0, 0, math.atan2(d.y, d.x) - PI / 2), tint=OLD, tip=OLD)
+        tall = r * ramp([1.3, 2.0, 2.3, 1.6, 0.8, 0.3], u)
+        p.tube("bone", [q + Vector((0, 0, r * 0.5)), q + Vector((0, 0, r * 0.6 + tall)) - d * 0.12], [r * 0.32, r * 0.20], n=7, steps=4, seed=i, tint=OLD, tip=OLD)
+        if r > 0.2:
+            for s in (-1, 1):
+                p.tube("bone", [q, q + n * s * r * 1.75 + Vector((0, 0, 0.1))], [r * 0.30, r * 0.16], n=6, steps=4, seed=i, tint=OLD, tip=OLD)
+        if 0.16 < u < 0.52 and i % 2 == 0:                          # rib cage arching over the dunes
+            k = math.sin(PI * (u - 0.13) / 0.42)
+            for s in (-1, 1):
+                broken = (i * 7 + s) % 11 == 0
+                rib = [q + Vector((0, 0, 0.1)), q + n * s * 1.9 * k + Vector((0, 0, 0.75 * k)), q + n * s * 3.5 * k - d * 0.5 + Vector((0, 0, -0.1)), q + n * s * 3.7 * k - d * 1.1 + Vector((0, 0, -1.9)), q + n * s * 2.6 * k - d * 1.5 + Vector((0, 0, -3.2))]
+                p.tube("bone", rib[:3] if broken else rib, [0.20, 0.24, 0.20, 0.10], n=9, amp=0.14, seed=i + s, tint=OLD, tip=OLD)
+    for s in (-1, 1):                                               # hips, thighs, shins and splayed toes
+        hip = Vector((0.5 + s * 0.9, -1.6, 1.6))
+        p.blob("bone", 0.95, hip, (0.75, 1.5, 0.5), amp=0.3, freq=1.5, seed=s, tint=OLD, tip=OLD)
+        knee, ankle, foot = hip + Vector((s * 3.0, 2.2, -0.5)), hip + Vector((s * 4.6, -1.4, -1.0)), hip + Vector((s * 5.6, 0.6, -1.5))
+        for a, b, r in ((hip, knee, 0.36), (knee, ankle, 0.27), (ankle, foot, 0.20)):
+            p.tube("bone", [a, a.lerp(b, 0.5) + Vector((0.12, 0, 0.12)), b], [r * 1.25, r * 0.8, r * 1.2], n=11, amp=0.12, tint=OLD, tip=OLD)
+            p.blob("bone", r * 1.45, b, amp=0.22, sub=2, tint=OLD, tip=OLD)
+        for k in (-1, 0, 1):
+            p.tube("bone", [foot, foot + Vector((s * 0.6 + k * 0.45, 0.9, 0.15)), foot + Vector((s * 0.8 + k * 0.85, 1.7, -0.25))], [0.17, 0.14, 0.03], n=8, tint=OLD, tip=OLD)
+        arm = Vector((-0.2 + s * 1.5, 7.0, 1.5))
+        p.tube("bone", [arm, arm + Vector((s * 1.1, 0.2, -0.3)), arm + Vector((s * 1.3, 1.3, -0.6))], [0.16, 0.10, 0.12], n=8, tint=OLD, tip=OLD)
+    skull(p, Vector((0.9, 13.3, 1.2)), 0.82, -0.25, tint=OLD, tip=OLD)
+    export("skeleton", p)
+
+
+def skull(p, at, k, turn, up=True, **kw):
+    """Generic long-snouted dinosaur skull from above. Points along +Y when `up`."""
+    f = 1 if up else -1
+    m = Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Scale(k, 4)
+    P = lambda x, y, z: tuple(m @ Vector((x, y * f, z)))
+    R = lambda r: r * k
+    p.mass("bone", [(*P(0, -0.9, 0.1), R(1.25)), (*P(-0.8, -1.1, 0.0), R(0.85)), (*P(0.8, -1.1, 0.0), R(0.85)),
+                    ([P(0, -0.4, 0.3), P(0, 1.2, 0.35), P(0, 2.7, 0.15), P(0, 3.7, -0.1)], [R(1.0), R(0.78), R(0.62), R(0.42)]),
+                    ([P(-1.45, -1.2, -0.1), P(-1.25, 0.6, -0.2), P(-0.72, 2.8, -0.3), P(-0.25, 3.8, -0.35)], [R(0.42), R(0.36), R(0.32), R(0.25)]),
+                    ([P(1.45, -1.2, -0.1), P(1.25, 0.6, -0.2), P(0.72, 2.8, -0.3), P(0.25, 3.8, -0.35)], [R(0.42), R(0.36), R(0.32), R(0.25)]),
+                    ([P(-1.2, -0.1, 0.55), P(0, 0.1, 1.05), P(1.2, -0.1, 0.55)], [R(0.28), R(0.36), R(0.28)])],
+           voxel=0.09 * k, amp=0.07 * k, freq=1.6 / k, smooth=5, **kw)
+    for s in (-1, 1):
+        p.blob("chitin", R(0.44), P(s * 0.86, -0.42, 0.62), (0.9, 1.15, 0.6), amp=0.1, sub=3, tint=(0.05, 0.04, 0.05))   # sockets
+        p.blob("chitin", R(0.26), P(s * 0.52, 1.35, 0.62), (0.75, 1.7, 0.5), amp=0.1, sub=3, tint=(0.05, 0.04, 0.05))
+        p.blob("chitin", R(0.12), P(s * 0.22, 3.25, 0.42), (0.8, 1.5, 0.5), amp=0.1, sub=2, tint=(0.05, 0.04, 0.05))
+        for i in range(9):                                          # teeth
+            y = 0.5 + i * 0.38
+            x = 1.42 - 0.27 * (y - 0.2) * 0.98
+            p.tube("pith", [P(s * x, y, -0.35), P(s * (x + 0.20), y + 0.05, -0.45), P(s * (x + 0.30), y + 0.16, -0.75)], [R(0.12), R(0.09), R(0.015)], n=7, steps=5, tint=BONE)
+
+
+def props():
+    """Large growths standing on each landscape."""
+    rnd = random.Random(7)
+    p = Part("sway_0.05_bg")
+    for i in range(5):
+        branching(p, "bark", (0, 0, 0), TAU * i / 5, 4.2, 0.75, 3, 31 + i, tint=(1.0, 1.0, 0.95))
+    p.blob("bark", 1.5, (0, 0, 0), (1, 1, 0.7), amp=0.3, freq=1.4)
+    for i in range(16):
+        p.blob("moss", rnd.uniform(0.5, 1.1), polar(rnd.uniform(1.0, 6.0), rnd.uniform(0, TAU), 0.4), (1, 1, 0.5), amp=0.4, freq=2, seed=i, sub=3)
+    export("bg_root", p)
+    p = Part("sway_0.06_bg")
+    for i in range(7):
+        p.petal("petal", 6.2, 1.55, (0, 0, 0), (0.25, 0, TAU * i / 7), curl=-0.10, ruffle=0.28, waves=4, tint=LEAF, tip=(0.42, 0.66, 0.24), vein=0.16, thick=0.12, seed=i, nu=26, nv=12)
+    p.blob("moss", 1.0, (0, 0, 0.3), amp=0.35, freq=2)
+    export("bg_fern", p)
+    p = Part("sway_0.08_bg")                                        # palm crown over a leaning trunk
+    p.tube("bark", [(2.4, -3.2, -9), (1.6, -2.2, -5), (0.4, -0.6, -1.5), (0, 0, 0)], [0.75, 0.55, 0.46, 0.42], n=14, amp=0.2)
+    for i in range(11):
+        a, L = TAU * i / 11 + rnd.uniform(-.1, .1), rnd.uniform(4.6, 5.8)
+        rot = euler((0, 0, a))
+        rib = [rot @ Vector((0, L * u, 1.5 * math.sin(u * 2.3) - 2.0 * u * u)) for u in (0, .25, .5, .75, 1)]
+        p.tube("bark", rib, [0.13, 0.09, 0.03], n=6, tint=(0.8, 1.2, 0.5))
+        for k, q in enumerate(spline(rib, 15)[2:]):
+            for s in (-1, 1):
+                p.petal("petal", 1.55 * math.sin(PI * (k + 2.5) / 17) + 0.25, 0.13, q, (-0.25, 0, a - s * 1.0), curl=-0.22, ruffle=0.0, vein=0.0, tint=LEAF, tip=LIME, nu=5, nv=2, thick=0.03)
+    for i in range(5):
+        p.blob("bark", 0.42, polar(0.55, TAU * i / 5, -0.3), amp=0.1, sub=3, tint=(1.4, 1.1, 0.6))
+    export("bg_palm", p)
+    p = Part("sway_0.07_vine")
+    p.tube("bark", [(0.3 * math.sin(i * 1.3), -9 + i * 2.25, 0.4 * math.cos(i * 1.7)) for i in range(9)], [0.42, 0.55, 0.40, 0.50, 0.42], n=14, amp=0.2, tint=(0.8, 1.0, 0.65))
+    for i in range(20):
+        y, a = -8.4 + i * 0.88, i * 2.2
+        p.petal("petal", rnd.uniform(1.1, 1.9), 0.36, (0.4 * math.cos(a), y, 0.4 * math.sin(a)), (0.4, 0, a), curl=-0.3, tint=LEAF, tip=LIME, nu=12, nv=6, seed=i)
+        if i % 4 == 0:
+            whorl(p, "petal", 6, 0.05, 0.55, 0.20, 0.0, 0.5, tint=MAGENTA, tip=GOLD, nu=8, nv=4) if i == 8 else p.blob("glow_amber", 0.13, (0.6 * math.cos(a + 1), y, 0.6), amp=0.05, sub=2)
+    export("bg_vine", p)
+
+    p = Part("sway_0.05_bg")                                        # swamp: lily pads and a flower
+    for i, (x, y, r) in enumerate([(0, 0, 2.3), (3.3, 1.6, 1.6), (-2.9, 2.2, 1.8), (-2.3, -2.8, 1.5), (2.5, -2.9, 1.9), (5.2, -0.8, 1.0), (-5.0, -0.4, 1.1)]):
+        n, verts, cols, faces = 40, [(x, y, 0.05)], [(0.4, 0.62, 0.22)], []
+        for k in range(n + 1):
+            a = i * 1.3 + 0.16 + (TAU - 0.32) * k / n
+            for f in (0.55, 1.0):
+                verts.append((x + r * f * math.cos(a), y + r * f * math.sin(a), 0.05 + (0.20 if f == 1 else 0) + 0.04 * math.sin(k)))
+                cols.append((0.20, 0.44, 0.14) if f == 1 else (0.34, 0.58, 0.20))
+        for k in range(n):
+            a = 1 + 2 * k
+            faces += [(0, a, a + 2), (a, a + 1, a + 3, a + 2)]
+        p.add("petal", verts, faces, cols)
+    for v, (cnt, L, tl) in enumerate(((9, 1.5, 0.35), (8, 1.15, 0.75), (6, 0.8, 1.1))):
+        whorl(p, "petal", cnt, 0.15, L, 0.36, 0.25 + 0.05 * v, tl, phase=v * 0.5, tint=ROSE, tip=CREAM)
+    p.blob("glow_amber", 0.28, (0, 0, 0.6), amp=0.1, sub=3)
+    export("bg_lily", p)
+    p = Part("pulse_0.12_bg")
+    for i, (x, y, r, h) in enumerate([(0, 0, 3.0, 1.2), (3.8, 2.2, 1.9, 0.2), (-3.4, 2.6, 2.2, -0.4), (-2.8, -3.1, 1.8, 0.5), (3.0, -3.2, 2.3, -0.7), (0.4, 4.6, 1.3, 0)]):
+        mushroom(p, x, y, h - 4, h, r, (rnd.uniform(-.2, .2), rnd.uniform(-.2, .2), 0), i, *(((0.16, 0.09, 0.07), (0.42, 0.25, 0.15)) if i % 2 == 0 else ((0.22, 0.22, 0.13), (0.46, 0.44, 0.30))))
+        for k in range(9):
+            q = polar(r * rnd.uniform(0.15, 0.75), rnd.uniform(0, TAU))
+            p.blob("pith", rnd.uniform(0.10, 0.24), (x + q.x, y + q.y, h + 0.29 * r * (1 - (q.length / r) ** 3)), (1, 1, 0.5), amp=0.2, sub=2, tint=(0.55, 0.50, 0.38))
+    export("bg_caps", p)
+
+    p = Part("sway_0.09_bg")                                        # water: coral thicket and weed
+    for i in range(7):
+        branching(p, "pith", polar(0.6, i, -1.5), TAU * i / 7, 2.6, 0.42, 3, 131 + i, 0.32, (0.35, 0.8), tint=((1.0, 0.36, 0.30), (0.98, 0.62, 0.22))[i % 2], tip=CREAM)
+    export("bg_coral", p)
+    p = Part("sway_0.12_bg")
+    for i in range(16):
+        a, r = i * 2.4, 0.4 + 0.22 * i
+        p.petal("petal", rnd.uniform(4.0, 7.0), 0.42, polar(r, a, -1.0), (0.32, 0, a + 1.2 * math.sin(i)), curl=rnd.uniform(-.05, .08), ruffle=0.24, waves=7, belly=0.4, tint=(0.10, 0.30, 0.16), tip=(0.66, 0.70, 0.20), nu=28, nv=6, seed=i)
+    export("bg_weed", p)
+
+    p = Part()                                                      # desert: cactus grove
+    for i in range(6):
+        x, y, h = *polar(1.0 + 0.75 * i, i * 2.3).to_2d(), rnd.uniform(3.0, 5.5)
+        p.tube("moss", [(x, y, -1), (x + 0.2, y + 0.5, h * 0.5), (x, y + 1.0, h)], [0.58, 0.66, 0.50], n=18, amp=0.08, tint=(0.85, 1.0, 0.72))
+        for s in (-1, 1):
+            if (i + s) % 3:
+                p.tube("moss", [(x, y + 0.5, h * 0.45), (x + s * 1.4, y + 0.6, h * 0.5), (x + s * 1.6, y + 1.0, h * 0.85)], [0.34, 0.38, 0.30], n=14, amp=0.08, tint=(0.85, 1.0, 0.72))
+        for k in range(7):
+            p.petal("petal", 0.55, 0.18, (x, y + 1.0, h + 0.4), (0.5, 0, k * 0.9), tint=ROSE, tip=GOLD, nu=8, nv=4)
+    export("bg_cactus", p)
+    p = Part()
+    skull(p, Vector((0, 0, 0)), 1.5, 0.0, tint=OLD, tip=OLD)
+    export("bg_skull", p)
+
+    p = Part("sway_0.03_bg")                                        # mountains: pine stand on a crag
+    for i in range(5):
+        q = polar(1.5 + 0.5 * i, i * 1.35, -1.6)
+        p.blob("rock", 1.9 - 0.15 * i, q, (1.2, 1, 0.8), amp=0.42, freq=1.4, seed=i, tint=(0.75, 0.76, 0.82))
+        p.blob("snow", 1.7 - 0.15 * i, q + Vector((-0.1, 0.15, 0.45)), (1.15, 0.95, 0.72), amp=0.38, freq=1.4, seed=i)
+    for i in range(13):
+        q = polar(0.6 + 0.33 * i, i * 2.4, -0.5)
+        pine(p, q.x, q.y, q.z, rnd.uniform(2.4, 4.0), rnd.uniform(1.1, 1.7), i)
+    export("bg_pines", p)
+
+    p = Part("pulse_0.2_bg")                                        # lava field: the heart's outer lobes and vessels
+    p.mass("flesh", [(polar(2.6, TAU * i / 7).x, polar(2.6, TAU * i / 7).y, rnd.uniform(-.4, .4), rnd.uniform(1.3, 1.9)) for i in range(7)] + [(0, 0, 0.2, 2.0)], voxel=0.2, amp=0.22, freq=0.8, smooth=8, tint=(0.16, 0.08, 0.10), tip=(0.42, 0.24, 0.22))
+    for i in range(6):
+        branching(p, "flesh", polar(1.6, TAU * i / 6, 1.7), TAU * i / 6 + 0.3, 2.6, 0.26, 2, 71 + i, tint=(0.22, 0.06, 0.09))
+    export("bg_lobe", p)
+    p = Part()
+    for i in range(19):                                             # basalt columns round a vent
+        a, r = i * 2.4, 1.6 + 0.95 * math.sqrt(i)
+        h = rnd.uniform(0.6, 3.4)
+        k = rnd.uniform(0.55, 0.85)
+        ring = [polar(k, TAU * j / 6 + i, 0) for j in range(6)]
+        c = polar(r, a)
+        verts = [c + v + Vector((0, 0, -3)) for v in ring] + [c + v * 0.94 + Vector((0, 0, h)) for v in ring] + [c + Vector((0, 0, h + 0.12))]
+        p.add("rock", verts, [(j, (j + 1) % 6, 6 + (j + 1) % 6, 6 + j) for j in range(6)] + [(12, 6 + j, 6 + (j + 1) % 6) for j in range(6)], [(0.10, 0.08, 0.08)] * 6 + [(0.32, 0.27, 0.27)] * 7)
+    p.dish("lava", [(2.1, 0.3), (1.6, 0.6), (1.2, 0.2), (0.02, 0.1)], n=48, amp=0.12, freq=1.5)
+    p.blob("glow_amber", 0.95, (0, 0, 0.0), (1, 1, 0.35), amp=0.2, freq=2, sub=3)
+    export("bg_vent", p)
+
+
+def plugs():
+    p = Part("pulse_0.7_scab")                                      # smashable resin plug
+    p.mass("resin", [(-1.35, 0.1, 0, 0.78), (-0.45, -0.15, 0.1, 0.90), (0.50, 0.12, 0.05, 0.92), (1.35, -0.08, 0, 0.78), (0, 0.45, 0.1, 0.55), (-0.9, -0.5, 0.2, 0.45), (0.95, 0.5, 0.2, 0.45)], voxel=0.07, amp=0.08, freq=2, smooth=5)
+    for i in range(7):
+        p.blob("glow_amber", 0.05 + 0.035 * (i % 3), (-1.45 + i * 0.48, 0.28 * math.sin(i * 2.1), 0.83 + 0.05 * math.sin(i)), (1, 1, 0.5), amp=0, sub=2)
+    export("scab", p)
+    p = Part()                                                      # heart valve
+    for s in (-1, 1):
+        p.petal("flesh", 4.1, 0.48, (2.05, s * 0.27, 0.15), (s * 0.12, 0, PI / 2), cup=0.35, ruffle=0.06, belly=0.5, thick=0.35, nu=30, tint=(1.0, 0.7, 0.68), vein=0.06, seed=s)
+    p.tube("flesh", [(-2.0, 0, 0.45), (-0.7, 0.05, 0.62), (0.7, -0.05, 0.62), (2.0, 0, 0.45)], [0.16, 0.22, 0.22, 0.16], n=12, tint=(0.75, 0.3, 0.4))
+    for i in range(6):
+        p.blob("glow_ruby", 0.075, (-1.45 + i * 0.58, 0.05 * math.sin(i * 3), 0.84), (1.5, 0.8, 0.5), amp=0, sub=2)
+    export("valve", p)
+
+
+def bomb():
+    p = Part("pulse_2.2_pod")                                       # a seed pod about to burst
+    p.blob("chitin", 0.52, (0, 0, 0), (0.85, 1.15, 0.85), amp=0.05, ribs=7, tint=(0.95, 0.42, 0.12))
+    for i in range(7):
+        a = TAU * i / 7
+        p.petal("petal", 0.55, 0.16, (0, -0.45, 0), (0.9 * math.sin(a), 0.9 * math.cos(a), PI), curl=0.3, tint=LEAF, tip=LIME, nu=8, nv=4)
+    for i in range(9):
+        q = polar(0.36, i * 2.4)
+        p.blob("glow_amber", 0.085, (q.x, q.y * 1.1, 0.32), amp=0, sub=2)
+    export("pod", p)
+
+
+def region_bosses():
+    parts = [Part()]                                                # water: the Drowned Lotus
+    parts[0].dish("petal", [(4.3, 0.10), (4.1, -0.1), (2.5, -0.15), (1.2, -0.1), (0.05, -0.1)], n=100, amp=0.03, lobes=11, lobe=0.03, tint=(0.05, 0.22, 0.20), tip=(0.22, 0.56, 0.36))
+    for ring, (count, r, L, W, tilt) in enumerate(((14, 2.9, 1.9, 0.62, 0.30), (12, 2.0, 1.5, 0.52, 0.62))):
+        for i in range(count):
+            a = TAU * (i + ring * 0.5) / count
+            w = Part(f"sway_{0.18 + 0.04 * (i % 3):.2f}_ray", polar(r, a, -0.10 + 0.05 * ring))
+            w.petal("petal", L if ring == 0 else L * 0.62, W, (0, 0, 0), (tilt, 0, a - PI / 2), curl=0.12, cup=0.35, ruffle=0.03, tint=((0.16, 0.36, 0.78), (0.86, 0.36, 0.66))[ring], tip=(ICE, CREAM)[ring], vein=0.05, seed=i)
+            parts.append(w)
+    export("lotus", *parts)
+
+    p = Part()                                                      # desert: Old Bones, skull pointing at the player
+    skull(p, Vector((0, 0.8, 0)), 1.45, 0.0, up=False)
+    for s in (-1, 1):
+        p.blob("glow_ruby", 0.19, (s * 1.25, 1.42, 1.12), amp=0, sub=2)
+        p.tube("bone", [(s * 1.5, 2.6, 0.3), (s * 2.9, 3.6, 0.5), (s * 3.7, 5.2, 0.2)], [0.52, 0.36, 0.05], n=14, amp=0.18)  # horns
+        for i in range(4):
+            p.tube("bark", [(s * (0.5 + i * 0.5), 3.6, 0.4), (s * (0.7 + i * 0.3), 2.0, 1.55 - i * 0.2), (s * (1.4 - i * 0.2), 0.4 - i * 0.7, 0.9)], [0.13, 0.10, 0.03], n=8, tint=(0.7, 1.0, 0.5))
+    for i in range(7):
+        p.blob("bone", 0.62 - i * 0.03, (0.15 * math.sin(i), 3.4 + i * 0.75, 0.1), (1.2, 0.72, 0.9), amp=0.2, sub=3, seed=i)
+    export("oldbones", p)
+    p = Part()                                                      # its forelimb: pivot at origin, claw at -Y
+    p.tube("bone", [(0, 1.6, -0.6), (0.1, 0.0, 0), (-0.1, -1.8, 0)], [0.55, 0.36, 0.50], n=14, amp=0.14)
+    p.blob("bone", 0.62, (-0.1, -1.9, 0), amp=0.25, sub=3)
+    for s in (-1, 1):
+        p.tube("bone", [(-0.1 + s * 0.2, -1.9, 0), (s * 0.24, -3.4, 0)], [0.24, 0.26], n=10, amp=0.14)
+    p.blob("bone", 0.62, (0, -3.55, 0), (1.3, 0.9, 0.9), amp=0.25, sub=3)
+    for k in (-1.5, -0.5, 0.5, 1.5):
+        p.tube("bone", [(k * 0.3, -3.6, 0.1), (k * 0.58, -4.4, 0.35), (k * 0.66, -5.2, -0.1)], [0.22, 0.19, 0.03], n=9)
+    export("boneclaw", p)
+
+    p = Part()                                                      # mountains: the Frost Bloom
+    p.dish("rock", [(0.4, -0.6), (3.9, -0.6), (4.3, -0.25), (3.6, 0.02), (2.3, 0.0)], n=90, amp=0.12, freq=1.1, tint=(0.6, 0.64, 0.75))
+    whorl(p, "petal", 13, 2.1, 2.7, 0.50, -0.05, 0.10, curl=0.05, cup=0.3, ruffle=0.03, belly=0.5, tint=(0.62, 0.78, 0.90), tip=(1, 1, 1))
+    whorl(p, "petal", 13, 2.0, 1.7, 0.40, 0.12, 0.32, phase=0.5, cup=0.3, ruffle=0.03, belly=0.5, tint=(0.80, 0.88, 0.95), tip=(1, 1, 1))
+    for i in range(26):
+        a = TAU * i / 26
+        p.tube("petal", [polar(3.6, a, 0), polar(4.6, a, 0.25), polar(5.2 + 0.5 * (i % 3), a, 0.1)], [0.22, 0.14, 0.01], n=6, steps=5, tint=ICE, tip=(1, 1, 1))
+    for i in range(24):
+        p.blob("glow_moon", 0.06, polar(2.3 + 0.1 * (i % 4), i * 2.4, 0.25), amp=0, sub=1)
+    export("frostbloom", p)
+
+
+def logo():
+    c = bpy.data.curves.new("t", "FONT")
+    c.body = "DIASTOLE"
+    c.align_x, c.align_y = "CENTER", "CENTER"
+    c.extrude, c.bevel_depth, c.bevel_resolution, c.offset = 0.16, 0.10, 4, 0.02
+    c.size, c.space_character, c.resolution_u = 3.3, 1.12, 16
+    o = bpy.data.objects.new("t", c)
+    bpy.context.scene.collection.objects.link(o)
+    r = o.modifiers.new("r", "REMESH")
+    r.mode, r.voxel_size = "VOXEL", 0.045
+    s = o.modifiers.new("s", "SMOOTH")
+    s.iterations, s.factor = 10, 0.5
+    bpy.context.view_layer.update()
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(o)
+    p = Part()
+    verts = [v.co + v.normal * 0.05 * fbm(v.co, 1.5, 2) for v in me.vertices]
+    ys = [v.y for v in verts]
+    lo, hi = min(ys), max(ys)
+    p.add("petal", verts, [tuple(f.vertices) for f in me.polygons], [lerp((0.86, 0.36, 0.22), (1.0, 0.94, 0.74), (v.y - lo) / (hi - lo)) for v in verts])
+    x0, x1 = min(v.x for v in verts), max(v.x for v in verts)
+    for k in range(2):                                              # vines threading the letters
+        q = [(x0 - 0.5 + (x1 - x0 + 1) * i / 16, -1.25 + 0.42 * math.sin(i * 1.25 + k * 2.4), 0.30 * math.cos(i * 1.25 + k * 2.4) + 0.1) for i in range(17)]
+        p.tube("bark", q, [0.04, 0.12, 0.10, 0.12, 0.04], n=10, tint=(0.7, 1.05, 0.5))
+        for i in range(1, 16, 1):
+            a = i * 2.1 + k
+            p.petal("petal", 0.55, 0.14, q[i], (0.4, 0, a), curl=0.2, tint=LEAF, tip=LIME, nu=10, nv=6, seed=i)
+            if i % 4 == k + 1:
+                p.blob("glow_amber" if k else "glow_teal", 0.09, (q[i][0], q[i][1], q[i][2] + 0.2), amp=0, sub=2)
+    export("logo", p)
+
+
+def contact_sheet(path):
+    """Renders every model on one page so the art can be checked by eye."""
+    scn = bpy.context.scene
+    cols, cell = 9, 5.0
+    for i, (_, objs) in enumerate(SHEET):
+        lo, hi = Vector((1e9,) * 3), Vector((-1e9,) * 3)
+        for o in objs:
+            for c in o.bound_box:
+                w = o.matrix_world @ Vector(c)
+                lo, hi = Vector(map(min, lo, w)), Vector(map(max, hi, w))
+        k = 4.4 / max(hi.x - lo.x, hi.y - lo.y)
+        m = Matrix.Translation(((i % cols) * cell, -(i // cols) * cell, 0)) @ Matrix.Scale(k, 4) @ Matrix.Translation(-(lo + hi) / 2)
+        for o in objs:
+            o.matrix_world = m @ o.matrix_world
+    rows = (len(SHEET) + cols - 1) // cols
+    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+    cam.data.type, cam.data.ortho_scale = "ORTHO", max(cols, rows) * cell
+    cam.location = ((cols - 1) * cell / 2, -(rows - 1) * cell / 2, 60)
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sun.data.energy, sun.rotation_euler = 4, (0.7, 0.5, 0)
+    scn.collection.objects.link(cam)
+    scn.collection.objects.link(sun)
+    scn.camera = cam
+    w = bpy.data.worlds.new("w")
+    w.use_nodes = True
+    next(n for n in w.node_tree.nodes if n.type == "BACKGROUND").inputs[0].default_value = (0.22, 0.27, 0.32, 1)
+    scn.world = w
+    scn.render.engine = "BLENDER_EEVEE"
+    scn.render.resolution_x, scn.render.resolution_y = 1920, 1920 * rows // cols
+    scn.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+if __name__ == "__main__":             # make_pictures.py borrows the tools above
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    samara()
+    mounts()
+    enemies()
+    bosses()
+    bomb()
+    region_bosses()
+    pickups()
+    plugs()
+    walls()
+    landscapes()
+    skeleton()
+    props()
+    logo()
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "--sheet" in argv:
+        contact_sheet(os.path.abspath(argv[argv.index("--sheet") + 1]))

@@ -1,0 +1,315 @@
+//! What the player has set: display, sound, difficulty and controls. Kept between starts.
+
+use std::path::PathBuf;
+
+use bevy::{
+    prelude::*,
+    window::{Monitor, MonitorSelection, PrimaryMonitor, WindowMode, WindowPosition, WindowResolution},
+};
+
+use crate::{
+    Options,
+    bindings::{self, ACTIONS, Bind, FIRE, Keys, Pad},
+};
+
+pub const LOUDEST: u8 = 10;
+/// Game speeds in percent. Points are multiplied by the speed they are earned at.
+pub const SPEEDS: [u8; 6] = [75, 100, 125, 150, 175, 200];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Display {
+    #[default]
+    Wide,
+    Full,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Graphics {
+    /// High, until frames arrive late.
+    #[default]
+    Auto,
+    High,
+    Fast,
+}
+
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Settings {
+    pub display: Display,
+    pub graphics: Graphics,
+    pub music: u8,
+    pub sound: u8,
+    /// The announcer.
+    pub voice: u8,
+    /// One of `SPEEDS`.
+    pub speed: u8,
+    /// Nothing hurts, every graft is free, and no flight is entered in the high scores.
+    pub god: bool,
+    /// How far the ship goes for a move of the mouse. At 0 the mouse does not fly.
+    pub mouse: u8,
+    pub keys: Keys,
+    pub pad: Pad,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { display: Display::default(), graphics: Graphics::default(), music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad() }
+    }
+}
+
+impl Display {
+    const ALL: [(Self, &'static str); 2] = [(Self::Wide, "window"), (Self::Full, "full screen")];
+
+    /// Size of the window in points on a screen so many points high.
+    pub fn size(screen: f32) -> (u32, u32) {
+        let high = (screen * 0.78).min(1080.0);
+        ((high * 16.0 / 9.0).round() as u32, high.round() as u32)
+    }
+
+    pub fn mode(self) -> WindowMode {
+        if self == Self::Full { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed }
+    }
+}
+
+impl Graphics {
+    const ALL: [(Self, &'static str); 3] = [(Self::Auto, "auto"), (Self::High, "high"), (Self::Fast, "fast")];
+}
+
+fn name<T: PartialEq>(all: &[(T, &'static str)], v: T) -> &'static str {
+    all.iter().find(|(k, _)| *k == v).map_or("", |(_, n)| n)
+}
+
+fn named<T: Copy>(all: &[(T, &'static str)], s: &str) -> Option<T> {
+    all.iter().find(|(_, n)| *n == s).map(|(k, _)| *k)
+}
+
+fn cycle<T: Copy + PartialEq>(all: &[(T, &'static str)], v: T, by: i32) -> T {
+    let i = all.iter().position(|(k, _)| *k == v).unwrap_or(0) as i32;
+    all[(i + by).rem_euclid(all.len() as i32) as usize].0
+}
+
+impl Settings {
+    /// What time and points are multiplied by.
+    pub fn pace(&self) -> f32 {
+        self.speed as f32 / 100.0
+    }
+
+    /// Section, label, value and a word of help for each line of the settings screen.
+    pub fn rows(&self) -> [(&'static str, &'static str, String, String); 8] {
+        [
+            ("DISPLAY", "SCREEN", name(&Display::ALL, self.display).to_uppercase(), "A wide window, or all of your display.".into()),
+            ("DISPLAY", "GRAPHICS", name(&Graphics::ALL, self.graphics).to_uppercase(), "Auto drops to fast when frames arrive late.".into()),
+            ("SOUND", "MUSIC", self.music.to_string(), "M silences everything.".into()),
+            ("SOUND", "EFFECTS", self.sound.to_string(), "Shots, blooms and your own heartbeat.".into()),
+            ("SOUND", "VOICE", self.voice.to_string(), "Names regions, bosses and upgrades.".into()),
+            ("DIFFICULTY", "GAME SPEED", format!("{}%", self.speed), match self.speed {
+                100 => "Faster flight earns more points.".into(),
+                _ => format!("Every point counts {} times.", self.pace()),
+            }),
+            ("DIFFICULTY", "GOD MODE", if self.god { "ON" } else { "OFF" }.into(), "No harm, and every graft is free. Earns no high score.".into()),
+            ("CONTROLS", "MOUSE SENSITIVITY", if self.mouse == 0 { "OFF".into() } else { self.mouse.to_string() }, "Left button fires, right holds breath, middle throws a bomb.".into()),
+        ]
+    }
+
+    /// Moves one line of the settings screen a step down or up.
+    pub fn step(&mut self, row: usize, by: i32) {
+        let volume = |v: u8| (v as i32 + by).clamp(0, LOUDEST as i32) as u8;
+        match row {
+            0 => self.display = cycle(&Display::ALL, self.display, by),
+            1 => self.graphics = cycle(&Graphics::ALL, self.graphics, by),
+            2 => self.music = volume(self.music),
+            3 => self.sound = volume(self.sound),
+            4 => self.voice = volume(self.voice),
+            5 => {
+                let i = SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(1) as i32;
+                self.speed = SPEEDS[(i + by).clamp(0, SPEEDS.len() as i32 - 1) as usize];
+            }
+            6 => self.god = !self.god,
+            7 => self.mouse = volume(self.mouse),
+            _ => {}
+        }
+    }
+
+    fn write(&self) -> String {
+        let mut out = format!(
+            "display = {}\ngraphics = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
+            name(&Display::ALL, self.display),
+            name(&Graphics::ALL, self.graphics),
+            self.music,
+            self.sound,
+            self.voice,
+            self.speed,
+            if self.god { "on" } else { "off" },
+            self.mouse
+        );
+        for (a, k) in ACTIONS.iter().zip(&self.keys) {
+            out += &format!("key {} = {}\n", a.to_lowercase(), k.write());
+        }
+        for (a, b) in ACTIONS[FIRE..].iter().zip(&self.pad) {
+            out += &format!("button {} = {}\n", a.to_lowercase(), bindings::write_button(*b));
+        }
+        out
+    }
+
+    /// Lines it does not understand keep their default.
+    fn read(text: &str) -> Self {
+        let mut s = Self::default();
+        let volume = |v: &str| v.parse::<u8>().ok().map(|v| v.min(LOUDEST));
+        for (key, v) in text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim(), v.trim())) {
+            match key {
+                "display" => s.display = named(&Display::ALL, v).unwrap_or(s.display),
+                "graphics" => s.graphics = named(&Graphics::ALL, v).unwrap_or(s.graphics),
+                "music" => s.music = volume(v).unwrap_or(s.music),
+                "sound" => s.sound = volume(v).unwrap_or(s.sound),
+                "voice" => s.voice = volume(v).unwrap_or(s.voice),
+                "speed" => s.speed = v.parse().ok().filter(|v| SPEEDS.contains(v)).unwrap_or(s.speed),
+                "god" => s.god = v == "on",
+                "mouse" => s.mouse = volume(v).unwrap_or(s.mouse),
+                _ => {
+                    let action = |name: &str| ACTIONS.iter().position(|a| a.to_lowercase() == name);
+                    if let Some((i, k)) = key.strip_prefix("key ").and_then(action).zip(Bind::read(v)) {
+                        bindings::assign(&mut s.keys, i, k, |a, b| a.code == b.code);
+                    } else if let Some((i, b)) = key.strip_prefix("button ").and_then(action).zip(bindings::read_button(v)).filter(|(i, _)| *i >= FIRE) {
+                        bindings::assign(&mut s.pad, i - FIRE, b, |a, b| a == b);
+                    }
+                }
+            }
+        }
+        s
+    }
+
+    pub fn load() -> Self {
+        file("settings.txt").and_then(|p| std::fs::read_to_string(p).ok()).map_or_else(Self::default, |t| Self::read(&t))
+    }
+
+    pub fn save(&self) {
+        keep("settings.txt", &self.write());
+    }
+}
+
+/// A file in the player's own folder for this game.
+pub fn file(name: &str) -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" })?);
+    Some(match std::env::consts::OS {
+        "macos" => home.join("Library/Application Support/Diastole"),
+        "windows" => home.join("Diastole"),
+        _ => home.join(".local/share/diastole"),
+    })
+    .map(|dir| dir.join(name))
+}
+
+pub fn keep(name: &str, text: &str) {
+    let Some(path) = file(name) else { return };
+    let dir = path.parent().map_or(Ok(()), std::fs::create_dir_all);
+    if let Err(e) = dir.and_then(|()| std::fs::write(&path, text)) {
+        warn!("could not save {name}: {e}");
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Update, (shape_window, scale_interface));
+}
+
+/// Follows the display setting. The system animates its way out of full screen and
+/// drops a size it gets meanwhile, so the size is asked for again afterwards.
+fn shape_window(
+    time: Res<Time<Real>>,
+    settings: Res<Settings>,
+    opts: Res<Options>,
+    monitor: Query<&Monitor, With<PrimaryMonitor>>,
+    mut window: Single<&mut Window>,
+    mut now: Local<Option<Display>>,
+    mut again: Local<Option<f32>>,
+) {
+    // Screens are known only once the program runs.
+    let Ok(monitor) = monitor.single() else { return };
+    let before = now.replace(settings.display);
+    let resize = |w: &mut Window| {
+        let (x, y) = Display::size(monitor.physical_height as f32 / monitor.scale_factor as f32);
+        w.resolution.set(x as f32, y as f32);
+        w.position = WindowPosition::Centered(MonitorSelection::Current);
+    };
+    if let Some(left) = &mut *again {
+        *left -= time.delta_secs();
+        if *left <= 0.0 {
+            *again = None;
+            resize(&mut window);
+        }
+    }
+    if before == Some(settings.display) || opts.size.is_some() {
+        return;
+    }
+    window.mode = settings.display.mode();
+    *again = None;
+    if settings.display != Display::Full {
+        resize(&mut window);
+        *again = (before == Some(Display::Full)).then_some(1.5);
+    }
+}
+
+/// The interface is laid out for a window 900 points high and grows with it.
+fn scale_interface(window: Single<&Window, Changed<Window>>, mut scale: ResMut<UiScale>) {
+    let k = (window.height() / 900.0).min(window.width() / 720.0).clamp(0.5, 3.0);
+    if (scale.0 - k).abs() > 1e-3 {
+        scale.0 = k;
+    }
+}
+
+pub fn resolution(size: (u32, u32)) -> WindowResolution {
+    WindowResolution::new(size.0, size.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_survive_a_restart() {
+        let mut s = Settings::default();
+        for row in 0..s.rows().len() {
+            s.step(row, 1);
+            assert_eq!(Settings::read(&s.write()), s);
+        }
+        assert_ne!(s, Settings::default());
+        // A full turn of the keys, which is the hardest order to read back.
+        s.keys.rotate_left(1);
+        s.pad.rotate_left(1);
+        assert_eq!(Settings::read(&s.write()), s);
+    }
+
+    #[test]
+    fn a_damaged_file_falls_back() {
+        assert_eq!(Settings::read("display = round\nmusic = loud\n???\n"), Settings::default());
+        assert_eq!(Settings::read("sound = 200").sound, LOUDEST);
+    }
+
+    #[test]
+    fn every_step_can_be_taken_back() {
+        for row in 0..Settings::default().rows().len() {
+            let mut s = Settings { music: 5, sound: 5, speed: 125, ..default() };
+            let was = s;
+            s.step(row, 1);
+            assert_ne!(s, was);
+            s.step(row, -1);
+            assert_eq!(s, was);
+        }
+        let mut s = Settings { music: 0, ..default() };
+        s.step(2, -1);
+        assert_eq!(s.music, 0);
+    }
+
+    #[test]
+    fn windows_fit_the_screen() {
+        for screen in [800.0, 982.0, 1080.0, 1440.0, 2160.0] {
+            let (w, h) = Display::size(screen);
+            assert!((h as f32) < screen * 0.9 && (w as f32) < screen * 1.5, "on {screen}: {w}x{h}");
+        }
+    }
+
+    #[test]
+    fn speed_is_what_points_are_worth() {
+        let s = Settings { speed: 150, ..default() };
+        assert_eq!(s.pace(), 1.5);
+        assert!(SPEEDS.contains(&Settings::default().speed));
+        assert_eq!(Settings::read("speed = 255").speed, 100, "only the offered speeds count");
+    }
+}

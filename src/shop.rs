@@ -1,0 +1,517 @@
+//! The Grafter's Hollow: a picture of every graft, and your own ship on the bench to try them on.
+
+use std::f32::consts::TAU;
+
+use bevy::{light::NotShadowCaster, prelude::*};
+
+use crate::{
+    Options, Screen,
+    art::Art,
+    audio::Sfx,
+    bindings,
+    controls::Controls,
+    design::*,
+    play::{Flash, HULL, LevelThing, Run, Shot},
+    scene::{Painter, Stage},
+    settings::Settings,
+    ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, Panel, RUBY, Row, TEAL, clear, group, text},
+    voice::Say,
+};
+
+const COLUMNS: usize = 4;
+/// Size of a graft's picture on its card.
+const PICTURE: f32 = 148.0;
+/// Letters the Grafter speaks in a second.
+const TALK: f32 = 55.0;
+
+#[derive(Resource, Default)]
+struct Bench {
+    /// A graft, or one past the last for the way out.
+    at: usize,
+    note: String,
+    /// Seconds since the Grafter began this sentence.
+    told: f32,
+    /// Runs down while the ship twirls over a new graft.
+    joy: f32,
+    dirty: bool,
+    wait: f32,
+}
+
+impl Bench {
+    fn say(&mut self, note: impl Into<String>) {
+        self.note = note.into();
+        self.told = 0.0;
+        self.dirty = true;
+    }
+}
+
+#[derive(Component)]
+struct OnBench;
+/// A graft on the ship on the bench. Burrs circle it, by number.
+#[derive(Component)]
+struct Try(Item, u8);
+#[derive(Component)]
+struct Speech;
+/// The picture under the cursor sways a little.
+#[derive(Component)]
+struct Chosen;
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Bench>()
+        .add_systems(OnEnter(Screen::Shop), open)
+        .add_systems(OnExit(Screen::Shop), (clear::<Panel>, clear::<Stage>))
+        .add_systems(Update, (trade, show, try_on, liven).chain().run_if(in_state(Screen::Shop)));
+}
+
+fn picture(item: Item) -> &'static str {
+    match item {
+        Item::Thorns => "thorns",
+        Item::Spines => "spines",
+        Item::Backthorn => "backthorn",
+        Item::Hornets => "hornets",
+        Item::Lance => "lance",
+        Item::Burrs => "burrs",
+        Item::Bomb => "bomb",
+        Item::Husk => "husk",
+        Item::Sap => "sap",
+        Item::Breath => "breath",
+        Item::Repair => "repair",
+        Item::Life => "life",
+    }
+}
+
+/// Where the cursor goes: over the cards, and down to the way out below them.
+fn walk(at: usize, go: &Controls) -> usize {
+    let out = ITEMS.len();
+    let (row, col) = (at / COLUMNS, at % COLUMNS);
+    match at {
+        _ if at >= out => if go.up { out - 1 } else if go.down { COLUMNS - 1 } else { out },
+        _ if go.right => row * COLUMNS + (col + 1) % COLUMNS,
+        _ if go.left => row * COLUMNS + (col + COLUMNS - 1) % COLUMNS,
+        _ if go.down => (at + COLUMNS).min(out),
+        _ if go.up => at.checked_sub(COLUMNS).unwrap_or(out),
+        _ => at,
+    }
+}
+
+fn open(mut paint: Painter, mut bench: ResMut<Bench>, settings: Res<Settings>, shots: Query<Entity, With<Shot>>) {
+    shots.iter().for_each(|e| paint.commands.entity(e).despawn());
+    *bench = Bench::default();
+    bench.say(if settings.god { "For you, everything is free today. Do not tell the others." } else { "Sit still, the sap is running. What shall we graft?" });
+
+    const NEAR: f32 = 10.0;
+    let half = paint.backdrop("hollow", LinearRgba::rgb(1.5, 1.5, 1.5), NEAR);
+    // Above the bench, which the picture has at the left.
+    let ship = paint.prop((OnBench, Transform::from_xyz(-0.652 * half.x, -0.21 * half.y, -NEAR).with_scale(Vec3::splat(0.78)), Visibility::default()));
+    let art = &paint.art;
+    let [hull, spines, tail, hornets, lance] = ["samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance"].map(|m| art.model(m));
+    let (burr, bubble) = (art.model("burr"), (Mesh3d(art.sphere.clone()), MeshMaterial3d(art.bubble.clone())));
+    paint.commands.entity(ship).with_children(|s| {
+        s.spawn((hull, Transform::default()));
+        for (item, model) in [(Item::Spines, spines), (Item::Backthorn, tail), (Item::Hornets, hornets), (Item::Lance, lance)] {
+            s.spawn((Try(item, 0), model, Transform::default(), Visibility::Hidden));
+        }
+        for i in 0..Item::Burrs.max() * 2 {
+            s.spawn((Try(Item::Burrs, i), burr.clone(), Transform::default(), Visibility::Hidden));
+        }
+        s.spawn((Try(Item::Husk, 0), NotShadowCaster, bubble, Transform::default(), Visibility::Hidden));
+        s.spawn((PointLight { color: Color::srgb(1.0, 0.78, 0.5), intensity: 90_000.0, range: 12.0, ..default() }, Transform::from_xyz(-1.0, 2.0, 3.5)));
+    });
+}
+
+/// How much of it the ship has, and whether that is all it can have.
+fn stock(run: &Run, item: Item) -> (u8, bool) {
+    let mut l = run.loadout;
+    match item {
+        Item::Bomb => (run.bombs, run.bombs >= BOMB_MAX),
+        Item::Repair => (0, run.hull >= HULL),
+        Item::Life => (run.lives, run.lives >= item.max()),
+        _ => {
+            let n = l.slot(item).map_or(0, |s| *s);
+            (n, n >= item.max())
+        }
+    }
+}
+
+fn cost(run: &Run, item: Item, free: bool) -> u32 {
+    if free { 0 } else { item.price(stock(run, item).0) }
+}
+
+fn trade(
+    mut commands: Commands,
+    time: Res<Time>,
+    input: Res<Controls>,
+    opts: Res<Options>,
+    settings: Res<Settings>,
+    mut bench: ResMut<Bench>,
+    mut run: ResMut<Run>,
+    mut next: ResMut<NextState<Screen>>,
+    mut sfx: MessageWriter<Sfx>,
+    left: Query<Entity, With<LevelThing>>,
+    ship: Query<Entity, With<OnBench>>,
+    mut mouse: Mouse,
+    mut say: MessageWriter<Say>,
+) {
+    let mut act = *input;
+    let was = bench.at;
+    if let Some((at, click)) = mouse.row() {
+        act.accept |= click;
+        bench.at = at;
+    }
+    bench.at = walk(bench.at, &act);
+    if opts.demo {
+        // The autopilot buys the cheapest graft it can afford, then leaves.
+        bench.wait += time.delta_secs();
+        if bench.wait > 0.5 {
+            bench.wait = 0.0;
+            let pick = (0..ITEMS.len())
+                .filter(|i| ITEMS[*i] != Item::Life && !stock(&run, ITEMS[*i]).1 && cost(&run, ITEMS[*i], false) <= run.cash)
+                .min_by_key(|i| cost(&run, ITEMS[*i], false));
+            match pick {
+                Some(i) => {
+                    bench.at = i;
+                    act.accept = true;
+                }
+                None => act.back = true,
+            }
+        }
+    }
+    if bench.at != was {
+        bench.dirty = true;
+        sfx.write(Sfx("move"));
+    }
+    let item = ITEMS.get(bench.at).copied();
+    if act.back || (act.accept && item.is_none()) {
+        sfx.write(Sfx("power"));
+        // Leaving after a boss means the next level; mid-level, carry on.
+        if run.next_row >= run.here().rows.len() {
+            left.iter().for_each(|e| commands.entity(e).try_despawn());
+            run.advance();
+        }
+        next.set(Screen::Playing);
+        return;
+    }
+    let Some(item) = item else { return };
+    let (have, full) = stock(&run, item);
+    if act.accept {
+        let price = cost(&run, item, settings.god);
+        if full {
+            bench.say(if item == Item::Repair { "You are in one piece. Nothing to mend." } else { "That has grown as far as it will." });
+            sfx.write(Sfx("deny"));
+        } else if price > run.cash {
+            bench.say(format!("You are {} nectar short. I have roots to feed too.", price - run.cash));
+            sfx.write(Sfx("deny"));
+        } else {
+            run.cash -= price;
+            match item {
+                Item::Bomb => run.bombs += 1,
+                Item::Repair => run.hull = HULL,
+                Item::Life => run.lives += 1,
+                _ => {
+                    if let Some(s) = run.loadout.slot(item) {
+                        *s += 1;
+                    }
+                    if item == Item::Husk {
+                        run.husk = run.loadout.husk;
+                    }
+                }
+            }
+            run.breath = run.loadout.breath_max();
+            bench.say(format!("{} has taken. Feel that pulse.", item.name()));
+            bench.joy = 1.0;
+            ship.iter().for_each(|e| {
+                commands.entity(e).insert(Flash(0.10));
+            });
+            say.write(Say::upgrade(item, run.loadout));
+            sfx.write(Sfx("buy"));
+        }
+    } else if act.sell {
+        match item.resale(have) {
+            Some(back) => {
+                let back = if settings.god { 0 } else { back };
+                run.cash += back;
+                if let Some(s) = run.loadout.slot(item) {
+                    *s -= 1;
+                }
+                run.husk = run.husk.min(run.loadout.husk);
+                bench.say(if back == 0 { "I can plant that elsewhere.".into() } else { format!("I can plant that elsewhere. {back} nectar.") });
+                sfx.write(Sfx("nectar"));
+            }
+            None => {
+                bench.say(if have == 0 { "You cannot give back what you do not have." } else { "That one is part of you." });
+                sfx.write(Sfx("deny"));
+            }
+        }
+    }
+}
+
+fn round(radius: f32) -> BorderRadius {
+    BorderRadius::all(px(radius))
+}
+
+/// An amount of nectar with its flower.
+fn nectar(art: &Art, amount: String, size: f32, color: Color) -> impl Bundle {
+    (
+        Node { align_items: AlignItems::Center, column_gap: px(size * 0.35), ..default() },
+        children![(ImageNode::new(art.picture("nectar")), Node { width: px(size * 1.35), height: px(size * 1.35), ..default() }), text(amount, size, color, 0.5)],
+    )
+}
+
+fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, run: Res<Run>, mut bench: ResMut<Bench>, pads: Query<&Gamepad>, old: Query<Entity, With<Panel>>) {
+    if !bench.dirty {
+        return;
+    }
+    bench.dirty = false;
+    old.iter().for_each(|e| commands.entity(e).despawn());
+
+    // What is coming, so purchases can be a plan rather than a guess.
+    let (kinds, rear) = if run.next_row >= run.here().rows.len() {
+        run.levels.get(run.level + 1).map_or((vec![], false), |l| forecast(&l.rows))
+    } else {
+        forecast(&run.here().rows[run.next_row..])
+    };
+    let mut ahead = kinds.iter().map(|k| k.label()).collect::<Vec<_>>().join(", ");
+    if rear {
+        ahead += ". Some come from behind";
+    }
+    let [graft, back, leave] = if pads.is_empty() {
+        ["ENTER", "BACKSPACE", "TAB"]
+    } else {
+        [GamepadButton::South, GamepadButton::West, GamepadButton::East].map(|b| bindings::button_name(b, bindings::sony(pads.iter())))
+    };
+    let column = |gap: f32| Node { flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() };
+
+    // The Grafter speaks from below the bench.
+    commands
+        .spawn((
+            Panel,
+            Node { position_type: PositionType::Absolute, left: percent(2.4), bottom: px(28), width: percent(30), min_height: px(92), padding: UiRect::axes(px(20), px(14)), border: UiRect::all(px(1)), border_radius: round(16.0), ..column(5.0) },
+            BackgroundColor(GLASS.with_alpha(0.80)),
+            BorderColor::all(LINE),
+        ))
+        .with_children(|c| {
+            c.spawn(text("THE GRAFTER", 11.0, HONEY, 4.0));
+            c.spawn((Speech, text("", 17.0, IVORY, 0.0)));
+        });
+
+    commands
+        .spawn((
+            Panel,
+            Node { position_type: PositionType::Absolute, left: percent(35), right: px(30), top: px(26), bottom: px(28), justify_content: JustifyContent::SpaceBetween, ..column(12.0) },
+        ))
+        .with_children(|root| {
+            root.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, padding: UiRect::horizontal(px(6)), ..default() }).with_children(|h| {
+                h.spawn((text("THE GRAFTER'S HOLLOW", 27.0, IVORY, 5.0), TextShadow { offset: Vec2::splat(2.0), color: Color::BLACK.with_alpha(0.8) }));
+                h.spawn(nectar(&art, if settings.god { "FREE".into() } else { group(run.cash) }, 27.0, HONEY));
+            });
+            root.spawn(Node { flex_grow: 1.0, min_height: px(0), ..column(10.0) }).with_children(|grid| {
+                for (r, row) in ITEMS.chunks(COLUMNS).enumerate() {
+                    grid.spawn(Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), column_gap: px(10), ..default() }).with_children(|line| {
+                        for (c, item) in row.iter().enumerate() {
+                            let i = r * COLUMNS + c;
+                            line.spawn(card(&run, *item, i, i == bench.at)).with_children(|k| face(k, &art, &run, *item, i == bench.at, settings.god));
+                        }
+                    });
+                }
+            });
+            // What the graft under the cursor does.
+            root.spawn((
+                Node { padding: UiRect::axes(px(20), px(13)), border: UiRect::all(px(1)), border_radius: round(16.0), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(20), min_height: px(92), ..default() },
+                BackgroundColor(GLASS.with_alpha(0.86)),
+                BorderColor::all(LINE),
+            ))
+            .with_children(|d| match ITEMS.get(bench.at) {
+                Some(item) => {
+                    let (have, full) = stock(&run, *item);
+                    let price = cost(&run, *item, settings.god);
+                    d.spawn(Node { flex_shrink: 1.0, ..column(5.0) }).with_children(|w| {
+                        w.spawn(text(item.name(), 21.0, HONEY, 1.0));
+                        w.spawn(text(item.blurb(), 15.0, IVORY, 0.0));
+                    });
+                    d.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..column(5.0) }).with_children(|w| {
+                        let (line, color) = if full {
+                            ("FULLY GROWN".into(), DIM)
+                        } else if price > run.cash {
+                            (format!("{} NECTAR SHORT", price - run.cash), RUBY)
+                        } else {
+                            (format!("{graft}  GRAFT"), TEAL)
+                        };
+                        w.spawn(text(line, 15.0, color, 1.5));
+                        if let Some(worth) = item.resale(have) {
+                            w.spawn(text(if settings.god { format!("{back}  GIVE BACK") } else { format!("{back}  GIVE BACK FOR {worth}") }, 12.0, DIM, 1.0));
+                        }
+                    });
+                }
+                None => {
+                    d.spawn(column(5.0)).with_children(|w| {
+                        w.spawn(text("Back into the air", 21.0, HONEY, 1.0));
+                        w.spawn(text(format!("Ahead: {ahead}."), 15.0, IVORY, 0.0));
+                    });
+                }
+            });
+            root.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(24), ..default() }).with_children(|f| {
+                f.spawn((text(format!("Ahead: {ahead}."), 13.0, IVORY.with_alpha(0.8), 0.0), TextShadow { offset: Vec2::splat(2.0), color: Color::BLACK.with_alpha(0.8) }, Node { padding: UiRect::left(px(8)), flex_shrink: 1.0, ..default() }));
+                let on = bench.at == ITEMS.len();
+                f.spawn((
+                    Row(ITEMS.len()),
+                    Node { padding: UiRect::axes(px(30), px(11)), border: UiRect::all(px(if on { 2 } else { 1 })), border_radius: round(24.0), column_gap: px(14), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() },
+                    BackgroundColor(if on { Color::srgba(0.10, 0.42, 0.36, 0.95) } else { GLASS.with_alpha(0.86) }),
+                    BorderColor::all(if on { TEAL } else { LINE }),
+                    children![text("FLY ON", 17.0, if on { IVORY } else { TEAL }, 5.0), text(leave, 11.0, DIM, 1.0)],
+                ));
+            });
+        });
+}
+
+fn card(run: &Run, item: Item, i: usize, on: bool) -> impl Bundle {
+    let owned = stock(run, item).0 > 0 && !matches!(item, Item::Bomb | Item::Life);
+    let lit = if on { 0.34 } else if owned { 0.13 } else { 0.05 };
+    (
+        Row(i),
+        Node {
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            min_width: px(0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            padding: UiRect::new(px(12), px(12), px(4), px(9)),
+            border: UiRect::all(px(if on { 2 } else { 1 })),
+            border_radius: round(18.0),
+            ..default()
+        },
+        BackgroundColor(GLASS.with_alpha(if on { 0.94 } else { 0.86 })),
+        // A soft light behind each graft, warmer once it is yours.
+        BackgroundGradient::from(RadialGradient::new(
+            UiPosition::CENTER.at_percent(0.0, -8.0),
+            RadialGradientShape::ClosestSide,
+            vec![ColorStop::percent(if on || owned { HONEY.with_alpha(lit) } else { TEAL.with_alpha(lit) }, 0.0), ColorStop::percent(HONEY.with_alpha(0.0), 100.0)],
+        )),
+        BorderColor::all(if on { HONEY } else { LINE.with_alpha(0.22) }),
+        BoxShadow::new(if on { HONEY.with_alpha(0.35) } else { Color::BLACK.with_alpha(0.35) }, px(0), px(0), px(0), px(if on { 22 } else { 10 })),
+    )
+}
+
+fn face(k: &mut ChildSpawnerCommands, art: &Art, run: &Run, item: Item, on: bool, free: bool) {
+    let (have, full) = stock(run, item);
+    let price = cost(run, item, free);
+    let poor = !full && price > run.cash;
+    let mut image = k.spawn((
+        ImageNode::new(art.picture(picture(item))).with_color(Color::WHITE.with_alpha(if poor && !on { 0.55 } else { 1.0 })),
+        Node { width: px(PICTURE), height: px(PICTURE), flex_shrink: 0.0, ..default() },
+    ));
+    if on {
+        image.insert(Chosen);
+    }
+    k.spawn(Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexEnd, ..default() }).with_children(|foot| {
+        foot.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|w| {
+            w.spawn(text(item.role(), 14.0, if on { IVORY } else { IVORY.with_alpha(0.82) }, 1.5));
+            w.spawn(Node { column_gap: px(4), height: px(9), align_items: AlignItems::Center, ..default() }).with_children(|p| {
+                if item == Item::Repair {
+                    p.spawn((Node { width: px(64), height: px(7), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(Color::BLACK.with_alpha(0.6)))).with_child((
+                        Node { width: percent(run.hull / HULL * 100.0), height: percent(100), border_radius: BorderRadius::MAX, ..default() },
+                        BackgroundColor(if run.hull < HULL * 0.35 { RUBY } else { HONEY }),
+                    ));
+                    return;
+                }
+                for n in 0..item.max() {
+                    p.spawn((
+                        Node { width: px(9), height: px(9), border_radius: BorderRadius::MAX, border: UiRect::all(px(1)), ..default() },
+                        BorderColor::all(HONEY.with_alpha(0.55)),
+                        BackgroundColor(if n < have { HONEY } else { Color::NONE }),
+                    ));
+                }
+            });
+        });
+        match (full, free) {
+            (true, _) => foot.spawn(text("FULL", 13.0, DIM, 1.0)),
+            (_, true) => foot.spawn(text("FREE", 14.0, TEAL, 1.0)),
+            _ => foot.spawn(nectar(art, price.to_string(), 16.0, if poor { RUBY } else { HONEY })),
+        };
+    });
+}
+
+/// The ship turns on the bench with all it has, and shows what the graft under the cursor would look like.
+fn try_on(time: Res<Time>, run: Res<Run>, mut bench: ResMut<Bench>, mut ship: Query<&mut Transform, (With<OnBench>, Without<Try>)>, mut parts: Query<(&Try, &mut Transform, &mut Visibility)>) {
+    let t = time.elapsed_secs();
+    bench.joy = (bench.joy - time.delta_secs() * 1.1).max(0.0);
+    for mut s in &mut ship {
+        let twirl = TAU * bench.joy * bench.joy * (3.0 - 2.0 * bench.joy);
+        s.rotation = Quat::from_euler(EulerRot::XYZ, -0.45 + 0.08 * (t * 0.7).sin(), 0.6 * (t * 0.6).sin() + twirl, 0.10 * (t * 0.45).sin());
+    }
+    let mut loadout = run.loadout;
+    let wish = ITEMS.get(bench.at).copied();
+    for (part, mut at, mut seen) in &mut parts {
+        let Try(item, n) = *part;
+        let have = loadout.slot(item).map_or(0, |s| *s);
+        let trying = have == 0 && wish == Some(item);
+        // Not yours yet: it comes and goes like a thought.
+        let size = if trying { 0.90 + 0.10 * (t * 4.0).sin() } else { 1.0 };
+        let shown = match item {
+            Item::Burrs => n < 2 * have.max(trying as u8),
+            // It would hide the rest of the ship.
+            Item::Husk => wish == Some(item),
+            _ => have > 0 || trying && (t * 1.6).fract() < 0.75,
+        };
+        seen.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
+        *at = match item {
+            Item::Burrs => {
+                let a = t * 1.5 + n as f32 / (2 * have.max(1)) as f32 * TAU;
+                Transform::from_xyz(a.cos() * 2.15, a.sin() * 1.5, a.sin() * 0.9).with_scale(Vec3::splat(size))
+            }
+            Item::Husk => Transform::from_scale(Vec3::new(1.75, 1.95, 1.2) * (0.94 + 0.07 * have.max(1) as f32 + 0.02 * (t * 3.0).sin())),
+            _ => Transform::from_scale(Vec3::splat(size)),
+        };
+    }
+}
+
+/// The Grafter speaks at the speed of thought, and the chosen picture sways.
+fn liven(time: Res<Time>, mut bench: ResMut<Bench>, mut speech: Query<&mut Text, With<Speech>>, mut chosen: Query<&mut UiTransform, With<Chosen>>) {
+    let t = time.elapsed_secs();
+    bench.told += time.delta_secs();
+    let said: String = bench.note.chars().take((bench.told * TALK) as usize).collect();
+    for mut s in &mut speech {
+        if s.0 != said {
+            s.0.clone_from(&said);
+        }
+    }
+    for mut c in &mut chosen {
+        c.scale = Vec2::splat(1.12 + 0.03 * (t * 2.6).sin());
+        c.rotation = Rot2::radians(0.05 * (t * 1.7).sin());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_card_can_be_reached_and_left() {
+        let go = |up, down, left, right| Controls { up, down, left, right, ..default() };
+        let ways = [go(true, false, false, false), go(false, true, false, false), go(false, false, true, false), go(false, false, false, true)];
+        let mut seen = vec![0];
+        let mut i = 0;
+        while i < seen.len() {
+            for w in &ways {
+                let to = walk(seen[i], w);
+                assert!(to <= ITEMS.len(), "{} leads to {to}", seen[i]);
+                if !seen.contains(&to) {
+                    seen.push(to);
+                }
+            }
+            i += 1;
+        }
+        assert_eq!(seen.len(), ITEMS.len() + 1, "not reached from the first card: only {seen:?}");
+        assert_eq!(walk(5, &Controls::default()), 5);
+        assert_eq!((walk(3, &ways[3]), walk(4, &ways[2])), (0, 7), "left and right stay in the row");
+    }
+
+    #[test]
+    fn god_mode_pays_nothing() {
+        let run = Run::new(0);
+        for item in ITEMS {
+            assert_eq!(cost(&run, item, true), 0);
+            assert!(cost(&run, item, false) > 0);
+        }
+    }
+}

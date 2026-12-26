@@ -1,0 +1,184 @@
+# Diastole: instructions for coding agents
+
+The one source of truth for every coding agent. `CLAUDE.md` only imports this file (`@AGENTS.md`), so edit here.
+
+Diastole is a vertical shooter for Apple silicon Macs: Rust (edition 2024) and Bevy 0.20, one binary crate. Models, textures
+and sounds are made by Python scripts inside Blender 5.3, the announcer by the speech model Kokoro.
+[README.md](README.md) has the controls and a table of what each source file does.
+
+## Rules that are easy to break
+
+- **Everything is original.** Invent names, creatures, screens, riffs and texts. A reference gives era, mood and genre, and
+  stops there. Real product and studio names stay out of the game, the documents and the project page.
+- **Everything is organic.** The ship is a winged seed, weapons are grafts, bosses are plants, fungi, bones and a heart.
+  Metal, chrome, circuits and straight machined edges belong to another game.
+- **Change the generator, then run it.** `assets/models`, `assets/textures`, `assets/pictures`, `assets/audio` and most of
+  `pages/assets` are output. A hand edit there is lost at the next run.
+- **Test with a scratch `HOME`.** `~/Library/Application Support/Diastole` holds the player's high scores and settings. `--demo`
+  reads and writes neither. Every other run needs `HOME` set to a scratch folder.
+- **Lay out code by hand.** Lines are long on purpose and `cargo fmt` would rewrite most files. Match the lines around you.
+- **A push to `main` that changes `pages/` publishes the website.**
+
+## Commands
+
+| To | Run |
+| --- | --- |
+| Test | `cargo test` |
+| Lint, must be silent | `cargo clippy` |
+| Play from the source | `cargo run --release` |
+| Build `dist/Diastole.app` | `./tools/package.sh` |
+| Build the signed download. Sends the app to Apple, so only when asked to release | `./tools/release.sh` |
+| List all options for test runs | `cargo run --release -- --help` |
+| Retake the project page's pictures and film | `./tools/pages.sh`, or only some: `./tools/pages.sh boss-4 shop` |
+| Redraw the icon | `./tools/icon.sh <picture of the title screen at 3400x2000>` |
+
+Generators run in Blender. Models take a name for a contact sheet, which is the fastest way to look at them:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P tools/make_models.py -- --sheet shots/models.png
+```
+
+`make_textures.py` runs the same way without options. `make_audio.py` and `make_pictures.py` (shop and high scores,
+rendered with Cycles) take names to make only those. The pictures also take `--draft` for a quick look. `make_voice.py` needs a Python with Kokoro. Its
+docstring says which, and `every_line_is_recorded` fails while a line is missing.
+
+## Checking your work
+
+1. `cargo test` and `cargo clippy` are clean.
+2. Look at what you changed. The autopilot plays while the game takes pictures:
+
+   ```bash
+   cargo run --release -- --mute --demo --god --level 4 --kit 2 --shots shots/desert --every 3 --quit-after 30
+   ```
+
+   `--at guardian`, `--at shop` and `--at boss` skip ahead, and `--nectar 900` fills the purse. `--press 4:down,4.5:accept`
+   walks through menus, and a key such as `KeyJ` in that list is typed. Done means you have seen a picture of every screen or
+   region you touched.
+3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 480`. It has to
+   get past all six bosses.
+4. The log ends with frame times. At 1920×1080 on an M4 Pro the median is 16.7 ms, and the 99th percentile stays below 25.
+
+macOS stops drawing a window that is fully covered. The log says `window covered`, and pictures are skipped until it is not.
+
+## How it is built
+
+- **Rules live in `src/design.rs`**, as plain data and functions with their tests next to them. Systems in `play.rs`, `arms.rs`
+  and `boss.rs` act them out. Put a new rule where a test reaches it without starting the game.
+- **Two clocks.** `Clock.dt` is the world's time and slows down while the player holds their breath. `Clock.real` is the
+  player's time, for the ship, its weapons and its shots. Both already contain the game speed. Menus and texts use `Time`.
+- **Points go through `Run::earn`**, which multiplies them by the game speed. Nectar is money and is never multiplied.
+  `Run::counts` says whether a flight may enter the high scores: neither god mode nor `--god` may.
+- **The play field** is 44 by 26 units around the origin at z = 0, all that a 16:9 window shows, and the camera stands at z = 40.
+  Enemies enter from above or below, because nothing hides them at the sides. A test checks every flight path. They hold their
+  fire when the ship is more than `EARSHOT` to the side, since waves come on both sides at once.
+- **Levels are text files** in `assets/levels`, compiled into the program. [Their README](assets/levels/README.md) has the
+  format. Tests check that every row can be passed, that the whole width is used and that boss arenas are open.
+- **Names carry meaning in models.** A material name picks a shared material in `src/art.rs`. A node called `spin_`, `flap_`,
+  `sway_` or `pulse_` followed by a rate moves by itself. Models are built in game space: +Y is up the screen, +Z towards
+  the camera.
+- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_` and `wall_` models, a piece of music, a guardian,
+  a boss, and three spoken lines.
+- **An upgrade is a set** too: an `Item` with price, limit and texts in `src/design.rs`, its effect, its part on the ship, and a
+  spoken line for each level. Its picture for the shop comes from `tools/make_pictures.py`.
+- **Settings** are read tolerantly: a line the game does not understand keeps its default. New ones get a line in `rows`,
+  `step`, `read` and `write` in `src/settings.rs`.
+- **Fixed keys.** Arrows, Enter, Escape, Tab, Backspace, M and F2 cannot be reassigned, so that nobody is locked out.
+- **glTF export** needs `export_all_vertex_colors=False` and the first colour attribute as render colour. Otherwise Blender
+  writes a white one first, and every model turns grey.
+
+## Texts and documents
+
+- What the About dialog says is in `src/about.rs`. `tools/package.sh` puts the same texts into the Mac's own About window.
+- Everything the player reads is short, plain English. The Grafter is dry and kind.
+- Comments say why, in a sentence or two. Each file starts with a `//!` line that says what it is for.
+- Add what players or contributors will notice to `Unreleased` in [CHANGELOG.md](CHANGELOG.md).
+- New keys, settings or upgrades also go into `README.md` and `pages/help.html`.
+
+## Shell
+
+`cp`, `mv` and `rm` may be aliased to ask before they overwrite, which hangs an agent. Use `cp -f`, `mv -f`, `rm -f`, and
+`-rf` for folders. Pass `-o BatchMode=yes` to `ssh` and `scp`, and set `HOMEBREW_NO_AUTO_UPDATE=1` for `brew`.
+
+## Issue tracking
+
+The two sections below belong to `bd setup`, which overwrites anything between its markers. Add project rules above this line.
+Which profile applies: **conservative**. Commit and push only when the user asks.
+
+<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:cdcea925 -->
+## Beads Issue Tracker
+
+This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
+
+### Quick Reference
+
+```bash
+bd ready              # Find available work
+bd show <id>          # View issue details
+bd update <id> --claim  # Claim work
+bd close <id>         # Complete work
+```
+
+### Rules
+
+- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
+- Run `bd prime` for detailed command reference and session close protocol
+- Use `bd remember` for durable project facts — not per-tool memory files, which fragment across accounts; keep per-operator preferences in your harness's own memory
+
+**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
+
+## Agent Context Profiles
+
+The managed Beads block is task-tracking guidance, not permission to override repository, user, or orchestrator instructions.
+
+- **Conservative (default)**: Use `bd` for task tracking. Do not run git commits, git pushes, or Dolt remote sync unless explicitly asked. At handoff, report changed files, validation, and suggested next commands.
+- **Minimal**: Keep tool instruction files as pointers to `bd prime`; use the same conservative git policy unless active instructions say otherwise.
+- **Team-maintainer**: Only when the repository explicitly opts in, agents may close beads, run quality gates, commit, and push as part of session close. A current "do not commit" or "do not push" instruction still wins.
+
+## Session Completion
+
+This protocol applies when ending a Beads implementation workflow. It is subordinate to explicit user, repository, and orchestrator instructions.
+
+1. **File issues for remaining work** - Create beads for anything that needs follow-up
+2. **Run quality gates** (if code changed) - Tests, linters, builds
+3. **Update issue status** - Close finished work, update in-progress items
+4. **Handle git/sync by active profile**:
+   ```bash
+   # Conservative/minimal/default: report status and proposed commands; wait for approval.
+   git status
+
+   # Team-maintainer opt-in only, unless current instructions forbid it:
+   git pull --rebase
+   git push
+   git status
+   ```
+5. **Hand off** - Summarize changes, validation, issue status, and any blocked sync/commit/push step
+
+**Critical rules:**
+- Explicit user or orchestrator instructions override this Beads block.
+- Do not commit or push without clear authority from the active profile or the current user request.
+- If a required sync or push is blocked, stop and report the exact command and error.
+<!-- END BEADS INTEGRATION -->
+
+<!-- BEGIN BEADS CODEX SETUP: generated by bd setup codex -->
+## Beads Issue Tracker
+
+Use Beads (`bd`) for durable task tracking in repositories that include it. Use the `beads` skill at `.agents/skills/beads/SKILL.md` (project install) or `~/.agents/skills/beads/SKILL.md` (global install) for Beads workflow guidance, then use the `bd` CLI for issue operations.
+
+### Quick Reference
+
+```bash
+bd ready                # Find available work
+bd show <id>            # View issue details
+bd update <id> --claim  # Claim work
+bd close <id>           # Complete work
+bd prime                # Refresh Beads context
+```
+
+### Rules
+
+- Use `bd` for all task tracking; do not create markdown TODO lists.
+- Run `bd prime` when Beads context is missing or stale. Codex 0.129.0+ can load Beads context automatically through native hooks; use `/hooks` to inspect or toggle them.
+- Keep durable project facts in Beads via `bd remember` rather than in per-tool memory files, which fragment across accounts; per-operator preferences belong in your harness's own memory.
+
+**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
+<!-- END BEADS CODEX SETUP -->

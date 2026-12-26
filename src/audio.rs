@@ -1,0 +1,140 @@
+//! Sound effects by name and a music deck that crossfades between tracks.
+
+use std::collections::HashMap;
+
+use bevy::{
+    audio::{PlaybackMode, Volume},
+    prelude::*,
+};
+
+use crate::{Clock, Options, Screen, boss::Boss, play::Run, scores::Scores, settings::Settings, voice::Speaking};
+
+/// Plays `assets/audio/sfx_<name>.flac`.
+#[derive(Message, Clone, Copy)]
+pub struct Sfx(pub &'static str);
+
+/// Effect names with their mix level and the shortest gap between repeats.
+const EFFECTS: [(&str, f32, f32); 18] = [
+    ("shot", 0.16, 0.05), ("lance", 0.30, 0.08), ("hornet", 0.26, 0.1), ("hit", 0.20, 0.04), ("thud", 0.28, 0.07),
+    ("boom_small", 0.55, 0.05), ("boom_big", 0.80, 0.09), ("boom_boss", 0.85, 0.5), ("nectar", 0.26, 0.045), ("power", 0.50, 0.1),
+    ("hurt", 0.65, 0.1), ("slow_in", 0.45, 0.1), ("slow_out", 0.40, 0.1), ("move", 0.35, 0.02), ("buy", 0.50, 0.05),
+    ("deny", 0.35, 0.1), ("warning", 0.55, 0.5), ("heart", 0.60, 0.3),
+];
+const REGIONS: [&str; 6] = ["music_jungle", "music_swamp", "music_water", "music_desert", "music_mountain", "music_lava"];
+const TRACKS: [&str; 5] = ["music_title", "music_boss", "music_shop", "jingle_win", "jingle_over"];
+const MUSIC: f32 = 0.55;
+/// The volume setting at which the mix is as loud as it was made.
+pub const USUAL: f32 = 8.0;
+
+#[derive(Resource)]
+struct Deck {
+    clips: HashMap<&'static str, Handle<AudioSource>>,
+    last: HashMap<&'static str, f32>,
+    now: &'static str,
+    muted: bool,
+    /// How far the music steps back, for the pause menu and the announcer.
+    duck: f32,
+}
+
+/// A playing track and how loud it wants to be.
+#[derive(Component)]
+struct Track {
+    name: &'static str,
+    gain: f32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_message::<Sfx>().add_systems(PreStartup, load).add_systems(Update, (choose, mix)).add_systems(PostUpdate, effects);
+}
+
+fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
+    let mut clips = HashMap::new();
+    for (name, ..) in EFFECTS {
+        clips.insert(name, server.load(format!("audio/sfx_{name}.flac")));
+    }
+    for name in TRACKS.into_iter().chain(REGIONS) {
+        clips.insert(name, server.load(format!("audio/{name}.flac")));
+    }
+    commands.insert_resource(Deck { clips, last: HashMap::new(), now: "", muted: opts.mute, duck: 1.0 });
+}
+
+fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Run>>, boss: Query<(), With<Boss>>, mut deck: ResMut<Deck>) {
+    let want = match screen.get() {
+        Screen::Loading => return,
+        Screen::Title | Screen::Scores => "music_title",
+        Screen::Paused | Screen::Settings | Screen::About => return,
+        Screen::Shop => "music_shop",
+        Screen::GameOver => "jingle_over",
+        Screen::Victory => "jingle_win",
+        Screen::Playing => match run {
+            Some(r) if r.outro.is_some() => "jingle_win",
+            Some(_) if !boss.is_empty() => "music_boss",
+            Some(r) => REGIONS[r.level.min(5)],
+            None => return,
+        },
+    };
+    if deck.now == want {
+        return;
+    }
+    deck.now = want;
+    let looped = want.starts_with("music");
+    commands.spawn((
+        AudioPlayer(deck.clips[want].clone()),
+        PlaybackSettings { mode: if looped { PlaybackMode::Loop } else { PlaybackMode::Despawn }, volume: Volume::Linear(0.0), ..default() },
+        Track { name: want, gain: if looped { 0.0 } else { 1.0 } },
+    ));
+}
+
+fn mix(
+    mut commands: Commands,
+    time: Res<Time>,
+    clock: Res<Clock>,
+    screen: Res<State<Screen>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    settings: Res<Settings>,
+    scores: Res<Scores>,
+    talk: Query<(), With<Speaking>>,
+    mut deck: ResMut<Deck>,
+    mut q: Query<(Entity, &mut Track, &mut AudioSink)>,
+) {
+    if keys.just_pressed(KeyCode::KeyM) && !scores.typing() {
+        deck.muted = !deck.muted;
+    }
+    let duck = match screen.get() {
+        Screen::Paused => 0.3,
+        _ if !talk.is_empty() => 0.38,
+        _ => 1.0,
+    };
+    deck.duck += (duck - deck.duck) * (1.0 - (-7.0 * time.delta_secs()).exp());
+    for (e, mut t, mut sink) in &mut q {
+        let on = t.name == deck.now;
+        t.gain = (t.gain + time.delta_secs() * if on { 2.0 } else { -1.4 }).clamp(0.0, 1.0);
+        if !on && t.gain <= 0.0 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        sink.set_volume(Volume::Linear(if deck.muted { 0.0 } else { MUSIC * t.gain * deck.duck * settings.music as f32 / USUAL }));
+        // Slowed time drags the record down with it, and a fast game lifts it a little.
+        let lift = 1.0 + 0.12 * (settings.pace() - 1.0);
+        sink.set_speed(lift * (0.62 + 0.38 * ((clock.scale - 0.35) / 0.65).clamp(0.0, 1.0)));
+    }
+}
+
+fn effects(mut commands: Commands, time: Res<Time>, settings: Res<Settings>, talk: Query<(), With<Speaking>>, mut deck: ResMut<Deck>, mut msgs: MessageReader<Sfx>) {
+    let now = time.elapsed_secs();
+    let calm = if talk.is_empty() { 1.0 } else { 0.6 };
+    for Sfx(name) in msgs.read().copied() {
+        let Some((_, gain, gap)) = EFFECTS.iter().find(|e| e.0 == name).copied() else {
+            warn!("unknown sound {name}");
+            continue;
+        };
+        if deck.muted || deck.last.get(name).is_some_and(|t| now - t < gap) {
+            continue;
+        }
+        deck.last.insert(name, now);
+        commands.spawn((
+            AudioPlayer(deck.clips[name].clone()),
+            PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(gain * calm * settings.sound as f32 / USUAL), speed: 0.95 + 0.1 * fastrand::f32(), ..default() },
+        ));
+    }
+}
