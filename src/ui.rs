@@ -543,6 +543,7 @@ fn readouts(run: Res<Run>, settings: Res<Settings>, boss: Query<&Boss>, mut q: Q
 }
 
 fn gauges(
+    screen: Res<State<Screen>>,
     run: Res<Run>,
     clock: Res<Clock>,
     boss: Query<&Boss>,
@@ -552,7 +553,8 @@ fn gauges(
 ) {
     let boss = boss.single().ok();
     panel.iter_mut().for_each(|mut v| {
-        v.set_if_neq(if boss.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        // The settings hide it like all the rest, and a boss may be waiting behind them.
+        v.set_if_neq(if boss.is_some() && *screen.get() != Screen::Settings { Visibility::Inherited } else { Visibility::Hidden });
     });
     for (g, mut n, mut c) in &mut q {
         let k = match g {

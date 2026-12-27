@@ -40,6 +40,8 @@ const NEAR: f32 = 12.0;
 const HALF: f32 = 450.0;
 /// Widest that a page gets.
 const WIDEST: f32 = 1520.0;
+/// The gaps get smaller where the page is less tall than this.
+const TIGHT: f32 = 860.0;
 /// Narrowest that a leaf with settings gets.
 const CARD: f32 = 452.0;
 /// Seconds from beat to beat at the usual game speed.
@@ -75,6 +77,8 @@ struct Desk {
     lit: [f32; 4],
     /// How fast the record turns.
     spin: f32,
+    /// Whether there is a controller, and whether its buttons have the names of the PS5's.
+    pad: (bool, bool),
 }
 
 impl Desk {
@@ -245,8 +249,10 @@ fn work(
     let point = mouse.row();
     // Whatever opened this page must not choose something on it.
     let fresh = desk.dirty;
-    // A jingle may have come to its end.
-    desk.dirty |= listening.is_changed();
+    // A jingle may have come to its end, or a cable have been pulled.
+    let pad = (!pads.is_empty(), sony);
+    desk.dirty |= listening.is_changed() || pad != desk.pad;
+    desk.pad = pad;
     if fresh {
         return;
     }
@@ -280,15 +286,20 @@ fn work(
     if let Some((at, _)) = point {
         desk.at = at;
     }
-    // The mouse takes hold of a scale and may pull it along.
-    let spot = window.physical_cursor_position().and_then(|p| spots.iter().find(|(_, n, t)| n.contains_point(**t, p))).map(|(s, ..)| (s.0, s.1));
-    if clicks.just_pressed(MouseButton::Left) {
-        *held = spot.map(|s| s.0);
-    } else if !clicks.pressed(MouseButton::Left) {
+    let pointer = window.physical_cursor_position();
+    let mut grip = pointer.and_then(|p| spots.iter().find(|(_, n, t)| n.contains_point(**t, p))).map(|(s, ..)| (s.0, s.1));
+    // The mouse takes hold of a scale and pulls it along, even where it slips off the line.
+    if !clicks.pressed(MouseButton::Left) {
         *held = None;
+    } else if clicks.just_pressed(MouseButton::Left) {
+        *held = grip.map(|g| g.0).filter(|at| desk.page == Page::All && matches!(lines(&settings)[*at].does, Does::Set(_, Dial::Scale { .. }, _)));
+    }
+    if let Some(at) = *held {
+        desk.at = at;
+        let far = |t: &UiGlobalTransform| pointer.map_or(0.0, |p| (t.translation.x - p.x).abs());
+        grip = pointer.and_then(|_| spots.iter().filter(|(s, ..)| s.0 == at).min_by(|a, b| far(a.2).total_cmp(&far(b.2)))).map(|(s, ..)| (s.0, s.1));
     }
     let click = point.is_some_and(|(_, click)| click);
-    let grip = spot.filter(|s| *held == Some(s.0));
     if desk.at != was {
         desk.dirty = true;
         sfx.write(Sfx("move"));
@@ -321,11 +332,10 @@ fn work(
             }
             Does::Set(row, dial, _) => match grip.filter(|g| g.0 == at) {
                 // A name or a switch is chosen once, a scale follows the pointer.
-                Some((_, to)) if click || matches!(dial, Dial::Scale { .. }) => settings.set(*row, to),
-                Some(_) => {}
-                None if by != 0 => settings.step(*row, by.signum()),
+                Some((_, to)) if click || *held == Some(at) => settings.set(*row, to),
+                _ if by != 0 => settings.step(*row, by.signum()),
                 None if click && !matches!(dial, Dial::Scale { .. }) => settings.step(*row, 1),
-                None => {}
+                _ => {}
             },
         },
         Page::Pad if at == 0 => match grip.filter(|g| g.0 == 0) {
@@ -333,9 +343,8 @@ fn work(
                 let by = to as i32 - settings.layouts().1 as i32;
                 settings.step_layout(by);
             }
-            Some(_) => {}
-            None if by != 0 || click => settings.step_layout(if by < 0 { -1 } else { 1 }),
-            None => {}
+            _ if by != 0 || click => settings.step_layout(if by < 0 { -1 } else { 1 }),
+            _ => {}
         },
         Page::Music => {
             if input.accept || click {
@@ -670,7 +679,8 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, listenin
     let sony = bindings::sony(pads.iter());
     let wide = (window.width() / scale.0 * 0.94).min(WIDEST);
     // The interface stops shrinking at some point, and then the gaps have to.
-    let tight = window.height() / scale.0 < 860.0;
+    let tall = window.height() / scale.0;
+    let tight = tall < TIGHT;
     let last = places(desk.page, &settings) - 1;
     let (head, word) = match desk.page {
         Page::All => ("SETTINGS", "Four chambers of one heart."),
@@ -712,10 +722,10 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, listenin
                 h.spawn((text(word, 15.0, HONEY, 0.0), shadow(1.0)));
             });
             root.spawn(Node { width: px(wide), flex_grow: 1.0, min_height: px(0), ..column(0.0) }).with_children(|body| match desk.page {
-                Page::All => chambers(body, &art, &desk, &lines, tight),
+                Page::All => chambers(body, &art, &desk, &lines, tall),
                 Page::Keys => pebbles(body, &art, &desk, &settings, wide),
                 Page::Pad => handful(body, &art, &desk, &settings, sony),
-                Page::Music => records(body, &art, &desk, listening.0, wide, tight),
+                Page::Music => records(body, &art, &desk, listening.0, wide, tall),
             });
             // In words, only for what is under the cursor. The room for it stays, so that nothing jumps.
             root.spawn(Node { height: px(46), margin: UiRect::vertical(px(if tight { 5 } else { 14 })), ..default() }).with_children(|w| {
@@ -752,9 +762,11 @@ fn leaf(mirrored: bool) -> BorderRadius {
 }
 
 /// The first page: a leaf for each group of settings, two on each side of the heart.
-fn chambers(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, lines: &[Line], tight: bool) {
+fn chambers(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, lines: &[Line], tall: f32) {
     let here = lines.get(desk.at).map(group_of);
-    body.spawn(Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, margin: UiRect::top(px(if tight { 14 } else { 62 })), ..default() }).with_children(|sides| {
+    // Six of them stand on the longer side, and everything else on the page needs 363.
+    let high = ((tall - 363.0) / 6.0).clamp(38.0, 56.0);
+    body.spawn(Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, margin: UiRect::top(px(if tall < TIGHT { 14 } else { 62 })), ..default() }).with_children(|sides| {
         for side in 0..2 {
             sides.spawn(Node { width: percent(32), min_width: px(CARD), ..column(24.0) }).with_children(|pile| {
                 for (g, (name, hue)) in GROUPS.into_iter().enumerate().skip(side * 2).take(2) {
@@ -772,7 +784,7 @@ fn chambers(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, lines: &[Li
                     .with_children(|c| {
                         c.spawn((text(name, 14.0, hue, 6.0), shadow(1.0), Node { margin: UiRect::new(px(20), px(0), px(0), px(5)), ..default() }));
                         for (i, line) in lines.iter().enumerate().filter(|(_, l)| l.section == name) {
-                            setting(c, art, line, i, i == desk.at, hue);
+                            setting(c, art, line, i, i == desk.at, hue, high);
                         }
                     });
                 }
@@ -781,11 +793,11 @@ fn chambers(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, lines: &[Li
     });
 }
 
-fn setting(c: &mut ChildSpawnerCommands, art: &Art, line: &Line, at: usize, on: bool, hue: Color) {
+fn setting(c: &mut ChildSpawnerCommands, art: &Art, line: &Line, at: usize, on: bool, hue: Color, high: f32) {
     let ink = if on { IVORY } else { IVORY.with_alpha(0.72) };
     c.spawn((
         Row(at),
-        Node { height: px(56), padding: UiRect::horizontal(px(18)), align_items: AlignItems::Center, column_gap: px(14), border_radius: BorderRadius::MAX, ..default() },
+        Node { height: px(high), padding: UiRect::horizontal(px(18)), align_items: AlignItems::Center, column_gap: px(14), border_radius: BorderRadius::MAX, ..default() },
         BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(hue.with_alpha(if on { 0.30 } else { 0.0 }), 0.0), ColorStop::percent(hue.with_alpha(0.0), 100.0)])),
     ))
     .with_children(|r| {
@@ -793,7 +805,14 @@ fn setting(c: &mut ChildSpawnerCommands, art: &Art, line: &Line, at: usize, on: 
         if on {
             sign.insert(Chosen);
         }
-        r.spawn((text(line.label, 16.0, ink, 1.5), TextLayout::no_wrap(), Node { flex_grow: 1.0, ..default() }));
+        // What would be too long for the line goes under its first word.
+        let (name, rest) = line.label.split_once(' ').filter(|_| line.label.len() > 13).unwrap_or((line.label, ""));
+        r.spawn(Node { flex_grow: 1.0, ..column(0.0) }).with_children(|l| {
+            l.spawn((text(name, 16.0, ink, 1.5), TextLayout::no_wrap()));
+            if !rest.is_empty() {
+                l.spawn((text(rest, 11.0, ink, 0.0), TextLayout::no_wrap()));
+            }
+        });
         match &line.does {
             Does::Set(_, Dial::Scale { steps, none }, lit) => scale(r, art, at, *steps, *none, *lit, &line.value, on, hue),
             Does::Set(_, Dial::Names(names), is) => choice(r, at, names, *is, hue, 0.3),
@@ -825,7 +844,7 @@ fn setting(c: &mut ChildSpawnerCommands, art: &Art, line: &Line, at: usize, on: 
 /// Drops of resin on a string. They grow along it, and as many shine as the setting is high.
 fn scale(r: &mut ChildSpawnerCommands, art: &Art, at: usize, steps: usize, none: bool, lit: usize, value: &str, on: bool, hue: Color) {
     r.spawn(Node { align_items: AlignItems::Center, height: percent(100), ..default() }).with_children(|s| {
-        s.spawn((Node { position_type: PositionType::Absolute, left: px(8), right: px(8), top: px(27), height: px(2), ..default() }, BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(hue.with_alpha(0.15), 0.0), ColorStop::percent(hue.with_alpha(0.55), 100.0)]))));
+        s.spawn((Node { position_type: PositionType::Absolute, left: px(8), right: px(8), top: percent(50), margin: UiRect::top(px(-1)), height: px(2), ..default() }, BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(hue.with_alpha(0.15), 0.0), ColorStop::percent(hue.with_alpha(0.55), 100.0)]))));
         if none {
             s.spawn((
                 Spot(at, 0),
@@ -976,9 +995,11 @@ fn cover(name: &str) -> (String, bool, Option<Rect>) {
 }
 
 /// The music page: the flower stands at the left, and beside it lie the pieces as round pictures.
-fn records(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, playing: Option<&str>, wide: f32, tight: bool) {
+fn records(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, playing: Option<&str>, wide: f32, tall: f32) {
     let all = audio::pieces();
-    let across = (wide * SHELF / TUNES as f32 - 10.0).min(if tight { 98.0 } else { 116.0 });
+    let tight = tall < TIGHT;
+    // All else on the page needs 436, with names in two lines.
+    let across = (wide * SHELF / TUNES as f32 - 10.0).min((tall - 436.0) / 3.0).clamp(40.0, 116.0);
     body.spawn(Node { width: percent(SHELF * 100.0), margin: UiRect::new(auto(), px(0), px(if tight { 4 } else { 26 }), px(0)), ..column(if tight { 6.0 } else { 20.0 }) }).with_children(|shelf| {
         for (r, row) in all.chunks(TUNES).enumerate() {
             let hue = [LEAF, RUBY, HONEY][r.min(2)];
@@ -1142,12 +1163,34 @@ mod tests {
         assert_eq!(world.resource::<Desk>().at, music);
         assert_eq!(at(&mut world, 295.0, 100.0, true).music, 9, "and holding on pulls it along");
         assert_eq!(at(&mut world, 105.0, 100.0, true).music, 0);
+        let slipped = at(&mut world, 250.0, 200.0, true);
+        assert_eq!((slipped.music, slipped.dial(0).1), (7, 0), "even off its line, and the other line stays as it is");
+        assert_eq!(world.resource::<Desk>().at, music);
+        assert_eq!(at(&mut world, 900.0, 300.0, true).music, 10);
+        assert_eq!(at(&mut world, 1.0, 300.0, true).music, 0);
         assert_eq!(at(&mut world, 255.0, 100.0, false).music, 0, "until it is let go");
         assert_eq!(at(&mut world, 500.0, 100.0, true).music, 0, "a click beside the scale changes nothing");
         at(&mut world, 500.0, 100.0, false);
         let display = at(&mut world, 250.0, 200.0, true).dial(0).1;
         assert_eq!(display, 1, "a name is chosen where it stands");
         assert_eq!(at(&mut world, 150.0, 200.0, true).dial(0).1, 1, "and pulling does not choose another");
+        assert_eq!(world.resource::<Desk>().at, 0);
+        // The page has to be drawn again when a controller comes or goes.
+        let draws = |world: &mut World| {
+            world.resource_mut::<Desk>().dirty = false;
+            world.run_system(work).unwrap();
+            world.resource::<Desk>().dirty
+        };
+        world.get_mut::<Window>(window).unwrap().set_physical_cursor_position(None);
+        world.resource_mut::<ButtonInput<MouseButton>>().reset_all();
+        draws(&mut world);
+        assert!(!draws(&mut world));
+        let pad = world.spawn(Gamepad::default()).id();
+        assert!(draws(&mut world), "plugged in");
+        assert!(!draws(&mut world), "and only once");
+        world.despawn(pad);
+        assert!(draws(&mut world), "pulled out");
+        assert!(!draws(&mut world));
     }
 
     #[test]
