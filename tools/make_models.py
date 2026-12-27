@@ -1,6 +1,7 @@
 """Grows every DIASTOLE model and writes assets/models/*.glb.
 
-Run:  Blender -b --factory-startup -P tools/make_models.py [-- --sheet out.png]
+Run:  Blender -b --factory-startup -P tools/make_models.py [-- [groups] [--sheet out.png]]
+`groups` are names from ALL at the end of this file, to make only those.
 
 Conventions shared with the game:
   * Models are authored in game space: +X right, +Y up-screen, +Z to camera,
@@ -498,17 +499,6 @@ def enemies():
 # --- guardians and bosses ---------------------------------------------------
 
 def bosses():
-    parts = []                                                      # guardian: the Matron bloom
-    for i in range(9):
-        a = TAU * i / 9
-        w = Part(f"sway_{0.22 + 0.03 * (i % 3):.2f}_petal", polar(0.65, a, -0.15))
-        w.petal("petal", 1.75, 0.52, (0, 0, 0), (0.18, 0, a - PI / 2), curl=0.16, cup=0.2, ruffle=0.08, tint=PLUM, tip=ROSE, vein=0.05, seed=i)
-        parts.append(w)
-    c = Part("pulse_0.9_core")
-    c.blob("flesh", 1.0, (0, 0, 0), (1, 1, 0.75), amp=0.12, freq=1.9, ribs=0, tint=(1.0, 0.8, 0.8))
-    whorl(c, "petal", 8, 0.45, 0.85, 0.28, 0.45, 0.75, tint=MAGENTA, tip=GOLD)
-    nectary(c, 0.40, (0, 0, 0.78))
-    export("matron", *parts, c)
     p = Part("spin_0.2_bud")                                        # its orbiting buds
     p.blob("flesh", 0.55, amp=0.10, freq=2, tint=(0.75, 0.9, 0.45))
     whorl(p, "petal", 6, 0.20, 0.72, 0.24, -0.05, 0.55, tint=LEAF, tip=LIME)
@@ -626,6 +616,425 @@ def bosses():
 
 
 # --- pickups, scenery, logo -------------------------------------------------
+
+def mouth(p, at, r, lip="flesh", glow="glow_ruby", tilt=0.95, **kw):
+    """The open end of a living barrel that points along -Y and slightly up."""
+    p.dish(lip, [(r * 0.86, -r * 0.7), (r * 1.10, -r * 0.15), (r * 1.42, r * 0.22), (r * 1.30, r * 0.36), (r * 0.92, r * 0.16), (r * 0.66, -r * 0.35), (r * 0.05, -r * 0.5)], at, (tilt, 0, 0), n=34, amp=0.08, freq=1.6 / r, **kw)
+    d = euler((tilt, 0, 0)) @ Vector((0, 0, 1))
+    p.blob(glow, r * 0.62, Vector(at) - d * r * 0.25, (1, 1, 0.8), amp=0.05, sub=3)
+
+
+def guns():
+    """Things that took root on the obstacles and spit. One per region, each aiming along -Y."""
+    p = Part()                                                      # jungle: a pitcher plant
+    whorl(p, "petal", 7, 0.25, 1.15, 0.34, 0.0, 0.18, curl=0.05, tint=LEAF, tip=LIME)
+    p.tube("petal", [(0, 0.75, 0.10), (0, 0.25, 0.55), (0, -0.65, 0.72), (0, -1.45, 0.78)], [0.22, 0.52, 0.46, 0.40], n=20, amp=0.07, tint=(0.42, 0.62, 0.20), tip=MAGENTA)
+    for i in range(7):
+        a = TAU * i / 7
+        p.tube("petal", [(0.50 * math.cos(a), 0.1, 0.6 + 0.50 * math.sin(a)), (0.45 * math.cos(a), -0.7, 0.72 + 0.45 * math.sin(a)), (0.44 * math.cos(a), -1.4, 0.8 + 0.44 * math.sin(a))], [0.03, 0.05, 0.04], n=6, tint=MAGENTA)
+    mouth(p, (0, -1.55, 0.82), 0.42, "petal", tint=(0.75, 0.12, 0.25), tip=ROSE)
+    p.petal("petal", 0.62, 0.34, (0, -1.02, 1.20), (1.0, 0, PI), curl=0.10, tint=(0.42, 0.62, 0.20), tip=MAGENTA)
+    export("gun_jungle", p)
+
+    p = Part()                                                      # swamp: a fungus with a gullet
+    for i in range(6):
+        q = polar(0.75, i * 1.05 + 0.4)
+        mushroom(p, q.x, q.y + 0.3, 0.0, 0.42 + 0.1 * (i % 3), 0.34, (0, 0, 0), i, (0.62, 0.16, 0.08), (0.95, 0.52, 0.22))
+    p.tube("pith", [(0, 0.8, 0.05), (0.08, 0.2, 0.62), (-0.05, -0.6, 0.80), (0, -1.4, 0.80)], [0.36, 0.60, 0.42, 0.52], n=20, amp=0.14, freq=2, tint=(0.62, 0.52, 0.30), tip=(0.95, 0.70, 0.40))
+    for i in range(12):
+        a = i * 2.4
+        p.blob("pith", 0.09, (0.5 * math.cos(a), 0.3 - 0.13 * i, 0.72 + 0.46 * abs(math.sin(a))), amp=0.2, sub=2, tint=CREAM)
+    mouth(p, (0, -1.50, 0.84), 0.48, "pith", tint=(0.55, 0.12, 0.07), tip=(0.98, 0.55, 0.25), lobes=9, lobe=0.08)
+    export("gun_swamp", p)
+
+    p = Part()                                                      # reef: tube sponges
+    for x, y, r, k in ((0, 0.0, 0.46, 1.0), (-0.62, 0.30, 0.30, 0.66), (0.62, 0.36, 0.28, 0.56)):
+        p.tube("pith", [(x * 0.6, 0.85, 0.05), (x, 0.4, 0.5), (x, y - 0.7 * k, 0.72), (x, y - 1.45 * k, 0.76)], [r * 0.8, r * 1.15, r, r * 1.05], n=18, amp=0.10, freq=3, tint=(0.95, 0.42, 0.20), tip=(1.0, 0.78, 0.40))
+        mouth(p, (x, y - 1.55 * k, 0.80), r * 0.95, "pith", "glow_ruby" if x == 0 else "glow_teal", tint=(0.75, 0.22, 0.30), tip=CREAM)
+    for i in range(22):
+        a, r = i * 2.4, 0.55 + 0.5 * ((i * 0.618) % 1)
+        q = polar(r, a, 0.0)
+        p.tube("petal", [q, q + polar(0.12, a, 0.30), q + polar(0.32, a + 0.5, 0.46)], [0.07, 0.06, 0.03], n=6, steps=6, tint=(0.20, 0.52, 0.62), tip=(0.95, 0.75, 0.85))
+    export("gun_water", p)
+
+    p = Part()                                                      # desert: a skull that something lives in
+    skull(p, Vector((0, 0.35, 0.75)), 0.56, 0.0, up=False)
+    for s in (-1, 1):
+        p.blob("glow_ruby", 0.10, (s * 0.48, 0.60, 1.16), amp=0, sub=2)
+        p.tube("bone", [(s * 0.55, 0.95, 0.85), (s * 1.10, 1.15, 1.0), (s * 1.42, 0.65, 1.15)], [0.22, 0.15, 0.02], n=10, amp=0.15)
+        p.tube("bark", [(s * 0.9, 1.0, 0.0), (s * 0.7, 0.4, 0.8), (s * 0.35, 0.8, 1.35), (s * 0.7, 1.3, 0.1)], [0.10, 0.09, 0.08, 0.05], n=8, tint=(0.7, 1.0, 0.5))
+    mouth(p, (0, -1.62, 0.62), 0.30, "flesh", tint=(0.9, 0.5, 0.4))
+    export("gun_desert", p)
+
+    p = Part()                                                      # mountains: a frost thistle
+    whorl(p, "petal", 11, 0.30, 1.05, 0.17, 0.0, 0.15, belly=0.4, tint=(0.52, 0.66, 0.74), tip=(1, 1, 1))
+    p.tube("petal", [(0, 0.75, 0.10), (0, 0.15, 0.62), (0, -0.7, 0.76), (0, -1.4, 0.80)], [0.30, 0.56, 0.44, 0.36], n=20, amp=0.06, tint=(0.40, 0.52, 0.66), tip=ICE)
+    for i in range(54):                                             # scales, each ending in a needle
+        u, a = i / 54, i * 2.4
+        c, r = Vector((0, 0.55 - 1.85 * u, 0.42 + 0.40 * min(1, u * 2.2))), 0.52 - 0.16 * u
+        d = Vector((math.cos(a), 0, math.sin(a)))
+        if d.z > -0.5:
+            p.tube("petal", [c + d * r * 0.85, c + d * (r + 0.13) + Vector((0, -0.12, 0)), c + d * (r + 0.26) + Vector((0, -0.34, 0))], [0.09, 0.06, 0.01], n=6, steps=4, tint=(0.62, 0.78, 0.90), tip=(1, 1, 1))
+    mouth(p, (0, -1.55, 0.84), 0.40, "petal", tint=(0.45, 0.60, 0.80), tip=(1, 1, 1), lobes=11, lobe=0.12)
+    export("gun_mountain", p)
+
+    p = Part()                                                      # lava field: a vessel that burst through the crust
+    for i in range(8):
+        q = polar(0.85, TAU * i / 8, 0.10)
+        p.blob("rock", 0.40, q, (1.1, 0.9, 0.8), amp=0.34, freq=1.8, seed=i, sub=3, tint=(0.20, 0.17, 0.18), tip=(0.40, 0.32, 0.32))
+    p.tube("flesh", [(0, 0.7, 0.0), (0.06, 0.2, 0.65), (-0.04, -0.6, 0.80), (0, -1.4, 0.82)], [0.40, 0.58, 0.46, 0.44], n=20, amp=0.12, freq=2, tint=(0.75, 0.32, 0.32), tip=(1.0, 0.72, 0.62))
+    for s in (-1, 1):
+        p.tube("flesh", [(s * 0.35, 0.6, 0.5), (s * 0.50, 0.0, 0.98), (s * 0.30, -0.7, 1.16), (s * 0.36, -1.35, 1.08)], [0.09, 0.08, 0.07, 0.03], n=8, tint=(0.50, 0.08, 0.16))
+    mouth(p, (0, -1.52, 0.86), 0.48, "flesh", "glow_amber", tint=(0.85, 0.30, 0.28), tip=(1, 0.8, 0.7))
+    export("gun_lava", p)
+
+
+def matrons():
+    """The guardian of each region: one mother flower, grown from what grows there."""
+    def finish(name, petals, core):
+        export("matron_" + name, *petals, core)
+
+    def crown(count, length, width, rates, z=-0.15, r=0.65, **kw):
+        out = []
+        for i in range(count):
+            a = TAU * i / count
+            w = Part(f"sway_{rates + 0.03 * (i % 3):.2f}_petal", polar(r, a, z))
+            w.petal("petal", length * (1 if i % 2 else 0.84), width, (0, 0, 0), (0.18, 0, a - PI / 2), seed=i, **kw)
+            out.append(w)
+        return out
+
+    c = Part("pulse_0.9_core")                                      # jungle
+    c.blob("flesh", 1.0, (0, 0, 0), (1, 1, 0.75), amp=0.12, freq=1.9, tint=(1.0, 0.8, 0.8))
+    whorl(c, "petal", 8, 0.45, 0.85, 0.28, 0.45, 0.75, tint=MAGENTA, tip=GOLD)
+    nectary(c, 0.40, (0, 0, 0.78))
+    finish("jungle", crown(14, 2.3, 0.56, 0.22, curl=0.16, cup=0.2, ruffle=0.08, tint=PLUM, tip=ROSE, vein=0.05), c)
+
+    c = Part("pulse_0.7_core")                                      # swamp: mother of toadstools
+    c.dish("pith", [(0.3, -0.4), (1.5, -0.3), (1.95, 0.0), (1.75, 0.35), (1.1, 0.72), (0.05, 0.85)], n=80, amp=0.08, freq=1.2, lobes=11, lobe=0.05, tint=(0.98, 0.50, 0.20), tip=(0.55, 0.12, 0.06))
+    for i in range(20):
+        r = 0.7 + 0.95 * ((i * 0.618) % 1)
+        c.blob("pith", 0.10 + 0.07 * (i % 3), polar(r, i * 2.4, 0.86 - 0.24 * r * r * 0.8), (1, 1, 0.5), amp=0.2, sub=2, tint=CREAM)
+    nectary(c, 0.42, (0, 0, 0.86), lip="pith", tint=CREAM)
+    legs = []
+    for i in range(9):
+        a = TAU * i / 9
+        w = Part(f"sway_{0.16 + 0.04 * (i % 3):.2f}_cap", polar(1.6, a, -0.25))
+        d = polar(1.15, a, 0.1)
+        w.tube("pith", [(0, 0, 0), d * 0.5 + Vector((0, 0, -0.1)), d], [0.16, 0.12, 0.10], n=10, tint=CREAM)
+        w.dish("pith", [(0.05, 0.34), (0.42, 0.22), (0.60, 0.0), (0.30, -0.08), (0.02, -0.08)], d, n=34, amp=0.08, freq=2, tint=(0.62, 0.16, 0.08), tip=(0.95, 0.52, 0.22))
+        w.blob("glow_teal", 0.10, d + Vector((0, 0, 0.36)), amp=0, sub=2)
+        legs.append(w)
+    finish("swamp", legs, c)
+
+    c = Part("pulse_1.0_core")                                      # reef: an anemone
+    c.blob("flesh", 1.0, (0, 0, 0), (1, 1, 0.7), amp=0.10, freq=1.9, tint=(0.55, 0.62, 1.0), tip=(0.95, 0.7, 0.95))
+    nectary(c, 0.40, (0, 0, 0.72), tint=(0.6, 0.8, 1.0))
+    arms = []
+    for i in range(26):
+        a, far = TAU * i / 26, i % 2
+        w = Part(f"sway_{0.26 + 0.05 * (i % 4):.2f}_arm", polar(0.72, a, 0.12 + 0.2 * far))
+        d = lambda r, z: polar(r, a + 0.12 * math.sin(r * 3 + i), z)
+        w.tube("petal", [(0, 0, 0), d(0.8, 0.28 + 0.2 * far), d(1.5, 0.12 + 0.2 * far), d(2.2 - 0.35 * far, 0.35)], [0.17, 0.15, 0.12, 0.10], n=10, amp=0.05, tint=(0.16, 0.42, 0.62), tip=(0.98, 0.55, 0.72))
+        w.blob("petal", 0.17, d(2.2 - 0.35 * far, 0.36), amp=0.05, sub=2, tint=(1.0, 0.62, 0.78))
+        arms.append(w)
+    finish("water", arms, c)
+
+    c = Part("pulse_0.8_core")                                      # desert: a cactus in bloom
+    c.blob("moss", 1.25, (0, 0, -0.1), (1, 1, 0.78), amp=0.04, freq=1.9, tint=(0.85, 1.0, 0.72))
+    for i in range(16):
+        a = TAU * i / 16
+        for r, z in ((1.22, 0.05), (1.08, 0.48), (0.82, 0.78)):
+            for e in (-0.28, 0.0, 0.28):
+                c.tube("bone", [polar(r, a, z), polar(r + 0.62, a + e, z + 0.35)], [0.035, 0.006], n=5, steps=3, amp=0)
+    whorl(c, "petal", 12, 0.35, 0.95, 0.24, 0.70, 0.45, tint=RUST, tip=GOLD)
+    whorl(c, "petal", 9, 0.30, 0.70, 0.20, 0.78, 0.85, phase=0.5, tint=(0.95, 0.35, 0.15), tip=CREAM)
+    nectary(c, 0.36, (0, 0, 0.98))
+    horns = []
+    for i in range(8):
+        a = TAU * (i + 0.5) / 8
+        w = Part(f"sway_{0.10 + 0.03 * (i % 3):.2f}_rib", polar(0.9, a, -0.2))
+        w.tube("bone", [(0, 0, 0), polar(1.0, a - 0.25, 0.25), polar(1.9, a, 0.15), polar(2.5, a + 0.35, -0.1)], [0.24, 0.20, 0.13, 0.02], n=11, amp=0.12)
+        horns.append(w)
+    finish("desert", horns, c)
+
+    c = Part("pulse_0.8_core")                                      # mountains: a snow rose
+    c.blob("petal", 0.95, (0, 0, 0), (1, 1, 0.75), amp=0.10, freq=1.9, tint=(0.45, 0.58, 0.80), tip=(0.85, 0.94, 1.0))
+    whorl(c, "petal", 10, 0.42, 0.95, 0.26, 0.42, 0.70, cup=0.35, tint=(0.70, 0.84, 1.0), tip=(1, 1, 1))
+    nectary(c, 0.38, (0, 0, 0.78), lip="petal", tint=ICE)
+    needles = crown(11, 2.2, 0.54, 0.14, curl=0.05, cup=0.32, ruffle=0.03, belly=0.5, tint=(0.45, 0.60, 0.82), tip=(1, 1, 1), vein=0.05)
+    for i, w in enumerate(needles):
+        a = TAU * (i + 0.5) / 11
+        w.tube("petal", [polar(0.9, a, -0.1), polar(1.8, a, 0.1), polar(2.6, a, 0.0)], [0.12, 0.10, 0.01], n=6, steps=5, tint=ICE, tip=(1, 1, 1))
+    finish("mountain", needles, c)
+
+    c = Part("pulse_1.3_core")                                      # lava field: an ember in a burst crust
+    c.blob("lava", 1.15, (0, 0, 0), (1, 1, 0.75), amp=0.14, freq=1.6)
+    for i in range(15):
+        z = 0.95 - 0.06 * i
+        q = polar(1.12 * math.sqrt(max(0.0, 1 - z * z)), i * 2.4, 0.86 * z)
+        c.blob("rock", 0.36, q, (1.2, 1.0, 0.55), amp=0.3, freq=1.8, sub=3, seed=i, tint=(0.18, 0.15, 0.16), tip=(0.42, 0.34, 0.33)) if i > 2 else None
+    nectary(c, 0.42, (0, 0, 0.84), tint=(0.8, 0.3, 0.3))
+    flames = crown(12, 2.1, 0.44, 0.30, curl=0.20, cup=0.25, ruffle=0.14, tint=(0.25, 0.04, 0.05), tip=(1.0, 0.42, 0.10), vein=0.05)
+    for i in range(6):
+        a = TAU * (i + 0.5) / 6
+        flames[i * 2].tube("flesh", [(0, 0, 0), polar(0.9, a, 0.3), polar(1.7, a + 0.3, 0.1), polar(2.3, a + 0.1, -0.2)], [0.17, 0.15, 0.10, 0.03], n=9, tint=(0.55, 0.12, 0.18))
+    finish("lava", flames, c)
+
+
+def limbs():
+    """Links of the bosses' arms, 1.7 long and centred, plus what grows at the ends."""
+    p = Part()                                                      # the Sunmaw's thorny vine
+    p.tube("bark", [(0, -0.95, 0), (0.08, 0, 0.06), (0, 0.95, 0)], [0.34, 0.40, 0.34], n=14, tint=(0.70, 0.95, 0.50))
+    p.tube("moss", [(0.05, -0.7, 0.34), (-0.05, 0.1, 0.40), (0.04, 0.7, 0.34)], [0.06, 0.13, 0.06], n=8, amp=0.5)
+    for i in range(6):
+        s, y = (-1 if i % 2 else 1), -0.7 + i * 0.28
+        p.tube("pith", [(s * 0.32, y, 0.08), (s * 0.58, y + 0.08, 0.20), (s * 0.80, y + 0.26, 0.24)], [0.10, 0.06, 0.01], n=6, steps=4, tint=RUST, tip=BONE)
+    p.petal("petal", 1.0, 0.26, (0.2, 0.1, 0.25), (0.35, 0, -0.9), curl=-0.15, tint=LEAF, tip=LIME, nu=12, nv=6)
+    export("limb_vine", p)
+    p = Part()                                                      # its snapping traps
+    for s in (-1, 1):
+        p.petal("petal", 1.9, 0.72, (s * 0.10, 0.1, 0.05), (0.10, s * 0.75, -s * 0.30), cup=0.5, ruffle=0.05, belly=0.55, tint=(0.75, 0.10, 0.16), tip=(0.55, 0.72, 0.25), vein=0.05)
+        for i in range(8):
+            u = 0.25 + i * 0.21
+            x = 0.42 + 0.62 * math.sin(PI * (i + 1) / 9)
+            p.tube("pith", [(s * x, u, 0.55), (s * (x - 0.10), u + 0.08, 0.95)], [0.055, 0.008], n=5, steps=3, amp=0, tint=BONE)
+    p.blob("glow_ruby", 0.22, (0, 0.7, 0.15), (0.8, 1.5, 0.6), amp=0.05, sub=2)
+    export("limb_trap", p)
+    p = Part()                                                      # the Pale Cap's threads
+    p.tube("pith", [(0, -0.95, 0), (0.10, -0.2, 0.05), (-0.08, 0.4, 0.05), (0, 0.95, 0)], [0.20, 0.24, 0.22, 0.20], n=10, tint=(0.55, 0.60, 0.90), tip=ICE)
+    for i in range(4):
+        s, y = (-1 if i % 2 else 1), -0.6 + i * 0.4
+        p.tube("pith", [(0, y, 0.1), (s * 0.35, y + 0.2, 0.18), (s * 0.55, y + 0.55, 0.10)], [0.09, 0.06, 0.02], n=6, steps=5, tint=ICE)
+        p.blob("glow_moon", 0.07, (s * 0.56, y + 0.56, 0.12), amp=0, sub=1)
+    export("limb_thread", p)
+    p = Part("pulse_0.6_cap")
+    p.dish("pith", [(0.05, 0.42), (0.50, 0.32), (0.85, 0.05), (0.90, -0.10), (0.45, -0.15), (0.02, -0.15)], (0, 0.4, 0.1), n=40, amp=0.07, freq=2, lobes=8, lobe=0.05, tint=DUSK, tip=ICE)
+    for i in range(7):
+        p.blob("glow_moon", 0.07, polar(0.25 + 0.07 * i, i * 2.4, 0.42 - 0.03 * i) + Vector((0, 0.4, 0.1)), amp=0, sub=1)
+    export("limb_cap", p)
+    p = Part()                                                      # the Drowned Lotus's tentacles
+    p.tube("flesh", [(0, -0.98, 0), (0, 0, 0.03), (0, 0.98, 0)], [0.44, 0.47, 0.44], n=18, amp=0.05, tint=(0.18, 0.42, 0.72), tip=(0.22, 0.46, 0.76))
+    for i in range(5):
+        for s in (-1, 1):
+            p.dish("petal", [(0.17, -0.05), (0.19, 0.05), (0.12, 0.08), (0.05, 0.0), (0.01, 0.0)], (s * 0.20, -0.78 + i * 0.39, 0.42), (0, s * 0.45, 0), n=18, amp=0.03, tint=(0.95, 0.62, 0.78), tip=CREAM)
+    export("limb_tentacle", p)
+    p = Part()                                                      # Old Bones: a vertebra with its ribs
+    p.blob("bone", 0.62, (0, 0, 0), (1.05, 1.15, 0.9), amp=0.16, freq=2, sub=3)
+    p.tube("bone", [(0, 0.1, 0.4), (0, -0.15, 1.15)], [0.24, 0.12], n=9, steps=5)
+    for s in (-1, 1):
+        p.tube("bone", [(s * 0.3, 0.05, 0.25), (s * 1.5, 0.05, 0.75), (s * 2.7, -0.25, 0.35), (s * 3.2, -0.75, -0.7), (s * 2.7, -1.2, -1.9)], [0.22, 0.24, 0.20, 0.15, 0.04], n=10, amp=0.12)
+    export("limb_ribs", p)
+    p = Part()
+    p.blob("bone", 0.60, (0, 0, 0), (1.05, 1.25, 0.9), amp=0.16, freq=2, sub=3)
+    p.tube("bone", [(0, 0.1, 0.4), (0, -0.25, 1.05)], [0.22, 0.05], n=8, steps=4)
+    for s in (-1, 1):
+        p.tube("bone", [(s * 0.3, 0.0, 0.1), (s * 1.15, -0.25, 0.2)], [0.20, 0.06], n=8, steps=4)
+    export("limb_tail", p)
+    p = Part()                                                      # the Frost Bloom's frozen petals
+    p.petal("petal", 3.0, 0.62, (0, -1.4, 0), (0, 0, 0), cup=0.5, ruffle=0.02, belly=0.45, thick=0.10, vein=0.08, tint=(0.14, 0.34, 0.72), tip=(0.55, 0.82, 1.0))
+    for s in (-1, 0, 1):
+        p.tube("petal", [(s * 0.25, -1.2, 0.1), (s * 0.40, 0.4, 0.2), (s * 0.55, 1.9 - abs(s) * 0.5, 0.1)], [0.10, 0.14, 0.01], n=6, steps=6, amp=0.05, tint=(0.30, 0.62, 1.0), tip=(0.88, 0.98, 1.0))
+    for i in range(5):
+        p.blob("glow_moon", 0.05, (0.12 * (-1) ** i, -0.8 + 0.5 * i, 0.24), amp=0, sub=1)
+    export("limb_frost", p)
+    p = Part()                                                      # the Heart's great vessels
+    p.tube("flesh", [(0, -1.0, 0), (0.05, 0, 0.04), (0, 1.0, 0)], [0.52, 0.56, 0.52], n=18, amp=0.09, tint=(0.62, 0.20, 0.24))
+    for i in range(3):
+        a = 0.7 + i * 0.85
+        p.tube("flesh", [(0.52 * math.cos(a), -0.95, 0.52 * math.sin(a)), (0.58 * math.cos(a + 0.35), 0, 0.58 * math.sin(a + 0.35)), (0.52 * math.cos(a), 0.95, 0.52 * math.sin(a))], [0.05, 0.08, 0.05], n=7, tint=(0.45, 0.05, 0.14))
+    p.tube("glow_ruby", [(0, -0.6, 0.55), (0.05, 0, 0.60), (0, 0.6, 0.55)], [0.015, 0.05, 0.015], n=6, steps=6, amp=0)
+    export("limb_vessel", p)
+
+
+def shots():
+    """What the enemies throw, one for each kind of enemy. These are drawn without light: the vertex colours are the glow
+    itself, from a white-hot core to an almost black skin that keeps them apart from bright sand and dark moss alike.
+    One material each. Those that point somewhere fly along +Y."""
+    HOT = (1.0, 0.94, 0.80)
+    p = Part()                                                      # a spore: a pinwheel of hooked arms
+    p.blob("petal", 0.20, (0, 0, -0.10), (1, 1, 0.5), amp=0.10, sub=3, tint=(0.16, 0.02, 0.30))
+    p.blob("petal", 0.13, (0, 0, 0.08), (1, 1, 0.8), amp=0.05, sub=3, tint=(1.0, 0.86, 1.0))
+    for i in range(5):                                              # few and long, or it is a round dot from a distance
+        a = TAU * i / 5
+        p.tube("petal", [polar(0.10, a, 0.02), polar(0.28, a + 0.30, 0.06), polar(0.45, a + 0.82, 0.02), polar(0.53, a + 1.45, -0.04)], [0.080, 0.078, 0.052, 0.008], n=8, steps=12, amp=0.04, tint=(1.0, 0.50, 1.0), tip=(0.46, 0.05, 0.80))
+        p.blob("petal", 0.040, polar(0.31, a - 0.02, 0.05), amp=0, sub=1, tint=(1.0, 0.75, 1.0))
+    export("shot_spore", p)
+
+    p = Part()                                                      # a thorn: flies along +Y, fins swept back, embers behind it
+    p.blob("petal", 0.21, (0, 0.04, -0.12), (0.86, 1.75, 0.5), amp=0.08, sub=3, tint=(0.26, 0.01, 0.03))
+    p.tube("petal", [(0, -0.22, 0.02), (0, 0.08, 0.05), (0, 0.34, 0.03), (0, 0.56, 0.0)], [0.07, 0.135, 0.085, 0.008], n=10, steps=12, amp=0.03, tint=(1.0, 0.50, 0.16), tip=HOT)
+    for i in range(5):
+        a = PI * (0.02 + 0.24 * i) + 0.06
+        d = Vector((math.cos(a), 0, math.sin(a) * 0.6))
+        p.tube("petal", [d * 0.07 + Vector((0, 0.16, 0.02)), d * 0.24 + Vector((0, -0.06, 0.02)), d * 0.30 + Vector((0, -0.30, 0)), d * 0.22 + Vector((0, -0.50, 0))], [0.055, 0.062, 0.040, 0.006], n=7, steps=9, amp=0.05, tint=(1.0, 0.30, 0.16), tip=(0.62, 0.02, 0.06))
+    for i in range(4):
+        p.blob("petal", 0.070 - 0.014 * i, (0.03 * (-1) ** i, -0.42 - 0.15 * i, 0), (0.8, 1.5, 0.8), amp=0.1, sub=1, tint=tuple(c * (1 - 0.17 * i) for c in (1.0, 0.42, 0.16)))
+    export("shot_thorn", p)
+
+    p = Part()                                                      # a frost star
+    p.blob("petal", 0.24, (0, 0, -0.10), (1, 1, 0.5), amp=0.05, sub=3, tint=(0.03, 0.10, 0.30))
+    p.blob("petal", 0.12, (0, 0, 0.08), (1, 1, 0.8), amp=0.05, sub=2, tint=(1, 1, 1))
+    for i in range(6):
+        a = TAU * i / 6
+        p.tube("petal", [polar(0.06, a, 0.04), polar(0.26, a, 0.05), polar(0.47, a, 0)], [0.055, 0.050, 0.008], n=6, steps=6, amp=0.03, tint=(0.92, 0.98, 1.0), tip=(0.30, 0.66, 1.0))
+        for s in (-1, 1):
+            for r, l in ((0.18, 0.15), (0.29, 0.11)):
+                q = polar(r, a, 0.03)
+                p.tube("petal", [q, q + polar(l, a + s * 0.95, 0)], [0.034, 0.008], n=5, steps=3, amp=0, tint=(0.75, 0.92, 1.0), tip=(0.26, 0.60, 1.0))
+    export("shot_frost", p)
+
+    p = Part()                                                      # a heavy seed, splitting along its seams
+    p.blob("petal", 0.46, (0, 0, -0.05), (1, 1, 0.8), amp=0.10, freq=2, sub=4, tint=(0.30, 0.05, 0.46), tip=(0.46, 0.10, 0.62))
+    for i in range(9):
+        a = TAU * i / 9
+        p.tube("petal", [polar(0.05, a, 0.36), polar(0.24, a + 0.25, 0.33), polar(0.42, a + 0.40, 0.10)], [0.050, 0.038, 0.012], n=6, steps=8, amp=0.1, tint=(1.0, 0.90, 1.0), tip=(1.0, 0.36, 1.0))
+        p.tube("petal", [polar(0.40, a + 0.05, 0.02), polar(0.56, a - 0.05, 0.06), polar(0.66, a - 0.30, 0.02)], [0.075, 0.050, 0.008], n=7, steps=6, amp=0.05, tint=(0.60, 0.12, 0.85), tip=(1.0, 0.50, 1.0))
+    p.blob("petal", 0.13, (0, 0, 0.34), (1, 1, 0.6), amp=0.05, sub=2, tint=(1.0, 0.90, 1.0))
+    export("shot_seed", p)
+
+    V = lambda x, y, z=0.0: Vector((x, y, z))
+    p = Part()                                                      # moth: a scale from its wing, with the eye on it
+    p.blob("petal", 0.36, V(0, 0.02, -0.12), (1.05, 1.0, 0.35), amp=0.06, sub=3, tint=(0.22, 0.02, 0.06))
+    for i in range(5):
+        a = PI / 2 + (i - 2) * 0.40
+        p.petal("petal", 0.86 - 0.05 * abs(i - 2), 0.13, V(0, -0.40, 0.02 * (i % 2)), (0, 0, a - PI / 2), cup=0.2, ruffle=0.02, belly=0.7, vein=0.0, thick=0.05, tint=(1.0, 0.16, 0.30), tip=(1.0, 0.66, 0.22), nu=12, nv=5)
+    p.blob("petal", 0.17, V(0, 0.08, 0.05), (1, 1, 0.5), amp=0.03, sub=2, tint=(0.10, 0.01, 0.08))
+    p.blob("petal", 0.10, V(0, 0.10, 0.13), (1, 1, 0.5), amp=0, sub=2, tint=HOT)
+    export("shot_scale", p)
+
+    p = Part()                                                      # dangler: a drop of acid, still pulling a thread
+    p.blob("petal", 0.31, V(0, 0.16, -0.10), (0.95, 1.12, 0.5), amp=0.05, sub=3, tint=(0.06, 0.16, 0.01))
+    p.blob("petal", 0.235, V(0, 0.18, 0.02), (0.95, 1.05, 0.8), amp=0.04, sub=3, tint=(0.62, 1.0, 0.06))
+    p.blob("petal", 0.09, V(0.06, 0.25, 0.20), (0.9, 1.2, 0.5), amp=0, sub=2, tint=(1.0, 1.0, 0.86))
+    p.tube("petal", [V(0, 0.06), V(0.05, -0.18), V(-0.05, -0.42), V(0.03, -0.66)], [0.17, 0.075, 0.035, 0.012], n=8, steps=12, amp=0.05, tint=(0.62, 1.0, 0.06), tip=(0.20, 0.52, 0.02))
+    for y, r in ((-0.52, 0.055), (-0.74, 0.045)):
+        p.blob("petal", r, V(0.02 if y < -0.6 else -0.05, y), (0.9, 1.3, 0.9), amp=0, sub=2, tint=(0.70, 1.0, 0.16))
+    export("shot_drop", p)
+
+    p = Part()                                                      # gourd: a fat striped pip that tumbles
+    p.blob("petal", 0.42, V(0, -0.05, -0.10), (0.78, 1.08, 0.4), amp=0.04, sub=3, tint=(0.24, 0.05, 0.0))
+    p.blob("petal", 0.36, V(0, -0.08, 0.0), (0.72, 1.02, 0.42), amp=0.03, sub=3, tint=(1.0, 0.72, 0.34))
+    p.tube("petal", [V(0, 0.10), V(0, 0.34), V(0, 0.52)], [0.21, 0.11, 0.015], n=10, steps=6, amp=0.02, tint=(1.0, 0.72, 0.34), tip=HOT)
+    for x in (-1, 0, 1):
+        p.tube("petal", [V(x * 0.05, 0.34, 0.09), V(x * 0.15, 0.06, 0.15), V(x * 0.13, -0.22, 0.15), V(x * 0.03, -0.42, 0.06)], [0.012, 0.036, 0.036, 0.012], n=5, steps=8, amp=0.05, tint=(0.62, 0.10, 0.0))
+    export("shot_pip", p)
+
+    p = Part()                                                      # bloom: a curled petal that spins like a boomerang
+    arc = lambda r, z, a0=1.35: [V(r * math.cos(a) - 0.26, r * math.sin(a), z) for a in (-a0, -a0 / 2, 0, a0 / 2, a0)]
+    p.tube("petal", arc(0.46, -0.10, 1.50), [0.05, 0.19, 0.24, 0.19, 0.05], n=8, steps=16, amp=0.05, tint=(0.24, 0.0, 0.12))
+    p.tube("petal", arc(0.46, 0.02), [0.015, 0.13, 0.175, 0.13, 0.015], n=9, steps=16, amp=0.04, tint=(1.0, 0.07, 0.46))
+    p.tube("petal", arc(0.40, 0.14, 1.10), [0.01, 0.040, 0.055, 0.040, 0.01], n=6, steps=14, amp=0.04, tint=(1.0, 0.82, 0.92))
+    export("shot_petal", p)
+
+    p = Part()                                                      # swamp cannon: a toadstool, cap first
+    p.blob("petal", 0.36, V(0, 0.16, -0.12), (1.08, 0.82, 0.4), amp=0.05, sub=3, tint=(0.01, 0.03, 0.26))
+    p.tube("petal", [V(0, 0.10), V(0.03, -0.22), V(-0.02, -0.46)], [0.10, 0.085, 0.12], n=8, steps=8, amp=0.08, tint=(0.86, 0.92, 1.0), tip=(0.36, 0.48, 1.0))
+    p.blob("petal", 0.31, V(0, 0.20, 0.0), (1.08, 0.72, 0.7), amp=0.04, sub=3, tint=(0.10, 0.24, 1.0))
+    for x, y, r in ((0, 0.26, 0.075), (-0.18, 0.18, 0.055), (0.18, 0.20, 0.060), (0.08, 0.10, 0.042), (-0.07, 0.09, 0.036)):
+        p.blob("petal", r, V(x, y, 0.20 - abs(x) * 0.3), (1, 0.9, 0.5), amp=0.05, sub=2, tint=(0.94, 0.97, 1.0))
+    for i in range(3):
+        p.blob("petal", 0.05 - 0.01 * i, V(0.07 * (-1) ** i, -0.60 - 0.12 * i), amp=0, sub=1, tint=(0.36, 0.52, 1.0))
+    export("shot_toadstool", p)
+
+    p = Part()                                                      # reef cannon: a small jellyfish
+    p.blob("petal", 0.33, V(0, 0.18, -0.12), (1.05, 0.95, 0.4), amp=0.04, sub=3, tint=(0.26, 0.0, 0.10))
+    p.blob("petal", 0.28, V(0, 0.20, 0.0), (1.05, 0.90, 0.7), amp=0.03, sub=3, ribs=8, tint=(1.0, 0.24, 0.50))
+    p.blob("petal", 0.12, V(0, 0.22, 0.18), (1.2, 0.9, 0.5), amp=0.05, sub=2, tint=(1.0, 0.92, 0.95))
+    for i in range(5):
+        x = (i - 2) * 0.115
+        p.tube("petal", [V(x, 0.05), V(x * 1.25 + 0.05, -0.18), V(x * 1.1 - 0.05, -0.40), V(x * 1.5 + 0.03, -0.60 - 0.09 * (i % 2))], [0.045, 0.038, 0.028, 0.008], n=6, steps=12, amp=0.05, tint=(1.0, 0.50, 0.68), tip=(0.74, 0.08, 0.44))
+    export("shot_jelly", p)
+
+    p = Part()                                                      # desert cannon: a fang, root and all
+    p.blob("petal", 0.27, V(0, 0.02, -0.12), (0.86, 1.95, 0.4), amp=0.05, sub=3, tint=(0.24, 0.02, 0.0))
+    p.tube("petal", [V(0.02, -0.26), V(0.07, 0.04, 0.03), V(0.03, 0.34, 0.03), V(-0.10, 0.62)], [0.175, 0.155, 0.095, 0.008], n=10, steps=12, amp=0.03, tint=(1.0, 0.90, 0.66), tip=(1.0, 1.0, 0.96))
+    for s in (-1, 1):
+        p.tube("petal", [V(0.02 + s * 0.06, -0.20), V(0.02 + s * 0.15, -0.40), V(0.02 + s * 0.12, -0.60)], [0.12, 0.085, 0.015], n=7, steps=7, amp=0.08, tint=(1.0, 0.22, 0.10), tip=(0.60, 0.01, 0.03))
+    p.blob("petal", 0.15, V(0.02, -0.24, 0.07), (1.2, 0.8, 0.7), amp=0.12, sub=2, tint=(1.0, 0.16, 0.08))
+    export("shot_fang", p)
+
+    p = Part()                                                      # mountain cannon: a splinter of ice
+    p.blob("petal", 0.21, V(0, 0, -0.12), (0.90, 2.7, 0.4), amp=0.05, sub=3, tint=(0.01, 0.08, 0.32))
+    p.tube("petal", [V(0, -0.50), V(0, -0.10, 0.03), V(0, 0.18, 0.03), V(0, 0.68)], [0.03, 0.12, 0.13, 0.004], n=5, steps=6, amp=0, tint=(0.46, 0.80, 1.0), tip=(1, 1, 1))
+    for s in (-1, 1):
+        p.tube("petal", [V(s * 0.04, -0.46), V(s * 0.17, -0.12), V(s * 0.20, 0.10), V(s * 0.17, 0.40)], [0.02, 0.070, 0.072, 0.004], n=5, steps=5, amp=0, tint=(0.16, 0.48, 1.0), tip=(0.80, 0.95, 1.0))
+    p.tube("petal", [V(0.02, -0.28, 0.13), V(0.02, 0.30, 0.13)], [0.012, 0.022], n=4, steps=4, amp=0, tint=(1, 1, 1))
+    export("shot_icicle", p)
+
+    p = Part()                                                      # lava cannon: a cinder, its crust breaking open
+    p.blob("petal", 0.27, V(0, 0.10, 0.0), (1, 1.05, 0.8), amp=0.06, sub=3, tint=(1.0, 0.78, 0.22))
+    for i in range(8):
+        a = TAU * i / 8 + 0.2
+        p.blob("petal", 0.115 + 0.02 * (i % 3), V(0, 0.10) + polar(0.245, a, 0.06), (1.1, 1.1, 0.8), amp=0.22, freq=4, sub=2, seed=i, tint=(0.13, 0.015, 0.01))
+    for x, l in ((-0.13, 0.42), (0.0, 0.62), (0.13, 0.46), (0.05, 0.36)):
+        p.tube("petal", [V(x, -0.10, -0.03), V(x * 1.3 + 0.04, -0.12 - l * 0.45, -0.03), V(x * 0.6 - 0.03, -0.12 - l, -0.03)], [0.10, 0.065, 0.006], n=7, steps=8, amp=0.12, tint=(1.0, 0.56, 0.08), tip=(0.90, 0.05, 0.0))
+    export("shot_cinder", p)
+
+    # Guardians throw in the colour of their region, so these two are pale and get it from their material.
+    p = Part()                                                      # matron: a stamen
+    p.blob("petal", 0.28, V(0, 0.16, -0.12), (1.1, 1.0, 0.4), amp=0.05, sub=3, tint=(0.10, 0.10, 0.10))
+    p.tube("petal", [V(0, 0.18), V(0.05, -0.14), V(-0.05, -0.42), V(0.02, -0.66)], [0.055, 0.045, 0.035, 0.012], n=6, steps=12, amp=0.05, tint=(0.70, 0.70, 0.70), tip=(0.26, 0.26, 0.26))
+    for s in (-1, 1):
+        p.blob("petal", 0.17, V(s * 0.12, 0.22, 0.02), (0.72, 1.45, 0.8), amp=0.08, sub=3, tint=(0.82, 0.82, 0.82))
+        p.tube("petal", [V(s * 0.13, 0.02, 0.13), V(s * 0.13, 0.42, 0.13)], [0.030, 0.030], n=5, steps=5, amp=0, tint=(2.2, 2.2, 2.2))
+        p.tube("petal", [V(0, -0.06), V(s * 0.20, -0.20), V(s * 0.27, -0.44)], [0.04, 0.030, 0.008], n=5, steps=7, amp=0.05, tint=(0.60, 0.60, 0.60), tip=(0.22, 0.22, 0.22))
+    export("shot_stamen", p)
+
+    p = Part()                                                      # its buds: a smaller bud, folded shut
+    p.blob("petal", 0.34, V(0, 0, -0.12), (0.92, 1.25, 0.4), amp=0.04, sub=3, tint=(0.08, 0.08, 0.08))
+    for i in range(3):
+        a = (i - 1) * 0.34
+        p.petal("petal", 0.86 - 0.10 * abs(i - 1), 0.17, V(0.06 * (i - 1), -0.36, 0.03 + 0.05 * (i == 1)), (0, 0, -a), cup=0.5, ruffle=0.0, belly=0.45, vein=0.0, thick=0.05, tint=(0.34, 0.34, 0.34), tip=(1.0, 1.0, 1.0), nu=12, nv=5)
+    p.blob("petal", 0.075, V(0, 0.14, 0.17), (0.8, 1.7, 0.5), amp=0, sub=2, tint=(2.2, 2.2, 2.2))
+    export("shot_bud", p)
+
+    p = Part()                                                      # Sunmaw: jaws of a trap, snapping ahead
+    p.blob("petal", 0.38, V(0, 0.02, -0.14), (1.05, 1.0, 0.35), amp=0.05, sub=3, tint=(0.16, 0.04, 0.0))
+    for s in (-1, 1):
+        q = [V(s * 0.03, -0.36), V(s * 0.31, -0.12), V(s * 0.33, 0.18), V(s * 0.13, 0.44)]
+        p.tube("petal", q, [0.09, 0.145, 0.120, 0.02], n=9, steps=14, amp=0.05, tint=(1.0, 0.24, 0.04), tip=(1.0, 0.62, 0.08))
+        for k, (x, y) in enumerate(((0.20, -0.06), (0.23, 0.09), (0.19, 0.24), (0.11, 0.36))):
+            p.tube("petal", [V(s * x, y, 0.08), V(s * (x - 0.15 + 0.02 * k), y + 0.05, 0.08)], [0.034, 0.006], n=5, steps=3, amp=0, tint=HOT)
+    p.blob("petal", 0.10, V(0, -0.24, 0.10), (1, 1, 0.7), amp=0.05, sub=2, tint=(1.0, 0.94, 0.62))
+    export("shot_trap", p)
+
+    p = Part()                                                      # Pale Cap: a pale disc of gills
+    p.blob("petal", 0.40, V(0, 0, -0.14), (1, 1, 0.3), amp=0.04, sub=3, tint=(0.05, 0.05, 0.22))
+    loop = [polar(0.42 + 0.03 * math.sin((i % 14) * 2.4), TAU * i / 14, 0) for i in range(16)]
+    p.tube("petal", loop, [0.055] * 16, n=6, steps=40, amp=0.05, tint=(0.56, 0.54, 1.0))
+    for i in range(12):
+        a = TAU * i / 12
+        p.tube("petal", [polar(0.12, a, 0.05), polar(0.28, a + 0.12, 0.05), polar(0.41, a + 0.16, 0.02)], [0.022, 0.034, 0.016], n=5, steps=5, amp=0, tint=(0.88, 0.88, 1.0), tip=(0.50, 0.46, 1.0))
+    p.blob("petal", 0.13, V(0, 0, 0.08), (1, 1, 0.6), amp=0.04, sub=2, tint=(1.0, 1.0, 1.0))
+    export("shot_gill", p)
+
+    p = Part()                                                      # Drowned Lotus: a pearl in a whirl of petals
+    p.blob("petal", 0.36, V(0, 0, -0.14), (1, 1, 0.35), amp=0.04, sub=3, tint=(0.16, 0.0, 0.16))
+    for i in range(3):
+        a = TAU * i / 3
+        p.tube("petal", [polar(0.20, a, 0), polar(0.34, a + 0.65, 0.04), polar(0.40, a + 1.35, 0.02), polar(0.52, a + 2.0, -0.02)], [0.05, 0.115, 0.085, 0.006], n=8, steps=12, amp=0.05, tint=(1.0, 0.20, 0.62), tip=(1.0, 0.62, 0.86))
+    p.blob("petal", 0.185, V(0, 0, 0.08), (1, 1, 0.9), amp=0, sub=3, tint=(1.0, 0.90, 0.96))
+    p.blob("petal", 0.16, V(0.03, -0.04, 0.10), (1, 1, 0.9), amp=0, sub=3, tint=(0.86, 0.74, 1.0))
+    export("shot_pearl", p)
+
+    p = Part()                                                      # Old Bones: a small bone, broken in the middle, marrow showing
+    p.blob("petal", 0.26, V(0, 0, -0.14), (0.95, 2.1, 0.35), amp=0.04, sub=3, tint=(0.20, 0.03, 0.0))
+    p.tube("petal", [V(0, -0.36), V(0, 0, 0.02), V(0, 0.36)], [0.12, 0.080, 0.12], n=9, steps=8, amp=0.04, tint=(1.0, 0.90, 0.68))
+    for y in (-0.42, 0.42):
+        for s in (-1, 1):
+            p.blob("petal", 0.135, V(s * 0.10, y, 0.0), amp=0.05, sub=2, tint=(1.0, 0.94, 0.78))
+    p.blob("petal", 0.105, V(0, 0, 0.05), (0.95, 1.1, 0.8), amp=0.18, freq=5, sub=2, tint=(1.0, 0.10, 0.06))
+    export("shot_bone", p)
+
+    p = Part()                                                      # Overgrown Heart: a clot of blood cells
+    p.blob("petal", 0.40, V(0, 0, -0.14), (1.05, 1.0, 0.35), amp=0.08, sub=3, tint=(0.18, 0.0, 0.02))
+    for x, y, r in ((-0.12, 0.10, 0.27), (0.20, -0.02, 0.215), (-0.05, -0.23, 0.185)):
+        c = V(x, y, 0.02 + 0.1 * (0.27 - r))
+        p.tube("petal", [c + polar(r * 0.72, TAU * i / 10) for i in range(12)], [r * 0.34] * 12, n=7, steps=24, amp=0.04, tint=(1.0, 0.10, 0.10))
+        p.blob("petal", r * 0.62, c, (1, 1, 0.3), amp=0, sub=2, tint=(0.56, 0.0, 0.04))
+        p.tube("petal", [c + polar(r * 0.74, a, r * 0.30) for a in (0.9, 1.5, 2.1)], [0.010, 0.024, 0.010], n=5, steps=6, amp=0, tint=(1.0, 0.84, 0.80))
+    export("shot_clot", p)
+
 
 def pickups():
     p = Part("pulse_1.2_drop")                                      # nectar bead in a leaf cup
@@ -779,6 +1188,21 @@ def walls():
                 p.petal("petal", 0.24, 0.08, (qx, qy, 1.58), (0.6, 0, k), tint=MAGENTA, tip=ROSE, nu=6, nv=4)
         export(f"wall_desert_{v}", p)
 
+        p = Part()                                                  # and what else is in that stone: a skull or spiral shells
+        slab(p, "sand", v * 37 + 9, amp=0.24, tint=(0.70, 0.50, 0.42), tip=(1.0, 0.93, 0.86))
+        for i in range(5):
+            p.blob("sand", rnd.uniform(0.5, 0.9), (*spot(1.5), 0.6), (1.2, 0.9, 0.5), amp=0.25, freq=1.6, seed=i + v * 5, tint=(0.80, 0.52, 0.40), tip=(1, 0.85, 0.7))
+        if v == 0:
+            skull(p, Vector((-0.1, -0.35, 1.0)), 0.52, 0.5, tint=(0.95, 0.86, 0.72), tip=(1, 0.95, 0.86))
+            for i in range(5):
+                p.blob("bone", 0.20 - 0.015 * i, (1.05 + 0.22 * i, -1.25 + 0.42 * i, 1.0), (1.3, 0.8, 0.9), amp=0.2, sub=2, seed=i, rot=(0, 0, -0.5))
+        else:
+            shell(p, (-0.3, 0.1, 0.95), 1.0)
+            shell(p, (1.2, -1.2, 0.95), 0.5, 2.0)
+            for i in range(3):
+                p.blob("bone", 0.30, (-1.35 + 0.42 * i, -1.35 + 0.2 * (i % 2), 0.95), (0.8, 1.1, 0.8), amp=0.04, sub=3, seed=i, tint=(0.9, 0.8, 0.66), tip=(1, 0.95, 0.84))
+        export(f"wall_desert_{v + 2}", p)
+
         p = Part()                                                  # mountains: crag, snow, pines
         slab(p, "snow", v * 29 + 6, amp=0.30, freq=0.7, tint=(0.52, 0.64, 0.82), tip=(1.0, 1.0, 1.0))
         for i in range(6):
@@ -903,41 +1327,218 @@ def landscapes():
 OLD = (0.60, 0.50, 0.40)
 
 
-def skeleton():
-    """A great predator's skeleton, half sunk in the sand: 34 units nose to tail."""
-    p = Part()
-    spine = [(0.5, 10.5, 1.1), (-0.6, 8.0, 1.8), (0.2, 5.0, 2.3), (0.8, 1.5, 2.4), (0.2, -2.0, 1.9), (-1.2, -6.0, 1.2), (-0.6, -10.5, 0.7), (1.8, -14.5, 0.3), (4.8, -17.0, -0.1)]
-    path = spline(spine, 58)
+def backbone(p, spine, count, radii, spikes, cage=None, reach=3.6, drop=3.2, every=2):
+    """Vertebrae along a spline. `cage` is the stretch that carries ribs, `reach` how far they arch out."""
+    path = spline(spine, count)
     for i, q in enumerate(path):
-        u = i / 58
-        r = ramp([0.34, 0.52, 0.62, 0.60, 0.46, 0.30, 0.18, 0.07], u)
-        d = (path[min(i + 1, 58)] - path[max(i - 1, 0)]).normalized()
+        u = i / count
+        r = ramp(radii, u)
+        d = (path[min(i + 1, count)] - path[max(i - 1, 0)]).normalized()
         n = Vector((-d.y, d.x, 0)).normalized()
         p.blob("bone", r, q, (1.0, 0.72, 0.9), amp=0.16, freq=2, seed=i, sub=2, rot=(0, 0, math.atan2(d.y, d.x) - PI / 2), tint=OLD, tip=OLD)
-        tall = r * ramp([1.3, 2.0, 2.3, 1.6, 0.8, 0.3], u)
+        tall = r * ramp(spikes, u)
         p.tube("bone", [q + Vector((0, 0, r * 0.5)), q + Vector((0, 0, r * 0.6 + tall)) - d * 0.12], [r * 0.32, r * 0.20], n=7, steps=4, seed=i, tint=OLD, tip=OLD)
         if r > 0.2:
             for s in (-1, 1):
                 p.tube("bone", [q, q + n * s * r * 1.75 + Vector((0, 0, 0.1))], [r * 0.30, r * 0.16], n=6, steps=4, seed=i, tint=OLD, tip=OLD)
-        if 0.16 < u < 0.52 and i % 2 == 0:                          # rib cage arching over the dunes
-            k = math.sin(PI * (u - 0.13) / 0.42)
+        if cage and cage[0] < u < cage[1] and i % every == 0:       # ribs arching over the dunes
+            k = math.sin(PI * (u - cage[0] + 0.03) / (cage[1] - cage[0] + 0.06))
+            w, z = reach / 3.5 * k, drop / 3.2
             for s in (-1, 1):
                 broken = (i * 7 + s) % 11 == 0
-                rib = [q + Vector((0, 0, 0.1)), q + n * s * 1.9 * k + Vector((0, 0, 0.75 * k)), q + n * s * 3.5 * k - d * 0.5 + Vector((0, 0, -0.1)), q + n * s * 3.7 * k - d * 1.1 + Vector((0, 0, -1.9)), q + n * s * 2.6 * k - d * 1.5 + Vector((0, 0, -3.2))]
+                rib = [q + Vector((0, 0, 0.1)), q + n * s * 1.9 * w + Vector((0, 0, 0.75 * k)), q + n * s * 3.5 * w - d * 0.5 + Vector((0, 0, -0.1)), q + n * s * 3.7 * w - d * 1.1 + Vector((0, 0, -1.9 * z)), q + n * s * 2.6 * w - d * 1.5 + Vector((0, 0, -drop))]
                 p.tube("bone", rib[:3] if broken else rib, [0.20, 0.24, 0.20, 0.10], n=9, amp=0.14, seed=i + s, tint=OLD, tip=OLD)
-    for s in (-1, 1):                                               # hips, thighs, shins and splayed toes
+    return path
+
+
+def limb(p, joints, radii, toes=3, toe=1.7, way=None, spread=0.45):
+    """Long bones with knobbly joints, ending in splayed toes that point `way`."""
+    q = [Vector(j) for j in joints]
+    for a, b, r in zip(q, q[1:], radii):
+        p.tube("bone", [a, a.lerp(b, 0.5) + Vector((0.12, 0, 0.12)), b], [r * 1.25, r * 0.8, r * 1.2], n=11, amp=0.12, tint=OLD, tip=OLD)
+        p.blob("bone", r * 1.45, b, amp=0.22, sub=2, tint=OLD, tip=OLD)
+    way = math.atan2(*reversed((q[-1] - q[-2]).to_2d())) if way is None else way
+    r = radii[-1]
+    for k in range(toes):
+        a = way + (k - (toes - 1) / 2) * spread
+        p.tube("bone", [q[-1], q[-1] + polar(toe * 0.55, a, 0.15), q[-1] + polar(toe, a, -0.25)], [r * 0.85, r * 0.7, r * 0.15], n=8, tint=OLD, tip=OLD)
+
+
+def frill_skull(p, at, k, turn, **kw):
+    """A horned head with a bony shield behind it, pointing along +Y."""
+    m = Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Scale(k, 4)
+    P = lambda x, y, z: tuple(m @ Vector((x, y, z)))
+    shield = Part("tmp")                                            # ruffled shield, scalloped at the rim
+    n = 60
+    verts, faces, cols = [], [], []
+    for f in (0.12, 0.4, 0.7, 0.92, 1.0):
+        for i in range(n + 1):
+            a = PI * (0.92 + 1.16 * i / n)
+            r = 3.3 * f * (1 + 0.07 * f * math.cos(i / n * 22 * PI))
+            verts.append(Vector(P(r * math.cos(a) * 1.06, -0.5 + r * math.sin(a) * 0.95, 0.5 + 0.75 * f + 0.16 * math.sin(i * 0.9) * f)))
+            cols.append(tuple(c * (0.86 + 0.24 * f) for c in OLD))
+    for j in range(4):
+        for i in range(n):
+            a = j * (n + 1) + i
+            faces.append((a, a + 1, a + n + 2, a + n + 1))
+    low = len(verts)
+    verts += [v - Vector((0, 0, 0.22 * k)) for v in verts]
+    faces += [tuple(x + low for x in reversed(f)) for f in faces]
+    rim = [4 * (n + 1) + i for i in range(n + 1)]
+    faces += [(x, y, y + low, x + low) for x, y in zip(rim, rim[1:])]
+    shield.bm.free()
+    p.add("bone", verts, faces, cols + cols)
+    p.mass("bone", [(*P(0, 0, 0.2), 1.35 * k), (*P(-0.75, -0.3, 0), 0.8 * k), (*P(0.75, -0.3, 0), 0.8 * k),
+                    ([P(0, 0.6, 0.35), P(0, 1.9, 0.2), P(0, 2.9, -0.15)], [1.05 * k, 0.72 * k, 0.28 * k])], voxel=0.10 * k, amp=0.07 * k, freq=1.6 / k, smooth=5, **kw)
+    for s in (-1, 1):
+        p.blob("chitin", 0.34 * k, P(s * 0.92, 0.55, 0.62), (0.9, 1.1, 0.6), amp=0.1, sub=3, tint=(0.05, 0.04, 0.05))
+        p.tube("bone", [P(s * 0.78, 0.1, 0.9), P(s * 1.25, 1.3, 1.65), P(s * 1.15, 3.2, 1.9)], [0.40 * k, 0.28 * k, 0.03 * k], n=12, amp=0.12, tint=OLD, tip=BONE)
+    p.tube("bone", [P(0, 1.9, 0.7), P(0, 2.2, 1.15), P(0, 2.7, 1.45)], [0.30 * k, 0.18 * k, 0.03 * k], n=10, amp=0.12, tint=OLD, tip=BONE)
+
+
+def crest_skull(p, at, k, turn, **kw):
+    """A flyer's head: toothless spear of a beak, with a long crest behind."""
+    m = Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Scale(k, 4)
+    P = lambda x, y, z: tuple(m @ Vector((x, y, z)))
+    p.mass("bone", [(*P(0, 0, 0.1), 0.75 * k), ([P(0, 0.3, 0.15), P(0, 2.2, 0.1), P(0, 4.6, -0.1)], [0.62 * k, 0.36 * k, 0.07 * k]),
+                    ([P(0, -0.2, 0.3), P(0.25, -1.8, 0.55), P(0.75, -3.6, 0.5)], [0.52 * k, 0.40 * k, 0.09 * k])], voxel=0.08 * k, amp=0.05 * k, freq=1.6 / k, smooth=4, **kw)
+    for s in (-1, 1):
+        p.blob("chitin", 0.27 * k, P(s * 0.46, 0.15, 0.45), (0.9, 1.2, 0.6), amp=0.1, sub=3, tint=(0.05, 0.04, 0.05))
+        p.blob("chitin", 0.14 * k, P(s * 0.26, 1.35, 0.36), (0.7, 2.6, 0.5), amp=0.1, sub=2, tint=(0.05, 0.04, 0.05))
+
+
+def skeletons():
+    """What the desert wind uncovers. Every creature is half sunk in the sand and lies in a pose of its own."""
+    p = Part()                                                      # the hunter: 34 units nose to tail
+    backbone(p, [(0.5, 10.5, 1.1), (-0.6, 8.0, 1.8), (0.2, 5.0, 2.3), (0.8, 1.5, 2.4), (0.2, -2.0, 1.9), (-1.2, -6.0, 1.2), (-0.6, -10.5, 0.7), (1.8, -14.5, 0.3), (4.8, -17.0, -0.1)], 58,
+             [0.34, 0.52, 0.62, 0.60, 0.46, 0.30, 0.18, 0.07], [1.3, 2.0, 2.3, 1.6, 0.8, 0.3], (0.16, 0.52))
+    for s in (-1, 1):
         hip = Vector((0.5 + s * 0.9, -1.6, 1.6))
         p.blob("bone", 0.95, hip, (0.75, 1.5, 0.5), amp=0.3, freq=1.5, seed=s, tint=OLD, tip=OLD)
-        knee, ankle, foot = hip + Vector((s * 3.0, 2.2, -0.5)), hip + Vector((s * 4.6, -1.4, -1.0)), hip + Vector((s * 5.6, 0.6, -1.5))
-        for a, b, r in ((hip, knee, 0.36), (knee, ankle, 0.27), (ankle, foot, 0.20)):
-            p.tube("bone", [a, a.lerp(b, 0.5) + Vector((0.12, 0, 0.12)), b], [r * 1.25, r * 0.8, r * 1.2], n=11, amp=0.12, tint=OLD, tip=OLD)
-            p.blob("bone", r * 1.45, b, amp=0.22, sub=2, tint=OLD, tip=OLD)
-        for k in (-1, 0, 1):
-            p.tube("bone", [foot, foot + Vector((s * 0.6 + k * 0.45, 0.9, 0.15)), foot + Vector((s * 0.8 + k * 0.85, 1.7, -0.25))], [0.17, 0.14, 0.03], n=8, tint=OLD, tip=OLD)
+        limb(p, [hip, hip + Vector((s * 3.0, 2.2, -0.5)), hip + Vector((s * 4.6, -1.4, -1.0)), hip + Vector((s * 5.6, 0.6, -1.5))], [0.36, 0.27, 0.20], way=PI / 2 - s * 0.35)
         arm = Vector((-0.2 + s * 1.5, 7.0, 1.5))
-        p.tube("bone", [arm, arm + Vector((s * 1.1, 0.2, -0.3)), arm + Vector((s * 1.3, 1.3, -0.6))], [0.16, 0.10, 0.12], n=8, tint=OLD, tip=OLD)
-    skull(p, Vector((0.9, 13.3, 1.2)), 0.82, -0.25, tint=OLD, tip=OLD)
-    export("skeleton", p)
+        limb(p, [arm, arm + Vector((s * 1.1, 0.2, -0.3)), arm + Vector((s * 1.3, 1.3, -0.6))], [0.15, 0.11], 2, 0.6)
+    skull(p, Vector((0.8, 12.5, 1.2)), 0.86, -0.25, tint=OLD, tip=OLD)
+    export("bones_hunter", p)
+
+    p = Part()                                                      # the long neck: its neck curls back over the dunes
+    backbone(p, [(-9.6, 9.6, 0.2), (-9.4, 13.6, 0.9), (-5.6, 16.0, 1.4), (-1.6, 13.6, 1.8), (-0.2, 9.6, 2.2), (0.2, 5.0, 2.9), (0.0, 0.0, 3.0), (0.4, -4.5, 2.2), (2.6, -9.0, 1.2), (7.0, -12.0, 0.6), (12.0, -11.4, 0.2), (15.4, -8.0, -0.2)], 84,
+             [0.24, 0.32, 0.40, 0.50, 0.66, 0.84, 0.86, 0.62, 0.38, 0.22, 0.13, 0.05], [0.6, 0.7, 0.9, 1.3, 1.6, 1.5, 1.0, 0.6, 0.3], (0.42, 0.62), 5.0, 4.2)
+    for s in (-1, 1):
+        for y, k in ((6.4, 0.9), (-3.2, 1.05)):
+            hip = Vector((s * 1.3, y, 2.0))
+            p.blob("bone", 1.15 * k, hip, (0.8, 1.4, 0.5), amp=0.3, freq=1.5, seed=s + y, tint=OLD, tip=OLD)
+            limb(p, [hip, hip + Vector((s * 3.6 * k, 0.6, -0.4)), hip + Vector((s * 6.4 * k, -0.9 * k, -1.2))], [0.52 * k, 0.40 * k], 5, 1.1, way=PI / 2 - s * 1.2, spread=0.4)
+    skull(p, Vector((-9.8, 7.8, 0.3)), 0.52, PI - 0.15, tint=OLD, tip=OLD)
+    export("bones_longneck", p)
+
+    p = Part()                                                      # the horned one: short, broad and all shield
+    backbone(p, [(0.0, 5.4, 1.7), (0.3, 3.0, 2.3), (0.3, 0.0, 2.6), (-0.1, -3.2, 2.2), (-1.0, -6.4, 1.3), (-3.2, -9.0, 0.5), (-6.0, -9.8, 0.0)], 34,
+             [0.52, 0.66, 0.72, 0.58, 0.36, 0.20, 0.07], [1.4, 1.9, 1.8, 1.0, 0.4], (0.10, 0.56), 4.6, 3.8)
+    for s in (-1, 1):
+        for y, k, w in ((3.0, 0.85, 0.5), (-3.0, 1.0, 1.0)):
+            hip = Vector((s * 1.2, y, 1.8))
+            p.blob("bone", 1.0 * k, hip, (0.8, 1.4, 0.5), amp=0.3, freq=1.5, seed=s + y, tint=OLD, tip=OLD)
+            limb(p, [hip, hip + Vector((s * 3.0 * k, 1.5 * w, -0.4)), hip + Vector((s * 4.8 * k, -0.9 * w, -1.1))], [0.46 * k, 0.34 * k], 4, 1.2, way=PI / 2 - s * 0.9, spread=0.42)
+    frill_skull(p, Vector((-0.2, 8.6, 1.5)), 1.25, 0.18, tint=OLD, tip=OLD)
+    export("bones_horned", p)
+
+    p = Part()                                                      # the plated one: fallen on its side, its fan of plates spread out
+    spine = [(3.2, 9.6, 0.4), (0.8, 8.4, 0.9), (-1.6, 5.6, 1.3), (-2.8, 1.8, 1.5), (-2.4, -2.4, 1.4), (-0.6, -6.2, 1.0), (2.6, -9.0, 0.6), (6.6, -10.2, 0.2)]
+    path = backbone(p, spine, 46, [0.26, 0.40, 0.56, 0.62, 0.54, 0.36, 0.22, 0.09], [0.4, 0.5, 0.5, 0.3])
+    for i in range(3, 41, 3):
+        d = (path[i + 1] - path[i - 1]).normalized()
+        out = math.atan2(-d.x, d.y)                                 # away from the belly
+        k = math.sin(PI * (i + 1) / 46) ** 0.8
+        p.petal("bone", 1.0 + 3.0 * k, 0.45 + 0.95 * k, path[i] + polar(0.4, out, 0.1), (0.10, 0, out - PI / 2), curl=-0.06, cup=0.05, ruffle=0.04, belly=0.42, thick=0.16, vein=0.10, nu=16, nv=8, seed=i, tint=OLD, tip=tuple(c * 1.2 for c in OLD))
+        if 8 < i < 30:
+            for e in (0, 1):
+                q = path[i + e]
+                b = 3.9 * math.sin(PI * (i - 5) / 28)
+                p.tube("bone", [q, q + polar(b * 0.55, out + PI + 0.12, 0.65), q + polar(b, out + PI + 0.35, 0.25), q + polar(b * 1.12, out + PI + 0.6, -0.9)], [0.18, 0.21, 0.17, 0.08], n=8, amp=0.14, seed=i + e, tint=OLD, tip=OLD)
+    for i, a in ((44, 0.9), (44, -0.7), (41, 1.1), (41, -0.9)):     # spikes at the end of the tail
+        p.tube("bone", [path[i], path[i] + polar(1.3, a - 0.2, 0.4), path[i] + polar(2.7, a, 0.5)], [0.24, 0.17, 0.02], n=9, tint=OLD, tip=BONE)
+    for y, k in ((4.4, 0.8), (-3.4, 1.15)):
+        hip = Vector((-1.2 if y > 0 else -0.8, y, 0.9))
+        for e in (0, 1):
+            limb(p, [hip, hip + Vector((2.8 * k, 1.0 - 1.9 * e, 0.3)), hip + Vector((5.2 * k, 0.2 - 2.2 * e, -0.5))], [0.42 * k, 0.32 * k], 3, 1.0)
+    skull(p, Vector((4.9, 9.3, 0.4)), 0.46, -1.75, tint=OLD, tip=OLD)
+    export("bones_plated", p)
+
+    p = Part()                                                      # the flyer: 30 units from wing to wing
+    backbone(p, [(0.4, 5.2, 0.9), (0.0, 3.4, 1.3), (0.0, 1.0, 1.5), (0.0, -1.6, 1.1), (0.3, -3.6, 0.5)], 20, [0.26, 0.40, 0.46, 0.34, 0.12], [0.8, 1.0, 0.6], (0.22, 0.72), 1.9, 1.5, 1)
+    for s in (-1, 1):
+        limb(p, [(s * 0.7, 2.2, 1.2), (s * 3.9, 3.9, 1.2), (s * 7.2, 1.6, 1.0), (s * 8.4, 2.4, 0.9)], [0.34, 0.28, 0.24], 3, 0.9, way=PI / 2 - s * 0.1)
+        finger = [(s * 8.4, 2.4, 0.9), (s * 11.4, 1.5, 0.7), (s * 13.8, -1.4, 0.4), (s * 15.0, -5.2, 0.0)]
+        p.tube("bone", finger, [0.24, 0.19, 0.14, 0.03], n=10, amp=0.1, tint=OLD, tip=OLD)
+        for q in finger[1:3]:
+            p.blob("bone", 0.29, q, amp=0.2, sub=2, tint=OLD, tip=OLD)
+        for i in range(7):                                          # what is left of the skin
+            u = i / 6
+            a = Vector((s * (2.4 + 11.2 * u), 2.9 - 3.4 * u ** 2, 0.75 - 0.5 * u))
+            b = Vector((s * (1.0 + 9.6 * u), -3.6 - 0.4 * math.sin(PI * u), -0.5))
+            p.petal("petal", (b - a).length * (0.86 if i % 2 else 0.64), 0.95, a, (-0.10, 0, math.atan2((b - a).y, (b - a).x) - PI / 2), cup=0.1, ruffle=0.14, thick=0.03, vein=0.08, nu=14, nv=6, seed=i, tint=(0.46, 0.32, 0.20), tip=(0.30, 0.20, 0.13))
+        limb(p, [(s * 0.4, -2.0, 0.8), (s * 1.8, -3.6, 0.6), (s * 1.5, -5.6, 0.1)], [0.20, 0.15], 4, 0.8, spread=0.3)
+    crest_skull(p, Vector((0.9, 6.9, 1.0)), 1.15, -0.5, tint=OLD, tip=OLD)
+    export("bones_flyer", p)
+
+    p = Part()                                                      # the swimmer: the desert was a sea once
+    backbone(p, [(-4.2, 14.4, 0.2), (-2.0, 12.0, 0.9), (0.6, 9.4, 1.2), (0.9, 6.2, 1.6), (0.0, 2.4, 2.1), (0.0, -1.8, 1.9), (0.8, -5.6, 1.0), (2.8, -8.8, 0.2)], 56,
+             [0.20, 0.27, 0.34, 0.46, 0.62, 0.60, 0.40, 0.09], [0.6, 0.8, 1.2, 1.4, 1.0, 0.4], (0.46, 0.84), 4.3, 3.0)
+    for s in (-1, 1):
+        for y, k in ((4.6, 1.0), (-3.2, 0.8)):                      # paddles: five rows of finger bones
+            root = Vector((s * 1.9, y, 1.2))
+            limb(p, [Vector((s * 0.8, y, 1.6)), root + Vector((s * 1.1 * k, -0.3, -0.2))], [0.46 * k], 0)
+            for f in range(5):
+                for j in range(9 - abs(f - 2)):
+                    a = (0 if s > 0 else PI) - s * (0.62 + (f - 2) * (0.20 - 0.013 * j))
+                    q = root + polar((1.75 + j * 0.62) * k, a, -0.25 - 0.11 * j)
+                    p.blob("bone", (0.44 - 0.03 * j) * k, q, (1.35, 0.8, 0.7), amp=0.2, sub=2, rot=(0, 0, a), seed=f * 9 + j, tint=OLD, tip=OLD)
+    skull(p, Vector((-5.4, 15.5, 0.2)), 0.55, 0.85, tint=OLD, tip=OLD)
+    export("bones_swimmer", p)
+
+
+def shell(p, at, r, turn=0.0, tint=(0.72, 0.58, 0.46), tip=(0.98, 0.90, 0.78)):
+    """A ribbed spiral shell, turned to stone."""
+    x, y, z = at
+    q = [(x + r * math.exp(-0.16 * a) * math.cos(a + turn), y + r * math.exp(-0.16 * a) * math.sin(a + turn), z + 0.10 * r * (1 - math.exp(-0.16 * a))) for a in [i * TAU / 26 for i in range(26 * 3)]]
+    p.tube("bone", q, [0.46 * r * math.exp(-0.16 * i * TAU / 26) for i in range(0, 78, 6)], n=14, steps=150, amp=0.05, tint=tint, tip=tip)
+    for i in range(5, 58):
+        a = i * TAU / 26
+        w = r * math.exp(-0.16 * a)
+        c, h = Vector((x + w * math.cos(a + turn), y + w * math.sin(a + turn), z)), 0.47 * w
+        d = polar(1, a + turn)
+        p.tube("bone", [c + d * h * 0.95, c + d * h * 0.66 + Vector((0, 0, h * 0.72)), c + Vector((0, 0, h * 1.04)), c - d * h * 0.66 + Vector((0, 0, h * 0.72))], [0.055 * w, 0.075 * w, 0.07 * w, 0.04 * w], n=5, steps=7, amp=0, tint=tint, tip=tip)
+
+
+def remains():
+    """Smaller finds between the great skeletons."""
+    rnd = random.Random(17)
+    p = Part()
+    skull(p, Vector((0, 0, 0)), 1.5, 0.0, tint=OLD, tip=OLD)
+    export("bg_skull", p)
+    p = Part()
+    frill_skull(p, Vector((0, -0.6, 0)), 1.6, 0.0, tint=OLD, tip=OLD)
+    export("bg_frill", p)
+    p = Part()                                                      # a rib cage the wind has just reached
+    backbone(p, [(-0.4, 6.0, -0.6), (0.2, 3.0, 0.9), (0.2, -0.6, 1.2), (-0.5, -4.4, 0.3), (-0.8, -6.4, -0.8)], 26, [0.36, 0.52, 0.56, 0.42, 0.26], [1.2, 1.8, 1.4, 0.6], (0.10, 0.92), 4.4, 3.2)
+    export("bg_ribs", p)
+    p = Part()                                                      # a nest, some of it hatched
+    for i in range(3):
+        p.dish("sand", [(4.3 - i * 0.5, -0.7), (3.7 - i * 0.4, 0.2 + i * 0.12), (3.0 - i * 0.3, 0.05), (1.6, -0.35), (0.02, -0.45)] if i == 0 else [(3.6, 0.1), (3.4, 0.35), (3.0, 0.1)], n=64, amp=0.16, freq=0.9, seed=i, tint=(0.62, 0.45, 0.36), tip=(1.0, 0.86, 0.72))
+    for i in range(11):
+        q = polar(0.55 + 0.72 * math.sqrt(i) * 0.95, i * 2.4, 0.1)
+        if i % 4 == 2:                                              # an empty half, open to the sky
+            p.dish("bone", [(0.72, 0.34), (0.68, 0.0), (0.42, -0.35), (0.02, -0.45)], q, (rnd.uniform(-.3, .3), rnd.uniform(-.3, .3), 0), n=30, amp=0.05, lobes=7, lobe=0.10, tint=(0.80, 0.70, 0.58), tip=(1, 0.95, 0.85))
+        else:
+            p.blob("bone", 0.72, q, (0.78, 1.05, 0.8), amp=0.04, rot=(0, 0, i * 1.9), sub=3, seed=i, tint=(0.86, 0.76, 0.62), tip=(1, 0.95, 0.84))
+    export("bg_nest", p)
+    p = Part()                                                      # spiral shells from the time of the sea
+    shell(p, (0, 0, 0), 2.6)
+    shell(p, (3.6, 2.6, -0.3), 1.3, 2.0, (0.60, 0.44, 0.40), (0.95, 0.78, 0.66))
+    shell(p, (-3.0, -2.9, -0.3), 1.0, 4.0)
+    shell(p, (2.6, -3.0, -0.4), 0.75, 1.0, (0.60, 0.44, 0.40), (0.95, 0.78, 0.66))
+    export("bg_shell", p)
 
 
 def skull(p, at, k, turn, up=True, **kw):
@@ -1043,9 +1644,6 @@ def props():
         for k in range(7):
             p.petal("petal", 0.55, 0.18, (x, y + 1.0, h + 0.4), (0.5, 0, k * 0.9), tint=ROSE, tip=GOLD, nu=8, nv=4)
     export("bg_cactus", p)
-    p = Part()
-    skull(p, Vector((0, 0, 0)), 1.5, 0.0, tint=OLD, tip=OLD)
-    export("bg_skull", p)
 
     p = Part("sway_0.03_bg")                                        # mountains: pine stand on a crag
     for i in range(5):
@@ -1114,36 +1712,108 @@ def region_bosses():
             parts.append(w)
     export("lotus", *parts)
 
-    p = Part()                                                      # desert: Old Bones, skull pointing at the player
+    # Desert: Old Bones, skull pointing at the player. Its targets are its own marrow, seen where the bone is cracked.
+    DARK = (0.05, 0.03, 0.03)
+    p = Part()
     skull(p, Vector((0, 0.8, 0)), 1.45, 0.0, up=False)
     for s in (-1, 1):
-        p.blob("glow_ruby", 0.19, (s * 1.25, 1.42, 1.12), amp=0, sub=2)
+        p.blob("glow_ruby", 0.25, (s * 1.50, 1.45, 1.30), (0.9, 1.1, 0.6), amp=0.05, sub=3)                             # embers for eyes
         p.tube("bone", [(s * 1.5, 2.6, 0.3), (s * 2.9, 3.6, 0.5), (s * 3.7, 5.2, 0.2)], [0.52, 0.36, 0.05], n=14, amp=0.18)  # horns
-        for i in range(4):
-            p.tube("bark", [(s * (0.5 + i * 0.5), 3.6, 0.4), (s * (0.7 + i * 0.3), 2.0, 1.55 - i * 0.2), (s * (1.4 - i * 0.2), 0.4 - i * 0.7, 0.9)], [0.13, 0.10, 0.03], n=8, tint=(0.7, 1.0, 0.5))
+    for i in range(7):                                              # cracks running out from the broken crown
+        a = TAU * (i + 0.3) / 7
+        if math.sin(a) > -0.75:
+            q = [Vector((0, 2.15, 0)) + polar(0.95 + 0.30 * k, a + 0.16 * (-1) ** k, 1.90 - 0.10 * k * k) for k in range(4)]
+            p.tube("chitin", q, [0.07, 0.055, 0.04, 0.01], n=5, steps=8, amp=0.2, tint=DARK)
     for i in range(7):
         p.blob("bone", 0.62 - i * 0.03, (0.15 * math.sin(i), 3.4 + i * 0.75, 0.1), (1.2, 0.72, 0.9), amp=0.2, sub=3, seed=i)
     export("oldbones", p)
-    p = Part()                                                      # its forelimb: pivot at origin, claw at -Y
-    p.tube("bone", [(0, 1.6, -0.6), (0.1, 0.0, 0), (-0.1, -1.8, 0)], [0.55, 0.36, 0.50], n=14, amp=0.14)
-    p.blob("bone", 0.62, (-0.1, -1.9, 0), amp=0.25, sub=3)
+
+    p = Part("pulse_1.6_core")                                      # the marrow in its skull, in a hole with splintered edges
+    p.dish("bone", [(1.62, -0.42), (1.46, -0.06), (1.22, 0.10), (1.04, 0.06), (0.98, -0.20)], n=64, amp=0.09, freq=1.8, lobes=5, lobe=0.05)
+    p.dish("chitin", [(1.12, 0.02), (0.98, 0.04), (0.62, -0.10), (0.05, -0.14)], n=48, amp=0.06, tint=DARK)
+    p.blob("glow_ruby", 0.60, (0, 0, -0.12), (1.0, 0.95, 0.62), amp=0.14, freq=2.4, sub=4)
+    for a, l, w in ((0.35, 0.52, 0.17), (1.35, 0.24, 0.22), (2.35, 0.60, 0.15), (3.55, 0.34, 0.20), (4.75, 0.56, 0.16), (5.55, 0.26, 0.21)):
+        p.tube("bone", [polar(1.20, a, 0.00), polar(1.10 - l * 0.45, a + 0.06, 0.13), polar(1.06 - l, a + 0.02, 0.12)], [w, w * 0.66, 0.015], n=5, steps=5, amp=0.18, seed=a)
+    for i in range(5):                                              # veins of it creep out over the edge
+        a = TAU * i / 5 + 0.75
+        p.tube("glow_ruby", [polar(0.45, a, 0.10), polar(0.95, a + 0.12, 0.17), polar(1.32, a - 0.05, 0.11), polar(1.62, a + 0.10, -0.12)], [0.07, 0.055, 0.04, 0.01], n=5, steps=10, amp=0.25)
+    export("bonecore", p)
+
+    p = Part()                                                      # the crown that covers it: cracked, with light behind
+    p.blob("bone", 1.52, (0, 0, -0.10), (1.0, 0.96, 0.36), amp=0.10, freq=1.6, sub=4)
+    for i in range(5):
+        a = TAU * i / 5 + 0.5
+        q = [polar(0.05 + 0.34 * k, a + 0.30 * (-1) ** k * (k > 0), 0.47 - 0.028 * k * k) for k in range(5)]
+        p.tube("chitin", [v - Vector((0, 0, 0.05)) for v in q], [0.17, 0.15, 0.12, 0.09, 0.03], n=6, steps=12, amp=0.25, tint=DARK)
+        p.tube("glow_ruby", q, [0.095, 0.080, 0.060, 0.040, 0.01], n=5, steps=12, amp=0.25)
+    export("bonecrown", p)
+
+    p = Part("pulse_1.6_core")                                      # the wrist: small bones round a hollow full of marrow
+    p.blob("chitin", 0.84, (0, 0, -0.06), (1, 1, 0.80), amp=0.08, sub=3, tint=DARK)
+    p.blob("glow_ruby", 0.50, (0, 0, 0.44), (1, 1, 0.62), amp=0.12, freq=2.4, sub=3)
+    for a, bow in ((0.5, 0.16), (1.75, -0.14)):                     # slivers of bone across it
+        d, n = polar(1, a), polar(1, a + PI / 2)
+        p.tube("bone", [d * 0.80 + Vector((0, 0, 0.42)), d * 0.30 + n * bow + Vector((0, 0, 0.80)), d * -0.34 + n * bow * 0.4 + Vector((0, 0, 0.79)), d * -0.80 + Vector((0, 0, 0.42))], [0.17, 0.085, 0.075, 0.15], n=7, steps=10, amp=0.25)
+    for ring, (n, r, z, k) in enumerate(((7, 0.86, 0.34, 0.33), (8, 0.98, -0.18, 0.38))):
+        for i in range(n):
+            a = TAU * (i + 0.5 * ring) / n
+            p.blob("bone", k * (1 + 0.16 * math.sin(i * 2.6 + ring)), polar(r, a, z), (1.05, 1.05, 0.85), amp=0.20, freq=2.0, sub=3, seed=i + 9 * ring)
+    export("bonewrist", p)
+
+    p = Part()                                                      # upper arm: along Y, shoulder up, elbow down
+    p.tube("bone", [(0, 2.2, 0), (0.12, 0.7, 0.06), (-0.10, -0.8, 0.06), (0, -2.2, 0)], [0.50, 0.33, 0.31, 0.46], n=14, amp=0.14)
+    for y in (-2.25, 2.25):
+        for s in (-1, 1):
+            p.blob("bone", 0.44, (s * 0.30, y, 0), amp=0.20, sub=3, seed=y + s)
+    export("bonearm", p)
+
+    p = Part()                                                      # forearm and claw: elbow at the origin, wrist at -3.7, claws beyond
     for s in (-1, 1):
-        p.tube("bone", [(-0.1 + s * 0.2, -1.9, 0), (s * 0.24, -3.4, 0)], [0.24, 0.26], n=10, amp=0.14)
-    p.blob("bone", 0.62, (0, -3.55, 0), (1.3, 0.9, 0.9), amp=0.25, sub=3)
-    for k in (-1.5, -0.5, 0.5, 1.5):
-        p.tube("bone", [(k * 0.3, -3.6, 0.1), (k * 0.58, -4.4, 0.35), (k * 0.66, -5.2, -0.1)], [0.22, 0.19, 0.03], n=9)
+        p.tube("bone", [(s * 0.20, 0.45 if s > 0 else 0.1, -0.05), (s * 0.44, -1.4, 0.05), (s * 0.36, -2.95, 0)], [0.32, 0.21, 0.32], n=12, amp=0.14)
+        p.blob("bone", 0.40, (s * 0.38, -2.95, 0), amp=0.22, sub=3, seed=s)
+    p.blob("bone", 0.46, (0, 0.15, -0.05), (1.3, 1, 0.9), amp=0.22, sub=3)
+    for k in (-1.5, -0.5, 0.5, 1.5):                                # three bones to a finger, then the claw
+        x = lambda t: k * (0.36 + 0.26 * t - 0.16 * t * t)
+        for i, (y0, y1, r) in enumerate(((-4.45, -5.25, 0.20), (-5.32, -5.95, 0.17))):
+            p.tube("bone", [(x(i), y0, 0.05 + 0.18 * i), (x(i + 0.5), (y0 + y1) / 2, 0.14 + 0.16 * i), (x(i + 1), y1, 0.2 + 0.1 * i)], [r * 1.25, r * 0.8, r * 1.2], n=9, steps=8, amp=0.12)
+        p.tube("chitin", [(x(2), -5.98, 0.30), (x(2) * 1.03, -6.45, 0.30), (x(2) * 0.92, -6.95, -0.05)], [0.19, 0.14, 0.012], n=9, steps=8, tint=(0.30, 0.20, 0.14))
     export("boneclaw", p)
 
     p = Part()                                                      # mountains: the Frost Bloom
     p.dish("rock", [(0.4, -0.6), (3.9, -0.6), (4.3, -0.25), (3.6, 0.02), (2.3, 0.0)], n=90, amp=0.12, freq=1.1, tint=(0.6, 0.64, 0.75))
-    whorl(p, "petal", 13, 2.1, 2.7, 0.50, -0.05, 0.10, curl=0.05, cup=0.3, ruffle=0.03, belly=0.5, tint=(0.62, 0.78, 0.90), tip=(1, 1, 1))
-    whorl(p, "petal", 13, 2.0, 1.7, 0.40, 0.12, 0.32, phase=0.5, cup=0.3, ruffle=0.03, belly=0.5, tint=(0.80, 0.88, 0.95), tip=(1, 1, 1))
+    whorl(p, "petal", 13, 2.1, 2.7, 0.50, -0.05, 0.10, curl=0.05, cup=0.3, ruffle=0.03, belly=0.5, tint=(0.16, 0.36, 0.72), tip=(0.58, 0.84, 1.0))
+    whorl(p, "petal", 13, 2.0, 1.7, 0.40, 0.12, 0.32, phase=0.5, cup=0.3, ruffle=0.03, belly=0.5, tint=(0.30, 0.55, 0.92), tip=(0.80, 0.95, 1.0))
     for i in range(26):
         a = TAU * i / 26
-        p.tube("petal", [polar(3.6, a, 0), polar(4.6, a, 0.25), polar(5.2 + 0.5 * (i % 3), a, 0.1)], [0.22, 0.14, 0.01], n=6, steps=5, tint=ICE, tip=(1, 1, 1))
+        p.tube("petal", [polar(3.6, a, 0), polar(4.6, a, 0.25), polar(5.2 + 0.5 * (i % 3), a, 0.1)], [0.22, 0.14, 0.01], n=6, steps=5, tint=(0.30, 0.60, 1.0), tip=(0.85, 0.97, 1.0))
     for i in range(24):
         p.blob("glow_moon", 0.06, polar(2.3 + 0.1 * (i % 4), i * 2.4, 0.25), amp=0, sub=1)
     export("frostbloom", p)
+    p = Part("pulse_0.5_core")                                      # its core and lids are ice as well
+    p.blob("petal", 2.0, (0, 0, 0), (1, 1, 0.40), amp=0.06, freq=1.2, tint=(0.14, 0.34, 0.74), tip=(0.42, 0.72, 1.0), sub=5)
+    whorl(p, "petal", 12, 0.75, 1.05, 0.30, 0.50, 0.30, cup=0.35, belly=0.5, tint=(0.34, 0.62, 1.0), tip=(0.85, 0.97, 1.0))
+    for i in range(18):
+        r = 1.2 + 0.6 * ((i * 0.618) % 1)
+        p.blob("glow_moon", 0.05, polar(r, i * 2.4, 0.80 * math.sqrt(max(0, 1 - (r / 2) ** 2)) + 0.03), amp=0, sub=1)
+    nectary(p, 0.55, (0, 0, 0.78), "glow_moon", "petal", ICE)
+    export("frostcore", p)
+    p = Part()
+    for k in range(3):
+        p.petal("petal", 4.5 - k * 0.5, 0.95 - k * 0.12, (-0.55 - k * 0.38, -2.25 + k * 0.25, k * 0.07), (0, 0.10, 0.0), curl=0.0, cup=0.22, ruffle=0.05, belly=0.5, thick=0.10, tint=(0.10, 0.28, 0.66), tip=(0.52, 0.80, 1.0), vein=0.06, nu=30)
+    for i in range(11):
+        t = -0.88 + 1.76 * i / 10
+        p.tube("petal", [(0.12 - 0.35 * t * t, t * 1.9, 0.12), (0.45 - 0.4 * t * t, t * 2.0, 0.26), (0.72 - 0.45 * t * t, t * 2.08, 0.20)], [0.10, 0.07, 0.01], n=6, steps=5, tint=(0.40, 0.70, 1.0), tip=(0.9, 0.98, 1.0))
+    export("lid_frost", p)
+
+    p = Part("pulse_1.0_core")                                      # the lotus hides a pearl among feelers
+    p.blob("flesh", 1.35, (0, 0, -0.1), (1, 1, 0.5), amp=0.08, freq=1.5, tint=(0.25, 0.42, 0.95), tip=(0.55, 0.62, 1.0))
+    for i in range(22):
+        a = TAU * i / 22
+        p.tube("petal", [polar(1.15, a, 0.25), polar(1.05, a + 0.15, 0.62), polar(1.30, a + 0.34, 0.86), polar(1.52 + 0.1 * (i % 2), a + 0.40, 0.70)], [0.12, 0.10, 0.08, 0.05], n=8, steps=10, tint=(0.20, 0.42, 0.78), tip=(1.0, 0.62, 0.82))
+        p.blob("petal", 0.09, polar(1.52 + 0.1 * (i % 2), a + 0.40, 0.70), amp=0.05, sub=2, tint=(1.0, 0.72, 0.86))
+    p.dish("petal", [(1.02, 0.30), (0.96, 0.62), (0.74, 0.66), (0.56, 0.42), (0.05, 0.36)], n=48, amp=0.03, lobes=8, lobe=0.05, tint=(1.0, 0.86, 0.92), tip=(0.72, 0.62, 0.95))
+    p.blob("glow_ruby", 0.50, (0, 0, 0.62), (1, 1, 0.9), amp=0, sub=4)
+    export("lotuscore", p)
 
 
 def logo():
@@ -1211,22 +1881,16 @@ def contact_sheet(path):
     bpy.ops.render.render(write_still=True)
 
 
+ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, pickups, plugs, walls, landscapes, skeletons, remains, props, logo)
+
 if __name__ == "__main__":             # make_pictures.py borrows the tools above
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
-    samara()
-    mounts()
-    enemies()
-    bosses()
-    bomb()
-    region_bosses()
-    pickups()
-    plugs()
-    walls()
-    landscapes()
-    skeleton()
-    props()
-    logo()
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    if "--sheet" in argv:
-        contact_sheet(os.path.abspath(argv[argv.index("--sheet") + 1]))
+    sheet = argv.index("--sheet") if "--sheet" in argv else len(argv)
+    asked = argv[:sheet] + argv[sheet + 2:]
+    for make in ALL:
+        if not asked or make.__name__ in asked:
+            make()
+    if sheet < len(argv):
+        contact_sheet(os.path.abspath(argv[sheet + 1]))

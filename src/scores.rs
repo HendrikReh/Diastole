@@ -194,7 +194,7 @@ struct Knot(usize);
 
 fn open(mut paint: Painter, mut scores: ResMut<Scores>) {
     (scores.age, scores.dirty) = (0.0, true);
-    paint.backdrop("hollow", LinearRgba::rgb(0.05, 0.07, 0.065), 1.0);
+    paint.backdrop("hollow_grafter", LinearRgba::rgb(0.05, 0.07, 0.065), 1.0);
     let view = paint.view(SLICE);
     let point = view.y / 450.0;
     // The picture leaves a little air round the bark.

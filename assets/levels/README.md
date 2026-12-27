@@ -14,7 +14,8 @@ speed: 3.2            // scroll speed, units per second
 | --- | --- |
 | `.` | open |
 | `#` | wall |
-| `b` | wall carrying a bloom turret |
+| `b` | wall carrying a bloom turret, which throws rings of seeds |
+| `c` | wall carrying a spitter, which aims at the ship |
 | `=` | smashable panel hiding nectar |
 | `s` | valve that opens and closes with the heartbeat |
 | `$` | stash of nectar |
@@ -23,6 +24,8 @@ Cues: `guardian`, `shop`, `boss`, or a wave `<enemy> <path> <count> <x>`.
 
 * Enemies: `spore` `moth` `dangler` `dart` `puffball` `gourd`
 * Paths: `sine` `vee` `loop` `sweep` `rise` (from behind) `fall` `stair` `swing` `dive`
+* Below a `b` or `c` the map has to be open, or no shot reaches it. Six of them within six rows is the most, and no region
+  has fewer spitters than the one before.
 * Leave the seven rows before a `guardian` or `boss` open: that is where the fight takes place.
 * The field is as wide as the screen. Leave more than one way through most rows, and put waves on both sides and in the middle.
 * `x` runs from -20 (left) to 20 (right), and one cell is 4 wide. Members of `fall` and `dive` waves come down side by side,

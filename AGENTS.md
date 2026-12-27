@@ -32,7 +32,8 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 | Retake the project page's pictures and film | `./tools/pages.sh`, or only some: `./tools/pages.sh boss-4 shop` |
 | Redraw the icon | `./tools/icon.sh <picture of the title screen at 3400x2000>` |
 
-Generators run in Blender. Models take a name for a contact sheet, which is the fastest way to look at them:
+Generators run in Blender. Models take the names of groups to make only those (`shots`, `region_bosses`; every function that the
+end of the script lists), and `--sheet` for a contact sheet, which is the fastest way to look at them:
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P tools/make_models.py -- --sheet shots/models.png
@@ -55,10 +56,12 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    walks through menus, and a key such as `KeyJ` in that list is typed. Done means you have seen a picture of every screen or
    region you touched.
 3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 480`. It has to
-   get past all six bosses.
+   get past all six bosses. The log names every guardian and boss beaten, and where ships were lost. Without `--god` and with
+   `--kit` at about half the region's number, the autopilot loses none to two ships in a region, at worst four in the last.
 4. The log ends with frame times. At 1920×1080 on an M4 Pro the median is 16.7 ms, and the 99th percentile stays below 25.
 
-macOS stops drawing a window that is fully covered. The log says `window covered`, and pictures are skipped until it is not.
+With `--shots` the game draws into an image and shows that in its window, so pictures also come out behind other windows and
+while the screen is locked. Take frame times from a run without it.
 
 ## How it is built
 
@@ -76,10 +79,16 @@ macOS stops drawing a window that is fully covered. The log says `window covered
 - **Names carry meaning in models.** A material name picks a shared material in `src/art.rs`. A node called `spin_`, `flap_`,
   `sway_` or `pulse_` followed by a rate moves by itself. Models are built in game space: +Y is up the screen, +Z towards
   the camera.
-- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_` and `wall_` models, a piece of music, a guardian,
-  a boss, and three spoken lines.
+- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, a piece of music, a
+  guardian (`matron_`), a boss with its arms and its great attack, and three spoken lines.
+- **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model. A test fails when two enemies share one.
+- **The shield’s colour is its temperature**, on the skin, on the light it throws and on its bar. All three take it from
+  `shield_tint`. `src/shield.wesl` and the structs in `src/shield.rs` have to match. A shader that does not compile only shows as
+  an `ERROR` in the log, and the shield is missing.
 - **An upgrade is a set** too: an `Item` with price, limit and texts in `src/design.rs`, its effect, its part on the ship, and a
   spoken line for each level. Its picture for the shop comes from `tools/make_pictures.py`.
+- **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
+  the name. The ship on the bench hides everything below the shoulders.
 - **Settings** are read tolerantly: a line the game does not understand keeps its default. New ones get a line in `rows`,
   `step`, `read` and `write` in `src/settings.rs`.
 - **Fixed keys.** Arrows, Enter, Escape, Tab, Backspace, M and F2 cannot be reassigned, so that nobody is locked out.
@@ -89,7 +98,8 @@ macOS stops drawing a window that is fully covered. The log says `window covered
 ## Texts and documents
 
 - What the About dialog says is in `src/about.rs`. `tools/package.sh` puts the same texts into the Mac's own About window.
-- Everything the player reads is short, plain English. The Grafter is dry and kind.
+- Everything the player reads is short, plain English. The four keepers of the shop look dangerous and speak
+  dry and kind.
 - Comments say why, in a sentence or two. Each file starts with a `//!` line that says what it is for.
 - Add what players or contributors will notice to `Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 - New keys, settings or upgrades also go into `README.md` and `pages/help.html`.

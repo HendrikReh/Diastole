@@ -5,6 +5,38 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- **Spitters.** Cannons grow on the walls, a kind of their own in each region. They swell, spit a burst at your ship, and can
+  be shot down.
+- **A great attack for every boss**, each announced by a sign you can read. Bosses rise into the picture with a roar, have
+  arms that can be shot off and lights along their bodies, and get angry towards the end.
+- **Six different skeletons** lie in the Bone Desert, from a long-necked giant to a flyer, with frills, ribs, nests and shells
+  around them.
+- **Shots of their own.** Every kind of enemy throws something else: scales, drops, spores, pips, petals, thorns, fangs,
+  icicles, bones. The pink dots are gone.
+- **A key for the shield**: E, the side button of the mouse, or L2.
+- **Four controller layouts**: Classic, Triggers, One Thumb and Left-Handed. Pick one under Settings, Controller, or put
+  together your own, which is kept while you try the others. Both sticks fly the ship.
+- **Three more keepers for the Grafter’s Hollow.** The Widow, the Bone Setter and the Leech take turns with the Grafter.
+
+### Changed
+
+- **The shield** is there from the start, and you switch it on and off. Hits heat it up, and it cools only while it is off.
+  Too hot, it bursts and stays away until it is cold. It is a glowing skin of living cells now, from blue when it is cold
+  over green and amber to red. Upgrades let it take more hits and cool faster. A capsule can cool it at once.
+- **The Grafter** has grown teeth, antlers and embers for eyes. The manners are the same.
+- **Old Bones** protects its marrow: arms with glowing wrists first, then the crown of its skull breaks open.
+- Settings has a line for the shield, for keys and for buttons. Choices you made before are kept.
+- Test runs with `--shots` take their pictures behind other windows and on a locked screen, too.
+
+### Fixed
+
+- The seeds of bloom turrets never left the block that the turret stood on, and shots could not reach the turret. Both do now.
+- After some starts, wet surfaces sparkled until the game was started again.
+
 ## [0.1.0] - 2026-12-26
 
 The first public version.
@@ -36,5 +68,6 @@ The first public version.
 - **A Mac app.** Signed and notarized by Apple, for Macs with Apple silicon. `tools/package.sh` builds it from the source.
 - **An autopilot** that plays through the whole game for tests, takes pictures and films.
 
-[Unreleased]: https://github.com/HendrikReh/Diastole/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/HendrikReh/Diastole/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/HendrikReh/Diastole/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/HendrikReh/Diastole/releases/tag/v0.1.0

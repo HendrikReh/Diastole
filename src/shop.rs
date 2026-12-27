@@ -1,8 +1,8 @@
-//! The Grafter's Hollow: a picture of every graft, and your own ship on the bench to try them on.
+//! The Grafter's Hollow: a picture of every graft, your own ship on the bench to try them on, and whoever minds the bench today.
 
 use std::f32::consts::TAU;
 
-use bevy::{light::NotShadowCaster, prelude::*};
+use bevy::prelude::*;
 
 use crate::{
     Options, Screen,
@@ -14,6 +14,7 @@ use crate::{
     play::{Flash, HULL, LevelThing, Run, Shot},
     scene::{Painter, Stage},
     settings::Settings,
+    shield,
     ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, Panel, RUBY, Row, TEAL, clear, group, text},
     voice::Say,
 };
@@ -21,15 +22,66 @@ use crate::{
 const COLUMNS: usize = 4;
 /// Size of a graft's picture on its card.
 const PICTURE: f32 = 148.0;
-/// Letters the Grafter speaks in a second.
+/// Letters a keeper speaks in a second.
 const TALK: f32 = 55.0;
+
+/// Who minds the bench. They look like the end of you and are all good at their work.
+struct Keeper {
+    name: &'static str,
+    picture: &'static str,
+    hello: &'static str,
+    /// Follows the nectar that is missing, the graft just bought, or stands alone.
+    short: &'static str,
+    taken: &'static str,
+    full: &'static str,
+}
+
+const KEEPERS: [Keeper; 4] = [
+    Keeper {
+        name: "THE GRAFTER",
+        picture: "hollow_grafter",
+        hello: "Sit still, the sap is running. What shall we graft?",
+        short: "I have roots to feed too.",
+        taken: "has taken. Feel that pulse.",
+        full: "That has grown as far as it will.",
+    },
+    Keeper {
+        name: "THE WIDOW",
+        picture: "hollow_widow",
+        hello: "Come closer. I only bite to finish a seam.",
+        short: "I can wait. I am very good at waiting.",
+        taken: "is sewn on. Eight legs, no loose ends.",
+        full: "One more stitch and it would tear.",
+    },
+    Keeper {
+        name: "THE BONE SETTER",
+        picture: "hollow_bonesetter",
+        hello: "Nothing broken? A pity. Then let us add something.",
+        short: "Even the dead have to eat.",
+        taken: "is set. It will hurt the others more than you.",
+        full: "That is down to the bone already.",
+    },
+    Keeper {
+        name: "THE LEECH",
+        picture: "hollow_leech",
+        hello: "Do not mind the teeth. I have already eaten.",
+        short: "I also take blood. No? As you like.",
+        taken: "is on. You will hardly feel the mark.",
+        full: "That one is full. I know the feeling.",
+    },
+];
+
+/// They take turns: one halfway through a region, the next one at its end.
+fn keeper(run: &Run) -> &'static Keeper {
+    &KEEPERS[(run.level * 2 + (run.next_row >= run.here().rows.len()) as usize) % KEEPERS.len()]
+}
 
 #[derive(Resource, Default)]
 struct Bench {
     /// A graft, or one past the last for the way out.
     at: usize,
     note: String,
-    /// Seconds since the Grafter began this sentence.
+    /// Seconds since the keeper began this sentence.
     told: f32,
     /// Runs down while the ship twirls over a new graft.
     joy: f32,
@@ -94,18 +146,18 @@ fn walk(at: usize, go: &Controls) -> usize {
     }
 }
 
-fn open(mut paint: Painter, mut bench: ResMut<Bench>, settings: Res<Settings>, shots: Query<Entity, With<Shot>>) {
+fn open(mut paint: Painter, mut bench: ResMut<Bench>, settings: Res<Settings>, run: Res<Run>, shots: Query<Entity, With<Shot>>) {
     shots.iter().for_each(|e| paint.commands.entity(e).despawn());
     *bench = Bench::default();
-    bench.say(if settings.god { "For you, everything is free today. Do not tell the others." } else { "Sit still, the sap is running. What shall we graft?" });
+    bench.say(if settings.god { "For you, everything is free today. Do not tell the others." } else { keeper(&run).hello });
 
     const NEAR: f32 = 10.0;
-    let half = paint.backdrop("hollow", LinearRgba::rgb(1.5, 1.5, 1.5), NEAR);
+    let half = paint.backdrop(keeper(&run).picture, LinearRgba::rgb(1.5, 1.5, 1.5), NEAR);
     // Above the bench, which the picture has at the left.
     let ship = paint.prop((OnBench, Transform::from_xyz(-0.652 * half.x, -0.21 * half.y, -NEAR).with_scale(Vec3::splat(0.78)), Visibility::default()));
     let art = &paint.art;
     let [hull, spines, tail, hornets, lance] = ["samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance"].map(|m| art.model(m));
-    let (burr, bubble) = (art.model("burr"), (Mesh3d(art.sphere.clone()), MeshMaterial3d(art.bubble.clone())));
+    let (burr, veil) = (art.model("burr"), shield::veil(art));
     paint.commands.entity(ship).with_children(|s| {
         s.spawn((hull, Transform::default()));
         for (item, model) in [(Item::Spines, spines), (Item::Backthorn, tail), (Item::Hornets, hornets), (Item::Lance, lance)] {
@@ -114,7 +166,7 @@ fn open(mut paint: Painter, mut bench: ResMut<Bench>, settings: Res<Settings>, s
         for i in 0..Item::Burrs.max() * 2 {
             s.spawn((Try(Item::Burrs, i), burr.clone(), Transform::default(), Visibility::Hidden));
         }
-        s.spawn((Try(Item::Husk, 0), NotShadowCaster, bubble, Transform::default(), Visibility::Hidden));
+        s.spawn((Try(Item::Husk, 0), veil));
         s.spawn((PointLight { color: Color::srgb(1.0, 0.78, 0.5), intensity: 90_000.0, range: 12.0, ..default() }, Transform::from_xyz(-1.0, 2.0, 3.5)));
     });
 }
@@ -196,10 +248,10 @@ fn trade(
     if act.accept {
         let price = cost(&run, item, settings.god);
         if full {
-            bench.say(if item == Item::Repair { "You are in one piece. Nothing to mend." } else { "That has grown as far as it will." });
+            bench.say(if item == Item::Repair { "You are in one piece. Nothing to mend." } else { keeper(&run).full });
             sfx.write(Sfx("deny"));
         } else if price > run.cash {
-            bench.say(format!("You are {} nectar short. I have roots to feed too.", price - run.cash));
+            bench.say(format!("You are {} nectar short. {}", price - run.cash, keeper(&run).short));
             sfx.write(Sfx("deny"));
         } else {
             run.cash -= price;
@@ -212,12 +264,12 @@ fn trade(
                         *s += 1;
                     }
                     if item == Item::Husk {
-                        run.husk = run.loadout.husk;
+                        run.shield = Shield::default();
                     }
                 }
             }
             run.breath = run.loadout.breath_max();
-            bench.say(format!("{} has taken. Feel that pulse.", item.name()));
+            bench.say(format!("{} {}", item.name(), keeper(&run).taken));
             bench.joy = 1.0;
             ship.iter().for_each(|e| {
                 commands.entity(e).insert(Flash(0.10));
@@ -233,7 +285,6 @@ fn trade(
                 if let Some(s) = run.loadout.slot(item) {
                     *s -= 1;
                 }
-                run.husk = run.husk.min(run.loadout.husk);
                 bench.say(if back == 0 { "I can plant that elsewhere.".into() } else { format!("I can plant that elsewhere. {back} nectar.") });
                 sfx.write(Sfx("nectar"));
             }
@@ -281,7 +332,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, run: Res
     };
     let column = |gap: f32| Node { flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() };
 
-    // The Grafter speaks from below the bench.
+    // The keeper speaks from below the bench.
     commands
         .spawn((
             Panel,
@@ -290,7 +341,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, run: Res
             BorderColor::all(LINE),
         ))
         .with_children(|c| {
-            c.spawn(text("THE GRAFTER", 11.0, HONEY, 4.0));
+            c.spawn(text(keeper(&run).name, 11.0, HONEY, 4.0));
             c.spawn((Speech, text("", 17.0, IVORY, 0.0)));
         });
 
@@ -459,13 +510,13 @@ fn try_on(time: Res<Time>, run: Res<Run>, mut bench: ResMut<Bench>, mut ship: Qu
                 let a = t * 1.5 + n as f32 / (2 * have.max(1)) as f32 * TAU;
                 Transform::from_xyz(a.cos() * 2.15, a.sin() * 1.5, a.sin() * 0.9).with_scale(Vec3::splat(size))
             }
-            Item::Husk => Transform::from_scale(Vec3::new(1.75, 1.95, 1.2) * (0.94 + 0.07 * have.max(1) as f32 + 0.02 * (t * 3.0).sin())),
+            Item::Husk => Transform::from_scale(shield::MESH),
             _ => Transform::from_scale(Vec3::splat(size)),
         };
     }
 }
 
-/// The Grafter speaks at the speed of thought, and the chosen picture sways.
+/// The keeper speaks at the speed of thought, and the chosen picture sways.
 fn liven(time: Res<Time>, mut bench: ResMut<Bench>, mut speech: Query<&mut Text, With<Speech>>, mut chosen: Query<&mut UiTransform, With<Chosen>>) {
     let t = time.elapsed_secs();
     bench.told += time.delta_secs();
@@ -504,6 +555,21 @@ mod tests {
         assert_eq!(seen.len(), ITEMS.len() + 1, "not reached from the first card: only {seen:?}");
         assert_eq!(walk(5, &Controls::default()), 5);
         assert_eq!((walk(3, &ways[3]), walk(4, &ways[2])), (0, 7), "left and right stay in the row");
+    }
+
+    #[test]
+    fn keepers_take_turns() {
+        let mut run = Run::new(0);
+        let mut met = vec![];
+        for level in 0..run.levels.len() {
+            run.level = level;
+            for row in [0, run.here().rows.len()] {
+                run.next_row = row;
+                met.push(keeper(&run).name);
+            }
+        }
+        assert!(met.windows(2).all(|w| w[0] != w[1]), "the same one twice in a row: {met:?}");
+        assert!(KEEPERS.iter().all(|k| met.iter().filter(|m| **m == k.name).count() == met.len() / KEEPERS.len()), "{met:?}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 """Records everything the announcer says with the open speech model Kokoro.
 
-    <python with kokoro> tools/make_voice.py <model folder>
+    <python with kokoro> tools/make_voice.py <model folder> [names of lines, or all of them]
 
 It is the voice of the deck in HackerZ: Kokoro's Heart, with the same touch of radio.
 The model folder holds config.json, kokoro-v1_0.pth and voices/af_heart.pt from
@@ -40,7 +40,8 @@ GRAFTS = [("thorns", "Gun", 2, 4), ("spines", "Spread", 1, 3), ("backthorn", "Re
 
 
 def lines():
-    out = {"bomb": "One more bomb.", "repair": "Life restored.", "life": "One more life.", "air": "Breath restored."}
+    out = {"bomb": "One more bomb.", "repair": "Life restored.", "life": "One more life.", "air": "Breath restored.",
+           "shield": "Shield ready.", "overheat": "Shield overheated."}
     for i, path in enumerate(sorted((ROOT / "assets/levels").glob("*.txt")), 1):
         title = re.search(r"^title:\s*(.+)$", path.read_text(), re.M).group(1).strip()
         out[f"region_{i}"] = f"Region {NUMBERS[i]}. {title}."
@@ -50,7 +51,7 @@ def lines():
         out[f"boss_{i}"] = f"Warning. {name} is awake."
     for key, name, first, last in GRAFTS:
         for level in range(first, last + 1):
-            out[f"{key}_{level}"] = f"{name} ready." if level == 1 else f"{name}, level {NUMBERS[level]}."
+            out[f"{key}_{level}"] = f"{name} ready." if level == 1 and key != "husk" else f"{name}, level {NUMBERS[level]}."
     return out
 
 
@@ -73,7 +74,7 @@ def spoken(speak, voice, text):
     return clip * min(LOUDNESS / level, PEAK / float(np.abs(clip).max())), " ".join(sounds)
 
 
-def main(folder):
+def main(folder, asked):
     torch.manual_seed(26)
     model = KModel(repo_id="hexgrad/Kokoro-82M", config=str(folder / "config.json"), model=str(folder / "kokoro-v1_0.pth")).eval()
     speak = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M", model=model)
@@ -84,6 +85,8 @@ def main(folder):
         if old.stem not in wanted:
             old.unlink()
     for name, text in wanted.items():
+        if asked and name not in asked:
+            continue
         clip, sounds = spoken(speak, voice, text)
         with tempfile.TemporaryDirectory() as scratch:
             wav = Path(scratch) / "line.wav"
@@ -93,4 +96,4 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    main(Path(sys.argv[1]).resolve(), sys.argv[2:])

@@ -13,6 +13,7 @@ mod play;
 mod scene;
 mod scores;
 mod settings;
+mod shield;
 mod shop;
 mod ui;
 mod voice;
@@ -20,8 +21,12 @@ mod voice;
 use std::{path::PathBuf, time::Duration};
 
 use bevy::{
+    camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin},
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::{
+        render_resource::TextureFormat,
+        view::screenshot::{Screenshot, save_to_disk},
+    },
     time::TimeUpdateStrategy,
     window::{PresentMode, WindowOccluded},
 };
@@ -52,6 +57,8 @@ pub struct Clock {
     pub t: f32,
     pub t_real: f32,
     pub want_slow: bool,
+    /// Seconds for which the world itself holds its breath, because something large has died.
+    pub hush: f32,
 }
 
 /// Command-line options, mostly for unattended test runs.
@@ -188,8 +195,8 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .init_state::<Screen>()
         .init_resource::<Clock>()
-        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, ui::plugin, shop::plugin, scores::plugin, settings::plugin, voice::plugin))
-        .add_systems(PreUpdate, tick)
+        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, ui::plugin, shop::plugin, scores::plugin, settings::plugin, shield::plugin, voice::plugin))
+        .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()
 }
@@ -198,7 +205,8 @@ fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, 
     // Clamp long frames so nothing tunnels through a wall after a hitch.
     let dt = (time.delta_secs() * opts.warp * settings.pace()).min(0.05);
     let playing = *screen.get() == Screen::Playing;
-    let want = if playing && c.want_slow { design::SLOW } else { 1.0 };
+    c.hush = (c.hush - dt).max(0.0);
+    let want = if playing && (c.want_slow || c.hush > 0.0) { design::SLOW } else { 1.0 };
     c.scale += (want - c.scale) * (1.0 - (-10.0 * dt).exp());
     if matches!(screen.get(), Screen::Paused | Screen::Settings | Screen::About) {
         (c.dt, c.real) = (0.0, 0.0);
@@ -210,10 +218,24 @@ fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, 
     c.t_real += dt;
 }
 
+/// Whoever wants pictures gets them drawn into an image of the window's size. macOS leaves the window itself black
+/// while the screen is locked. A second camera hangs the image in the window, for whoever is watching.
+fn darkroom(mut commands: Commands, opts: Res<Options>, window: Single<&Window, Changed<Window>>, cam: Single<(Entity, &RenderTarget), With<Camera3d>>, hung: Query<Entity, Or<(With<Camera2d>, With<Sprite>)>>, mut images: ResMut<Assets<Image>>) {
+    let (cam, target) = *cam;
+    let size = window.physical_size();
+    if opts.shots.is_none() || size.min_element() == 0 || target.as_image().and_then(|i| images.get(i)).is_some_and(|i| i.size() == size) {
+        return;
+    }
+    let handle = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None));
+    hung.iter().for_each(|e| commands.entity(e).despawn());
+    commands.spawn((Camera2d, Msaa::Off));
+    commands.spawn(Sprite { image: handle.clone(), custom_size: Some(window.size()), ..default() });
+    commands.entity(cam).insert((RenderTarget::Image(ImageRenderTarget { handle, scale_factor: window.scale_factor() }), IsDefaultUiCamera, ShadowLodOrigin));
+}
+
 /// Unattended screenshots, timing and exit for test runs.
-fn camera_roll(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<Vec<f32>>, mut covered: MessageReader<WindowOccluded>, mut hidden: Local<bool>, mut exit: MessageWriter<AppExit>) {
+fn camera_roll(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<Vec<f32>>, mut covered: MessageReader<WindowOccluded>, target: Single<&RenderTarget, With<Camera3d>>, mut exit: MessageWriter<AppExit>) {
     for c in covered.read() {
-        *hidden = c.occluded;
         info!("window {}", if c.occluded { "covered: the system stops drawing it" } else { "visible" });
     }
     *since += time.delta_secs();
@@ -223,9 +245,8 @@ fn camera_roll(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut 
     {
         *since = 0.0;
         *n += 1;
-        // A covered window would only yield black pictures.
-        if !*hidden && std::fs::create_dir_all(dir).is_ok() {
-            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(dir.join(format!("shot-{:04}.png", *n))));
+        if std::fs::create_dir_all(dir).is_ok() {
+            commands.spawn(Screenshot(target.clone())).observe(save_to_disk(dir.join(format!("shot-{:04}.png", *n))));
         }
     }
     // The first seconds are spent loading and compiling shaders.

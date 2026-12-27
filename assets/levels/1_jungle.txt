@@ -3,25 +3,25 @@ speed: 3.2
 ...........
 ...........
 ...........  spore sine 4 -12 ; spore sine 4 12
-..#.....#..
-.#b#...#b#.  spore sine 5 13 ; moth loop 2 -13
+..b.....b..
+.###...###.  spore sine 5 13 ; moth loop 2 -13
 .##..$..##.
 ..#.....#..  moth vee 4 -12 ; moth vee 4 12
 ...........
 ...........  spore loop 6 -13 ; moth loop 3 13
-####.......
+###c.......
 #$$........  spore loop 6 13 ; moth loop 3 -13
 ####....b..
 ........#..  moth sweep 7 -5
 ...........
 ...........  moth sweep 7 5
-#...#.#...#
+b...b.b...b
 #.$.#.#.$.#  puffball stair 2 -13 ; dart dive 2 13
-b...#.#...b
-#...b.b...#
+#...#.#...#
+#...#.#...#
 ...........  spore vee 3 -13 ; moth loop 2 13
 ...........
-##.........  dart dive 3 0
+c#.........  dart dive 3 0
 ####.......
 #####b..$..  moth sine 5 -12 ; moth sine 5 12
 ####.......
@@ -44,38 +44,38 @@ b...#.#...b
 ...........
 ...........
 ...........  spore sine 6 -13 ; spore sine 6 13
+..b..c..b..
 ..#..#..#..
-..b..#..b..
 ...........  dart dive 4 9
-#..#...#..#
-#..b.$.b..#
+#..b...b..#
+#..#.$.#..#
 ...........  moth sweep 8 5
 ...........
-.......####
+.......c###
 ........$$#  dart dive 4 -9
 ..b....####
 ..#........
 ...........  dangler swing 2 -13 ; spore sine 2 13
 ...........
-######.....
-####b......  puffball stair 2 -13 ; puffball stair 2 13
+c###b#.....
+#####......  puffball stair 2 -13 ; puffball stair 2 13
 ...........
 ...........
-......#####
-......b####  spore loop 8 -13 ; spore loop 8 13
+......b####
+......#####  spore loop 8 -13 ; spore loop 8 13
 ...........
 ...........
-.....#.....  gourd fall 2 -9
+.....b.....  gourd fall 2 -9
 ....###....
-$..##b##..$
+$..c####..$
 ....###....  moth sine 6 0 ; spore sine 3 -15 ; spore sine 3 15
 .....#.....
 ...........
 ...........  spore rise 6 13 ; moth loop 3 -13
-##..#.#..##
+b#..#.c..#b
 ##..#=#..##
 ##..#$#..##  moth vee 7 0 ; spore sine 3 -15 ; spore sine 3 15
-b#..#.#..#b
+##..#.#..##
 ...........
 ...........  gourd fall 3 -9 ; dart dive 3 9
 ...........

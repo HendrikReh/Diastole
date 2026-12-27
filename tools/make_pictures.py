@@ -2,7 +2,8 @@
 
 Run:  Blender -b --factory-startup --python-exit-code 1 -P tools/make_pictures.py [-- [--draft] name ...]
 
-Names are the upgrades (thorns, spines, ...), nectar, hollow and rings; without a name all are made.
+Names are the upgrades (thorns, spines, ...), nectar, rings, and who minds the hollow (grafter, widow, bonesetter, leech);
+without a name all are made.
 --draft renders small and rough, to look at the composition. Everything is built with the helpers
 of make_models.py and wears the same surfaces as the game, so a picture shows what grows on the ship.
 """
@@ -15,7 +16,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_models as M
-from make_models import BONE, CREAM, DUSK, GOLD, ICE, LEAF, LIME, MAGENTA, PI, PLUM, ROSE, RUST, TAU, Part, fbm, lerp, mushroom, polar, spines, whorl
+from make_models import BONE, CREAM, DUSK, GOLD, ICE, LEAF, LIME, MAGENTA, PI, PLUM, ROSE, RUST, TAU, Part, fbm, lerp, mushroom, polar, spines, spline, whorl
 
 OUT = os.path.join(M.ROOT, "assets", "pictures")
 os.makedirs(OUT, exist_ok=True)
@@ -80,7 +81,7 @@ M.material = surface
 
 
 def amber_skin(name, color, rough=0.06, dense=1.0):
-    """Clear resin: what a husk, a drop of sap or a gourd window is made of."""
+    """Clear resin: what a drop of sap or a gourd window is made of."""
     m = bpy.data.materials.get(name)
     if m:
         return m
@@ -93,6 +94,47 @@ def amber_skin(name, color, rough=0.06, dense=1.0):
     b.inputs["IOR"].default_value = 1.18
     b.inputs["Emission Color"].default_value = (*color, 1)
     b.inputs["Emission Strength"].default_value = 0.10 * dense
+    return m
+
+
+def living_skin(name, color, cells=1.45):
+    """The shield as it is in flight: clear in the middle, bright at the edge and along the walls between its cells."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    new, link = nt.nodes.new, nt.links.new
+
+    def math_node(op, a, b):
+        n = new("ShaderNodeMath")
+        n.operation = op
+        for i, v in enumerate((a, b)):
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                link(v, n.inputs[i])
+        return n.outputs[0]
+
+    where = new("ShaderNodeTexCoord")
+    walls = new("ShaderNodeTexVoronoi")
+    walls.feature = "DISTANCE_TO_EDGE"
+    walls.inputs["Scale"].default_value = cells
+    link(where.outputs["Object"], walls.inputs["Vector"])
+    wall = math_node("POWER", 2.718, math_node("MULTIPLY", walls.outputs["Distance"], -26.0))
+    look = new("ShaderNodeLayerWeight")
+    look.inputs["Blend"].default_value = 0.5
+    edge = look.outputs["Facing"]
+    rim = math_node("ADD", math_node("MULTIPLY", math_node("POWER", edge, 1.7), 0.5), math_node("MULTIPLY", math_node("POWER", edge, 7.0), 3.0))
+    light = new("ShaderNodeEmission")
+    light.inputs["Color"].default_value = (*color, 1)
+    glow = math_node("ADD", math_node("ADD", rim, 0.05), math_node("MULTIPLY", wall, math_node("ADD", math_node("MULTIPLY", edge, 1.1), 0.30)))
+    link(math_node("ADD", math_node("MULTIPLY", glow, 1.1), 0.45), light.inputs["Strength"])
+    # The card shows through the picture, so what glows has to cover it.
+    clear, both, out = new("ShaderNodeBsdfTransparent"), new("ShaderNodeMixShader"), new("ShaderNodeOutputMaterial")
+    link(math_node("MINIMUM", glow, 1.0), both.inputs[0])
+    link(clear.outputs[0], both.inputs[1])
+    link(light.outputs[0], both.inputs[2])
+    link(both.outputs[0], out.inputs["Surface"])
     return m
 
 
@@ -239,8 +281,8 @@ def husk():
     p = Part()
     seedling(p, Matrix.Rotation(-0.35, 4, "Z"), 0.62)
     shell = Part("shell")
-    shell.blob("resin", 1.18, amp=0.035, freq=1.6, sub=5)
-    return [p, (shell, amber_skin("husk", (1.0, 0.62, 0.20)))], (0.1, -0.2, 1)
+    shell.blob("resin", 1.18, amp=0, sub=5)
+    return [p, (shell, living_skin("husk", (0.04, 0.42, 1.0)))], (0.1, -0.2, 1)
 
 
 def sap():
@@ -419,66 +461,254 @@ def lantern(p, x, top, y, z, r=0.34, k=1.0):
     lamp("POINT", (x, y - r * 0.4, z + r * 1.6), (1.0, 0.58, 0.22), 55 * k, 0.3)
 
 
+# Each keeper stands behind the bench, some 13 units from the camera. The ship on the bench hides everything below the
+# shoulders, so what frightens has to be at the top. They speak kindly, which is the joke.
+
+BLACK = (0.035, 0.028, 0.03)
+M.MATS["glow_blood"] = ((0.62, 0.0, 0.008), 0.2, 4)                          # the game's ruby turns pink in this light
+
+
+def stand(o, turn):
+    """Where a keeper stands, and how far it is turned to look at you."""
+    m = Matrix.Translation(o) @ Matrix.Rotation(turn, 4, "Y")
+    return lambda x, y, z: tuple(m @ Vector((x, y, z)))
+
+
+def fangs(p, pts, length, r, lean=(0, -1, 0), seed=0, tint=BONE, tip=(0.80, 0.52, 0.30)):
+    """A row of teeth, none quite like the next."""
+    lean = Vector(lean).normalized()
+    for i, q in enumerate(pts):
+        q, l = Vector(q), length * (0.72 + 0.45 * math.sin(i * 2.3 + seed) ** 2)
+        off = Vector((0.10 * math.sin(i * 1.9 + seed), 0, 0.12 * math.cos(i * 1.3 + seed))) * l
+        p.tube("pith", [q - lean * l * 0.25, q + lean * l * 0.5 + off, q + lean * l + off * 0.4], [r, r * 0.62, r * 0.03], n=8, steps=9, amp=0.06, seed=i, tint=tint, tip=tip)
+
+
+def ember(p, at, r, glow, slant=0.0, socket=2.4):
+    """An eye far back in its socket, narrowed."""
+    x, y, z = at
+    p.blob("chitin", r * socket, (x, y, z - r * socket * 0.55), (1.12, 0.92, 0.7), amp=0.06, sub=4, rot=(0, 0, slant), tint=BLACK)
+    p.blob(glow, r, (x, y - r * 0.10, z + r * socket * 0.05), (1.45, 0.62, 0.7), amp=0, sub=3, rot=(0, 0, slant))
+
+
+def talons(p, wrist, d, side, mat, tint, reach=1.0, curl=0.35, tip=(0.10, 0.08, 0.07)):
+    """A hand of four long fingers with a claw on each."""
+    w, d = Vector(wrist), Vector(d).normalized()
+    across = d.cross(Vector((0, 0, 1))).normalized() * side
+    p.blob(mat, 0.21, w, (1.1, 1, 0.8), amp=0.14, sub=3, tint=tint)
+    for k in range(4):
+        b = across * (k - 1.5) * 0.15
+        l = reach * (1.0 - 0.12 * abs(k - 1.3))
+        knee, end = w + b * 1.9 + d * 0.48 * l + Vector((0, 0.24 * l, 0.12)), w + b * 2.5 + d * 0.88 * l + Vector((0, -curl * 0.35, 0.10))
+        p.tube(mat, [w + b * 0.8, knee, end], [0.10, 0.085, 0.07], n=9, amp=0.16, seed=k, tint=tint)
+        p.tube("chitin", [end - d * 0.05, end + d * 0.20 * l + Vector((0, -curl * 0.35, 0)), end + d * 0.26 * l + Vector((0, -curl, 0))], [0.075, 0.05, 0.006], n=8, tint=(1.2, 0.95, 0.75), tip=tip)
+
+
 def grafter(p, o):
-    """The keeper of the hollow: old root, older eyes, a hood of leaves and a very steady hand."""
-    o = Vector(o)
-    at = lambda x, y, z: tuple(o + Vector((x, y, z)))
-    wood, pale = (0.95, 0.80, 0.62), (1.5, 1.25, 0.95)
-    # Body: a braid of roots rising into a hunched back.
-    for i in range(9):
-        a = TAU * i / 9
-        r = 0.85 + 0.15 * math.sin(i * 2.1)
-        p.tube("bark", [at(1.45 * r * math.cos(a), -4.2, 1.0 * r * math.sin(a)), at(1.05 * math.cos(a + 0.5), -2.2, 0.8 * math.sin(a + 0.5)),
-                        at(0.80 * math.cos(a + 1.0), -0.7, 0.62 * math.sin(a + 1.0) - 0.1), at(0.35 * math.cos(a + 1.3) + 0.12, 0.45, 0.3 * math.sin(a + 1.3) + 0.15)],
-               [0.42, 0.46, 0.40, 0.24], n=14, amp=0.16, freq=1.8, seed=i, tint=wood)
-    p.blob("bark", 1.02, at(-0.08, -0.55, -0.15), (1.25, 0.95, 0.9), amp=0.16, seed=4, tint=wood)
-    # A mantle of moss with mushrooms on the shoulder.
-    p.blob("moss", 1.05, at(-0.10, -0.25, -0.25), (1.42, 0.62, 0.98), amp=0.28, freq=2.0, sub=5, seed=8, tint=(1.1, 1.35, 0.7))
-    for x, z, h, r in ((-1.15, 0.45, 0.62, 0.30), (-0.86, 0.72, 0.40, 0.20), (-1.38, 0.15, 0.40, 0.19)):
-        q = Part("tmp")
-        mushroom(q, 0, 0, 0, h, r, (0, 0, 0), x, (0.95, 0.34, 0.16), CREAM)
-        graft(p, q, Matrix.Translation(at(x, 0.12, z)) @ Matrix.Rotation(-PI / 2, 4, "X"))
-    # Head, leaning towards the visitor.
-    h = lambda x, y, z: at(x + 0.28, y + 1.22, z + 0.62)
-    p.blob("bark", 0.78, h(0, 0, 0), (0.98, 1.12, 0.92), amp=0.10, freq=1.8, sub=5, seed=11, tint=pale)
-    p.tube("bark", [h(0, 0.10, 0.62), h(0.02, -0.12, 0.92), h(0.04, -0.34, 0.90)], [0.17, 0.19, 0.12], n=14, tint=pale)   # nose
+    """Old root with embers for eyes, a mouth split open by frost, and a crown of dead wood."""
+    at = stand(o, 0.3)
+    wood, pale = (0.62, 0.50, 0.40), (0.98, 0.80, 0.62)
+    for i in range(11):                                                    # a braid of roots, gaunt at the waist
+        a, r = TAU * i / 11, 0.85 + 0.15 * math.sin(i * 2.1)
+        p.tube("bark", [at(1.6 * r * math.cos(a), -4.4, 1.1 * r * math.sin(a)), at(0.85 * math.cos(a + 0.6), -2.2, 0.65 * math.sin(a + 0.6)),
+                        at(1.05 * math.cos(a + 1.2), -0.4, 0.62 * math.sin(a + 1.2) - 0.1), at(0.40 * math.cos(a + 1.6), 0.9, 0.35 * math.sin(a + 1.6) + 0.2)],
+               [0.40, 0.30, 0.38, 0.26], n=14, amp=0.2, freq=2.0, seed=i, tint=wood)
+    p.mass("bark", [(*at(-1.45, 0.35, -0.2), 0.62), (*at(1.45, 0.30, -0.2), 0.62), ([at(-1.6, 0.3, -0.2), at(0, 0.75, -0.35), at(1.6, 0.25, -0.2)], [0.55, 0.75, 0.55])],
+           voxel=0.09, amp=0.10, freq=2.2, tint=wood)
+    for i in range(13):                                                    # broken wood along the shoulders
+        a = (i - 6) / 6
+        x, l = 1.75 * a, 0.65 + 0.45 * math.sin(i * 2.4) ** 2
+        p.tube("bark", [at(x, 0.70 - 0.25 * abs(a), -0.35), at(x * 1.12, 1.05 + l * 0.4, -0.45), at(x * 1.32, 0.95 + l, -0.40)], [0.17, 0.10, 0.012], n=8, amp=0.2, seed=i, tint=wood, tip=(0.9, 0.75, 0.6))
+    # The head juts forward.
+    h = lambda x, y, z: at(x + 0.12, y + 1.75, z + 0.95)
+    p.mass("bark", [(*h(0, 0.45, -0.1), 0.92), (*h(-0.62, -0.18, 0.30), 0.36), (*h(0.62, -0.18, 0.30), 0.36),
+                    ([h(-1.05, 0.86, 0.40), h(-0.52, 0.52, 0.92), h(-0.06, 0.16, 1.02)], [0.20, 0.27, 0.17]), ([h(1.05, 0.86, 0.40), h(0.52, 0.52, 0.92), h(0.06, 0.16, 1.02)], [0.20, 0.27, 0.17]),
+                    ([h(0, 0.75, 0.75), h(0, 0.20, 1.02), h(0, -0.28, 1.02)], [0.18, 0.16, 0.20]),
+                    ([h(-0.80, -0.30, 0.25), h(-0.42, -0.42, 0.80), h(0, -0.40, 0.98), h(0.42, -0.42, 0.80), h(0.80, -0.30, 0.25)], [0.20, 0.17, 0.17, 0.17, 0.20]),
+                    ([h(-0.86, -0.15, 0.05), h(-0.70, -1.25, 0.36), h(0, -1.86, 0.74), h(0.70, -1.25, 0.36), h(0.86, -0.15, 0.05)], [0.24, 0.23, 0.25, 0.23, 0.24])],
+           voxel=0.055, amp=0.06, freq=3.2, seed=3, smooth=3, tint=(0.50, 0.40, 0.32), tip=pale)
+    p.blob("chitin", 0.74, h(0, -0.95, 0.02), (0.92, 0.95, 0.55), amp=0.05, tint=BLACK)
+    lamp("POINT", h(0, -1.10, 0.62), (1.0, 0.30, 0.06), 30, 0.10)
+    fangs(p, [h(0.62 * a, -0.50 + 0.04 * a * a, 0.92 - 0.42 * a * a) for a in (-1.05, -0.84, -0.62, -0.42, -0.2, 0.02, 0.24, 0.46, 0.68, 0.88, 1.08)], 0.50, 0.082, (0, -1, 0.10), 1)
+    fangs(p, [h(0.62 * a, -1.66 + 0.42 * a * a, 0.86 - 0.42 * a * a) for a in (-1.0, -0.76, -0.5, -0.26, 0.0, 0.22, 0.46, 0.72, 0.96)], 0.42, 0.080, (0, 1, 0.10), 4)
     for s in (-1, 1):
-        p.blob("chitin", 0.29, h(s * 0.33, 0.16, 0.52), amp=0.03, sub=4, tint=(0.35, 0.28, 0.25))
-        p.blob("glow_amber", 0.225, h(s * 0.33, 0.15, 0.66), amp=0, sub=4)
-        p.blob("chitin", 0.095, h(s * 0.31, 0.13, 0.855), (0.75, 1.25, 0.6), amp=0, sub=3, tint=(0.05, 0.04, 0.04))
-        # Heavy lids and mossy brows make it look kind and a little tired.
-        p.blob("bark", 0.27, h(s * 0.33, 0.29, 0.60), (1.18, 0.52, 1.12), amp=0.08, freq=2.5, sub=4, rot=(0.30, 0, -s * 0.16), tint=pale)
-        p.tube("moss", [h(s * 0.08, 0.46, 0.78), h(s * 0.36, 0.56, 0.80), h(s * 0.72, 0.36, 0.52)], [0.09, 0.13, 0.05], n=10, amp=0.5, freq=3.0, tint=(1.7, 1.8, 1.1))
-        p.tube("bark", [h(s * 0.52, -0.22, 0.50), h(s * 0.28, -0.42, 0.74), h(0, -0.46, 0.80)], [0.05, 0.065, 0.055], n=8, tint=(0.8, 0.6, 0.45))           # smile
-    for i in range(24):                                                    # beard of lichen
-        a = (i - 11.5) / 11.5
-        l = 1.25 - 0.55 * a * a + 0.22 * math.sin(i * 2.7)
-        x, z = 0.60 * a, 0.62 - 0.35 * a * a
-        p.tube("moss", [h(x, -0.52, z), h(x * 1.05 + 0.05 * math.sin(i), -0.52 - l * 0.5, z + 0.18), h(x * 0.8 + 0.10 * math.sin(i * 1.7), -0.52 - l, z + 0.08)],
-               [0.10, 0.075, 0.015], n=8, amp=0.4, freq=3.0, seed=i, tint=(1.6, 1.8, 1.2), tip=(2.3, 2.5, 1.8))
-    for i in range(12):                                                    # hood of leaves, parted over the face
-        a = (i - 5.5) / 5.5
-        p.petal("petal", 1.55 - 0.25 * abs(a), 0.42, h(0.08 * a, 0.72 - 0.10 * abs(a), -0.18 + 0.25 * (i % 2)), (0.75 + 0.2 * (i % 2), 0, a * 2.15), curl=-0.40, cup=0.25, tint=(0.13, 0.34, 0.10), tip=(0.58, 0.80, 0.24), seed=i, nu=22, nv=10)
-    p.tube("bark", [h(0, 0.70, 0), h(0.10, 1.10, -0.02), h(0.36, 1.36, 0.06)], [0.13, 0.08, 0.03], tint=(0.8, 1.1, 0.5))
-    p.blob("glow_teal", 0.10, h(0.40, 1.40, 0.07), amp=0, sub=3)
-    # Arms: one hand on the bench, the other holding a grafting thorn up to the light.
-    def hand(w, d, side, curl):
-        w, d = Vector(w), Vector(d).normalized()
-        across = d.cross(Vector((0, 0, 1))).normalized()
-        p.blob("bark", 0.20, w, (1, 1, 0.8), amp=0.12, sub=3, tint=pale)
-        for k in range(4):
-            b = across * (k - 1.5) * 0.11
-            p.tube("bark", [w + b, w + b * 1.7 + d * 0.32 + Vector((0, 0.05, 0.06)), w + b * 1.9 + d * 0.62 + Vector((0, -curl, 0.02))], [0.085, 0.065, 0.025], n=8, amp=0.15, seed=k, tint=pale)
-    p.tube("bark", [at(0.95, -0.25, 0.2), at(1.72, -1.15, 0.8), at(1.75, -1.95, 1.55)], [0.30, 0.23, 0.17], n=14, amp=0.2, tint=wood)
-    hand(at(1.78, -2.02, 1.65), (0.6, -0.15, 0.7), 1, 0.12)
-    p.tube("bark", [at(-1.10, -0.35, 0.3), at(-1.62, -1.45, 1.15), at(-0.72, -1.05, 1.95)], [0.30, 0.23, 0.16], n=14, amp=0.2, seed=3, tint=wood)
-    hand(at(-0.66, -1.00, 2.0), (0.8, 0.5, 0.3), -1, 0.1)
-    p.tube("chitin", [at(-0.45, -1.10, 2.12), at(-0.05, -0.62, 2.22), at(0.26, -0.16, 2.26)], [0.07, 0.05, 0.012], n=10, tint=(1.8, 1.3, 0.7), tip=(3, 2.4, 1.2))
-    p.blob("glow_teal", 0.055, at(0.28, -0.13, 2.27), amp=0, sub=2)
+        ember(p, h(s * 0.43, 0.13, 0.83), 0.075, "glow_amber", s * 0.45, 3.2)
+        lamp("POINT", h(s * 0.42, 0.10, 1.02), (1.0, 0.42, 0.10), 2.5, 0.05)
+        # Antlers of dead wood.
+        beam = [h(s * 0.52, 1.05, -0.1), h(s * 1.15, 1.75, -0.25), h(s * 1.28, 2.45, -0.15), h(s * 1.85, 3.05, 0.1)]
+        p.tube("bark", beam, [0.21, 0.16, 0.11, 0.02], n=12, amp=0.2, seed=s, tint=(0.75, 0.62, 0.50), tip=(1.2, 1.0, 0.8))
+        for q, e, r in ((beam[1], (0.55, 0.75, 0.35), 0.10), (beam[1], (-0.35, 0.85, 0.25), 0.09), (beam[2], (-0.45, 0.55, 0.30), 0.075), (beam[0], (0.85, 0.15, 0.35), 0.10), (beam[2], (0.55, -0.05, 0.4), 0.06)):
+            q, e = Vector(q), Vector((e[0] * s, e[1], e[2]))
+            p.tube("bark", [q, q + e * 0.55 + Vector((0, -0.05, 0)), q + e], [r, r * 0.7, 0.008], n=8, amp=0.2, seed=r * 90, tint=(0.75, 0.62, 0.50), tip=(1.2, 1.0, 0.8))
+        for i in range(5):                                                 # rags of lichen
+            q = Vector(beam[1]).lerp(Vector(beam[2]), i / 5)
+            l = 0.5 + 0.35 * math.sin(i * 2.2 + s) ** 2
+            p.tube("moss", [q, q + Vector((0.03 * s, -l * 0.5, 0.05)), q + Vector((-0.04 * s, -l, 0.02))], [0.035, 0.03, 0.004], n=6, amp=0.4, seed=i, tint=(0.9, 1.0, 0.7))
+    for i in range(11):                                                    # the skull has burst open at the top
+        a = (i - 5) / 5
+        l = 0.55 + 0.55 * math.sin(i * 2.6) ** 2
+        p.tube("bark", [h(0.72 * a, 0.95 - 0.20 * a * a, 0.15 * math.sin(i * 2.1)), h(0.86 * a, 1.25 + l * 0.35, 0.05), h(1.02 * a + 0.08 * math.sin(i * 3), 1.15 + l, -0.05)], [0.19, 0.12, 0.008], n=9, amp=0.22, seed=i, tint=(0.62, 0.50, 0.40), tip=(1.2, 1.0, 0.8))
+    for i in range(17):                                                    # a beard of roots
+        a = (i - 8) / 8
+        l = 1.35 - 0.5 * a * a + 0.3 * math.sin(i * 2.7)
+        x, y, z = 0.68 * a, -1.88 + 0.65 * a * a, 0.62 - 0.45 * a * a
+        p.tube("bark", [h(x, y, z), h(x * 1.1 + 0.10 * math.sin(i), y - l * 0.5, z + 0.20), h(x * 0.8 + 0.18 * math.sin(i * 1.7), y - l, z + 0.05)], [0.085, 0.05, 0.006], n=8, amp=0.3, seed=i, tint=wood, tip=pale)
+    # One hand on the edge of the bench, one with the grafting thorn raised.
+    p.tube("bark", [at(1.55, 0.25, -0.1), at(2.15, -1.05, 0.7), at(1.75, -2.35, 1.6)], [0.34, 0.20, 0.16], n=14, amp=0.25, tint=wood)
+    talons(p, at(1.72, -2.45, 1.75), (-0.15, -0.35, 0.9), 1, "bark", pale, 1.25, 0.45)
+    p.tube("bark", [at(-1.55, 0.30, -0.1), at(-2.55, -0.65, 0.7), at(-2.05, 0.35, 1.7)], [0.34, 0.20, 0.15], n=14, amp=0.25, seed=3, tint=wood)
+    talons(p, at(-2.00, 0.45, 1.75), (0.35, 0.95, 0.25), 1, "bark", pale, 1.15, 0.12)
+    p.tube("chitin", [at(-2.35, 0.05, 2.05), at(-1.85, 0.95, 2.2), at(-1.75, 1.95, 2.15), at(-2.15, 2.65, 2.0)], [0.10, 0.09, 0.06, 0.006], n=10, tint=(1.6, 1.1, 0.7), tip=(3.0, 2.2, 1.2))
+    p.blob("glow_teal", 0.06, at(-2.17, 2.60, 2.02), amp=0, sub=2)
 
 
-def hollow():
-    """Inside an old tree. The left is the Grafter's bench, the right stays calm for the cards."""
+def widow(p, o):
+    """A spider in dark lacquer. She sews."""
+    at = stand(o, 0.34)
+    shell, edge = (0.62, 0.32, 0.50), (1.5, 0.55, 0.62)
+    silk = dict(n=5, amp=0, tint=(1.3, 1.35, 1.4))
+    c = Vector((0.2, 1.9, -3.0))                                           # her web, behind her
+    rays = [Vector((math.cos(TAU * i / 15 + 0.1), math.sin(TAU * i / 15 + 0.1) * 0.92, 0)) for i in range(15)]
+    for d in rays:
+        p.tube("pith", [at(*c), at(*(c + d * 2.4)), at(*(c + d * 5.2))], [0.014, 0.014, 0.018], steps=6, **silk)
+    for k in range(9):
+        r = 0.75 + k * 0.46
+        for d, e in zip(rays, rays[1:] + rays[:1]):
+            p.tube("pith", [at(*(c + d * r)), at(*(c + (d + e) * 0.5 * r * 0.93)), at(*(c + e * (r + 0.03)))], [0.011, 0.011, 0.011], steps=4, **silk)
+    # The abdomen towers behind the head.
+    p.blob("chitin", 1.62, at(0.10, 2.55, -1.45), (1.02, 1.12, 0.95), amp=0.05, sub=5, ribs=0, tint=(0.35, 0.18, 0.30), tip=shell)
+    for turn, y in ((0, 3.02), (PI, 3.12)):                                 # the hourglass
+        p.add("glow_blood", [at(0.10, y, 0.13), at(0.10 - 0.36, y + math.cos(turn) * 0.62, 0.02), at(0.10, y + math.cos(turn) * 0.52, 0.11), at(0.10 + 0.36, y + math.cos(turn) * 0.62, 0.02)], [(0, 1, 2), (0, 2, 3)])
+    spines(p, "chitin", 190, 1.66, 0.42, 0.020, at(0.10, 2.60, -1.45), tint=(0.5, 0.3, 0.4), tip=(2.0, 1.2, 1.3))
+    # The head: low, broad and far too close.
+    h = lambda x, y, z: at(x, y + 0.95, z + 0.95)
+    p.mass("chitin", [(*h(0, 0.25, -0.25), 1.05), (*h(-0.55, 0.10, 0.10), 0.62), (*h(0.55, 0.10, 0.10), 0.62), ([h(-0.95, 0.75, 0.15), h(-0.40, 0.52, 0.72), h(-0.05, 0.20, 0.84)], [0.18, 0.22, 0.14]),
+                      ([h(0.95, 0.75, 0.15), h(0.40, 0.52, 0.72), h(0.05, 0.20, 0.84)], [0.18, 0.22, 0.14])], voxel=0.06, amp=0.03, freq=2.4, tint=(0.30, 0.16, 0.26), tip=shell)
+    spines(p, "chitin", 120, 1.12, 0.26, 0.016, h(0, 0.25, -0.20), tint=(0.5, 0.3, 0.4), tip=(2.0, 1.2, 1.3))
+    for s in (-1, 1):
+        for x, y, z, r in ((0.30, 0.02, 0.90, 0.215), (0.74, 0.18, 0.66, 0.145), (0.24, 0.66, 0.78, 0.095), (0.58, 0.78, 0.52, 0.085)):
+            p.blob("chitin", r * 1.30, h(s * x, y, z - r * 0.55), amp=0.04, sub=3, tint=BLACK)
+            p.blob("glow_blood", r, h(s * x, y, z + r * 0.22), (1.02, 0.86, 0.75), amp=0, sub=3)
+        # Jaws with a fang each, and what drips from them.
+        p.tube("chitin", [h(s * 0.30, -0.25, 0.70), h(s * 0.46, -0.72, 1.02), h(s * 0.42, -1.15, 1.08)], [0.31, 0.34, 0.22], n=16, amp=0.06, tint=shell, tip=(0.7, 0.3, 0.45))
+        spines(p, "chitin", 34, 0.30, 0.20, 0.014, h(s * 0.45, -0.72, 0.98), tint=(0.5, 0.3, 0.4), tip=(2.0, 1.2, 1.3))
+        p.tube("chitin", [h(s * 0.44, -1.08, 1.12), h(s * 0.42, -1.55, 1.26), h(s * 0.10, -1.98, 1.18)], [0.15, 0.11, 0.008], n=12, amp=0.03, tint=(0.35, 0.16, 0.2), tip=edge)
+        p.blob("glow_teal", 0.055, h(s * 0.10, -2.06, 1.18), (0.8, 1.35, 0.8), amp=0, sub=2)
+        p.blob("glow_teal", 0.035, h(s * 0.12, -2.36, 1.18), (0.8, 1.5, 0.8), amp=0, sub=2)
+        p.tube("chitin", [h(s * 0.78, -0.22, 0.55), h(s * 1.15, -0.85, 1.20), h(s * 0.92, -1.55, 1.55)], [0.13, 0.11, 0.07], n=10, amp=0.08, tint=shell)     # feelers
+        # Four legs on each side: high knees, feet like needles.
+        for k, (kx, ky, kz, fx, fy, fz) in enumerate(((1.45, 2.05, 1.55, 1.50, -3.35, 2.55), (2.05, 2.75, 0.65, 2.55, -3.6, 1.35), (2.35, 3.55, -0.6, 3.25, -4.0, -0.6), (1.75, 4.15, -1.7, 3.55, -4.0, -2.2))):
+            if s > 0:
+                kx, fx = kx * 0.95, fx * 0.92
+            root, knee, foot = Vector((s * 0.85, 0.75 + 0.12 * k, 0.45 - 0.42 * k)), Vector((s * kx, ky, kz)), Vector((s * fx, fy, fz))
+            shin = knee.lerp(foot, 0.42) + Vector((s * 0.42, 0.25, 0.1))
+            for a, b, m, r0, r1 in ((root, knee, Vector((s * 0.15, 0.30, 0.1)), 0.19, 0.135), (knee, shin, Vector((s * 0.12, 0.05, 0)), 0.15, 0.10), (shin, foot, Vector((s * 0.05, 0, 0)), 0.105, 0.012)):
+                p.tube("chitin", [at(*a), at(*((a + b) / 2 + m)), at(*b)], [r0 * 0.75, r0, r1], n=12, amp=0.05, seed=k, tint=shell, tip=edge if r1 < 0.05 else shell)
+                for i in range(11):                                        # bristles
+                    q = a.lerp(b, (i + 0.5) / 11) + m * (1 - abs(i - 5) / 5.5)
+                    d = Vector((s * math.cos(i * 2.4), 0.55 + 0.4 * math.sin(i * 1.7), math.sin(i * 2.4))).normalized()
+                    p.tube("chitin", [at(*q), at(*(q + d * 0.17)), at(*(q + d * 0.32))], [0.018, 0.012, 0.002], n=5, steps=3, tint=(0.6, 0.35, 0.45), tip=(2.0, 1.2, 1.3))
+            p.blob("chitin", 0.165, at(*knee), amp=0.06, sub=3, tint=edge)
+    for x, z in ((-1.42, 1.62), (1.30, 1.62), (-1.9, 0.7), (1.8, 0.7)):     # threads she works with
+        p.tube("pith", [at(x, 2.2, z), at(x * 1.02, 4.2, z), at(x * 1.05, 6.2, z)], [0.011, 0.011, 0.011], steps=5, **silk)
+
+
+def bonesetter(p, o):
+    """A predator's skull on a cloak of black feathers. Something behind the eyes is still awake."""
+    at = stand(o, 0.0)
+    p.tube("bark", [at(0, -4.4, -0.3), at(0, -1.6, -0.4), at(0, 0.7, -0.35)], [1.5, 1.15, 0.8], n=20, amp=0.1, tint=(0.18, 0.16, 0.16))
+    for row, (n, y, r, l) in enumerate(((13, -1.55, 1.55, 1.9), (13, -0.75, 1.50, 1.7), (12, 0.05, 1.42, 1.55), (11, 0.70, 1.15, 1.35), (9, 1.15, 0.80, 1.05))):
+        for i in range(n):                                                 # feathers, ragged at the hem
+            a = (i - (n - 1) / 2 + 0.25 * (row % 2)) / (n - 1) * 3.0
+            q = at(r * math.sin(a) * 1.18, y - 0.10 * abs(a), r * math.cos(a) * 0.62 - 0.45)
+            p.petal("petal", l * (0.9 + 0.2 * math.sin(i * 2.9 + row)), 0.30, q, (0.42, 0, PI + a * 0.42), curl=-0.12, cup=0.3, ruffle=0.10, waves=8, belly=0.70, tint=(0.030, 0.034, 0.045), tip=(0.10, 0.16, 0.19), vein=0.05, nu=22, nv=8, seed=i + row * 7)
+    for i in range(15):                                                    # collar of quills
+        a = (i - 7) / 7
+        l = 1.25 + 0.35 * math.sin(i * 2.4)
+        p.petal("petal", l, 0.17, at(1.05 * a, 1.10 - 0.25 * abs(a), -0.55), (0.25, 0, -a * 1.15), curl=-0.15, tint=(0.03, 0.034, 0.045), tip=(0.16, 0.24, 0.27), nu=18, nv=6, seed=i)
+    # The skull looks at you over its snout.
+    h = lambda x, y, z: at(x + 0.05, y + 1.85, z + 0.30)
+    old = dict(voxel=0.055, amp=0.05, freq=2.6, smooth=4, tint=(0.62, 0.52, 0.40), tip=(1.0, 0.92, 0.76))
+    p.mass("bone", [(*h(0, 0.62, 0.0), 0.92), (*h(-0.62, 0.45, -0.1), 0.62), (*h(0.62, 0.45, -0.1), 0.62),
+                    ([h(0, 0.60, 0.55), h(0, 0.10, 1.25), h(0, -0.35, 1.95), h(0, -0.62, 2.35)], [0.62, 0.52, 0.45, 0.33]),
+                    ([h(-1.12, 0.62, 0.05), h(-0.98, -0.02, 0.62), h(-0.55, -0.52, 1.55), h(-0.20, -0.78, 2.25)], [0.27, 0.24, 0.22, 0.20]), ([h(1.12, 0.62, 0.05), h(0.98, -0.02, 0.62), h(0.55, -0.52, 1.55), h(0.20, -0.78, 2.25)], [0.27, 0.24, 0.22, 0.20]),
+                    ([h(-1.18, 1.12, 0.25), h(-0.72, 0.90, 0.82), h(-0.22, 0.52, 1.10)], [0.20, 0.23, 0.17]), ([h(1.18, 1.12, 0.25), h(0.72, 0.90, 0.82), h(0.22, 0.52, 1.10)], [0.20, 0.23, 0.17])], seed=2, **old)
+    p.mass("bone", [([h(-1.00, 0.20, -0.15), h(-0.82, -0.95, 0.75), h(-0.40, -1.62, 1.62), h(0, -1.80, 1.95), h(0.40, -1.62, 1.62), h(0.82, -0.95, 0.75), h(1.00, 0.20, -0.15)], [0.24, 0.21, 0.19, 0.22, 0.19, 0.21, 0.24])], seed=6, **old)
+    p.blob("chitin", 0.75, h(0, -0.55, 0.35), (0.95, 0.85, 0.8), amp=0.05, tint=BLACK)
+    for s in (-1, 1):
+        ember(p, h(s * 0.60, 0.42, 0.98), 0.115, "glow_teal", s * 0.38, 2.7)
+        lamp("POINT", h(s * 0.60, 0.40, 1.25), TEAL, 4, 0.06)
+        p.blob("chitin", 0.11, h(s * 0.17, -0.42, 2.42), (0.75, 1.3, 0.7), amp=0.1, sub=3, rot=(0, 0, s * 0.5), tint=BLACK)
+        side = [Vector(h(s * x, y, z)) for x, y, z in ((0.96, -0.18, 0.72), (0.72, -0.52, 1.28), (0.44, -0.80, 1.90), (0.14, -0.95, 2.38))]
+        fangs(p, spline(side, 8), 0.46, 0.085, (0, -1, 0.05), s)
+        side = [Vector(h(s * x, y, z)) for x, y, z in ((0.84, -0.80, 0.72), (0.60, -1.18, 1.25), (0.32, -1.48, 1.72), (0.08, -1.62, 1.98))]
+        fangs(p, spline(side, 7), 0.36, 0.075, (0, 1, 0.05), s + 3)
+        horn = [h(s * 0.72, 1.12, -0.05), h(s * 1.42, 1.72, -0.25), h(s * 1.98, 2.35, 0.15), h(s * 1.92, 3.05, 0.85)]
+        p.tube("bone", horn, [0.36 * (1 - 0.95 * (i / 40) ** 1.3) * (1.07 if i % 2 else 0.95) for i in range(41)], n=18, amp=0.05, steps=120, tint=(0.42, 0.33, 0.25), tip=(1.05, 0.95, 0.78))
+        p.tube("bone", [h(s * 0.98, 0.80, 0.10), h(s * 1.45, 0.88, 0.35), h(s * 1.78, 0.72, 0.75)], [0.20, 0.12, 0.01], n=12, amp=0.08, tint=(0.55, 0.45, 0.34), tip=(1.05, 0.95, 0.78))
+    p.tube("bone", [h(0, 0.15, 1.55), h(0, 0.42, 1.78), h(0, 0.85, 1.90)], [0.22, 0.14, 0.01], n=12, amp=0.08, tint=(0.55, 0.45, 0.34), tip=(1.05, 0.95, 0.78))
+    # Hands of bone out of the feathers, one with a needle.
+    joint = (0.92, 0.82, 0.66)
+    for s, elbow, wrist, d in ((1, (2.15, -1.25, 0.8), (1.72, -2.35, 1.75), (-0.10, -0.35, 0.9)), (-1, (-2.70, -0.85, 0.8), (-2.25, 0.05, 1.8), (0.30, 0.95, 0.25))):
+        for k in (-0.07, 0.07):
+            p.tube("bone", [at(elbow[0] + k, elbow[1], elbow[2]), at((elbow[0] + wrist[0]) / 2 + k * 1.6, (elbow[1] + wrist[1]) / 2, (elbow[2] + wrist[2]) / 2), at(wrist[0] + k, wrist[1], wrist[2])], [0.10, 0.065, 0.09], n=10, amp=0.1, tint=joint)
+        p.tube("bone", [at(s * 1.45, 0.0, -0.1), at((s * 1.45 + elbow[0]) / 2 + s * 0.2, elbow[1] / 2 - 0.1, 0.3), at(*elbow)], [0.14, 0.10, 0.15], n=12, amp=0.1, tint=joint)
+        talons(p, at(*wrist), d, 1, "bone", joint, 1.3, 0.40 if s > 0 else 0.10)
+    p.tube("bone", [at(-2.55, -0.25, 2.12), at(-2.05, 0.95, 2.25), at(-1.98, 2.35, 2.15)], [0.075, 0.055, 0.006], n=10, tint=(1.3, 1.2, 1.0))
+    p.tube("pith", [at(-2.50, -0.15, 2.15), at(-2.85, -0.9, 2.2), at(-2.3, -1.7, 2.3), at(-2.7, -2.6, 2.3)], [0.014] * 4, n=5, amp=0, tint=(1.3, 0.5, 0.45))
+
+
+def leech(p, o):
+    """No eyes, no hurry, and three rings of teeth."""
+    at = stand(o, 0.34)
+    skin, belly = (0.20, 0.13, 0.19), (0.62, 0.46, 0.50)
+    rings = lambda lo, hi, n: [lerp((lo,), (hi,), i / n)[0] * (1.05 if i % 2 else 0.93) for i in range(n + 1)]
+    p.tube("petal", [at(1.3, -4.8, -0.6), at(0.9, -2.6, -0.5), at(0.1, -0.6, -1.0), at(-0.10, 1.3, -1.25), at(0.0, 2.75, -0.75), at(0.0, 2.55, 0.35), at(0.0, 1.95, 1.15)],
+           rings(1.45, 1.10, 56), n=40, amp=0.05, freq=1.2, steps=230, tint=skin, tip=belly)
+    m = Matrix.Translation(at(0.0, 1.62, 1.55)) @ Matrix.Rotation(0.34, 4, "Y") @ Matrix.Rotation(0.20, 4, "X")                            # the mouth, turned to you
+    P = lambda r, a, z: tuple(m @ Vector((r * math.cos(a), r * math.sin(a), z)))
+    tmp = Part("tmp")
+    tmp.dish("flesh", [(1.02, -0.75), (1.28, -0.30), (1.36, 0.05), (1.24, 0.26), (1.02, 0.24), (0.86, 0.02), (0.70, -0.30), (0.52, -0.70), (0.34, -1.10), (0.02, -1.35)], n=84, amp=0.05, freq=2.2, lobes=14, lobe=0.035, tint=(0.55, 0.06, 0.08), tip=(0.95, 0.42, 0.45))
+    graft(p, tmp, m)
+    p.blob("glow_ruby", 0.26, P(0, 0, -1.12), (1, 1, 0.5), amp=0.1, sub=3)
+    lamp("POINT", P(0, 0, -0.55), (1.0, 0.10, 0.08), 46, 0.12)
+    for r, z, n, l, w, phase in ((1.08, 0.16, 26, 0.56, 0.070, 0), (0.82, -0.12, 20, 0.50, 0.062, 0.4), (0.58, -0.52, 14, 0.42, 0.055, 0.8)):
+        for i in range(n):                                                 # they point inwards
+            a = TAU * (i + phase) / n
+            k = l * (0.80 + 0.35 * math.sin(i * 2.6 + r * 9) ** 2)
+            p.tube("pith", [P(r + 0.04, a, z - 0.10), P(r - k * 0.12, a + 0.02, z + k * 0.48), P(r - k * 0.58, a + 0.05, z + k * 0.86)], [w * 1.15, w * 0.72, 0.003], n=8, steps=9, amp=0.05, seed=i, tint=(0.70, 0.42, 0.30), tip=(1.15, 1.08, 0.92))
+    for i in range(22):                                                    # feelers hang from the lip
+        a = TAU * (i + 0.5) / 22
+        l = 0.55 + 0.75 * math.sin(i * 2.1) ** 2
+        q = Vector(P(1.22, a, 0.0))
+        out = Vector((math.cos(a), math.sin(a) * 0.6, 0.25))
+        p.tube("petal", [q, q + out * l * 0.55 + Vector((0.06 * math.sin(i * 3), 0.05 - 0.10 * l, 0.12)), q + out * l * 0.78 + Vector((0.12 * math.sin(i * 1.7), -0.55 * l, 0.16)), q + out * l * 0.70 + Vector((0.2 * math.sin(i * 1.3), -1.05 * l, 0.12))],
+               [0.085, 0.050, 0.030, 0.004], n=9, amp=0.10, seed=i, tint=skin, tip=(0.95, 0.55, 0.58))
+    for s in (-1, 1):
+        for i in range(5):                                                 # gills with a cold light inside
+            y, z = 0.55 - i * 0.50, -0.35 - 0.10 * i
+            p.blob("glow_teal", 0.13, at(s * (0.93 - 0.02 * i) + 0.02 * i, y, z), (0.35, 1.25, 0.8), amp=0.05, sub=3, rot=(0, 0, s * 0.35))
+            p.tube("flesh", [at(s * 0.88, y + 0.22, z + 0.12), at(s * 1.12, y + 0.02, z + 0.16), at(s * 0.96, y - 0.22, z + 0.12)], [0.05, 0.075, 0.04], n=8, tint=(0.95, 0.55, 0.60))
+        # Two arms without bones do the work.
+        way = [(s * 0.85, -0.4, -0.4), (s * 2.05, -0.2, 0.5), (s * 2.45, -1.45, 1.2), (s * 1.75, -2.75, 2.0), (s * 1.15, -3.05, 2.9)] if s > 0 else [(-0.85, -0.4, -0.4), (-2.10, -0.9, 0.5), (-2.95, 0.1, 1.2), (-2.60, 1.35, 1.7), (-1.95, 1.75, 1.9)]
+        p.tube("petal", [at(*q) for q in way], [0.34, 0.26, 0.20, 0.13, 0.03], n=16, amp=0.08, seed=s, steps=44, tint=skin, tip=belly)
+        path = spline(way, 26)
+        for i, q in enumerate(path[8:25]):                                 # suckers
+            p.dish("flesh", [(0.02, 0.02), (0.045, 0.02), (0.075, 0.07), (0.095, 0.05), (0.08, 0.0)], at(q.x, q.y, q.z + 0.20 - 0.007 * i), (0.2, 0, 0), n=14, amp=0.02, tint=(1.2, 0.80, 0.80))
+    p.tube("chitin", [at(-2.20, 1.10, 2.05), at(-1.85, 1.95, 2.10), at(-2.05, 2.95, 2.05)], [0.075, 0.055, 0.005], n=10, tint=(1.6, 1.1, 0.7), tip=(3.0, 2.2, 1.2))
+
+
+# Who minds the hollow, and the light they like: from the front, from behind, and from below.
+KEEPERS = {
+    "grafter": (grafter, ((1.0, 0.74, 0.48), 460), ((0.30, 0.95, 0.85), 620), ((1.0, 0.45, 0.12), 34)),
+    "widow": (widow, ((0.80, 0.78, 1.0), 420), ((1.0, 0.22, 0.30), 900), ((1.0, 0.16, 0.20), 40)),
+    "bonesetter": (bonesetter, ((1.0, 0.84, 0.62), 260), ((0.30, 0.95, 0.85), 800), ((0.20, 0.95, 0.70), 30)),
+    "leech": (leech, ((0.90, 0.86, 1.0), 330), ((0.62, 0.35, 1.0), 900), ((1.0, 0.20, 0.25), 26)),
+}
+
+
+def hollow(who):
+    """Inside an old tree. The left is the bench with one of the keepers, the right stays calm for the cards."""
+    keeper, front, behind, below = KEEPERS[who]
     s = scene(1920, 1080, 320, False)
     p = Part()
     # The walls: a long hollow seen from inside, folded like bark.
@@ -538,14 +768,16 @@ def hollow():
     bx, bz = -5.35, 2.2
     p.tube("bark", [(bx, -6.0, bz), (bx, -4.2, bz), (bx, -2.72, bz)], [2.6, 2.15, 2.05], n=48, amp=0.10, freq=2.6, steps=22, tint=(0.95, 0.82, 0.62))
     p.dish("pith", [(0.0, 0.0), (0.4, 0.02), (0.8, -0.01), (1.2, 0.03), (1.6, 0.0), (1.95, 0.02), (2.05, -0.10)], (bx, -2.52, bz), (-PI / 2, 0, 0), n=72, amp=0.02, tint=(0.95, 0.74, 0.46), tip=(0.62, 0.40, 0.22))
-    grafter(p, (-5.45, 0.95, 0.1))
+    keeper(p, (-5.45, 0.95, 0.1))
     for args in ((-8.6, 7, 3.6, -1.0, 0.40, 1.3), (-2.4, 7, 3.6, 0.0, 0.36, 1.5), (0.8, 7, 4.3, -4.5, 0.34, 1.2), (4.6, 7, 3.7, -6.5, 0.36, 1.2), (8.2, 7, 3.3, -3.0, 0.40, 1.0), (2.6, 7, 2.4, -10.5, 0.34, 1.6), (-4.6, 7, 4.4, -6.0, 0.30, 1.2)):
         x, top, y, z, r, k = args
         lantern(p, x, top, y, z, r, k)
     p.build()
     sky((0.10, 0.16, 0.15), 0.25)
-    lamp("AREA", (-1.6, 4.4, 7.5), (1.0, 0.80, 0.55), 640, 2.5, (-5.2, 0.6, 0))        # on the Grafter
-    lamp("AREA", (-10.0, 3.0, -3.0), (0.35, 0.95, 0.85), 520, 2.0, (-5.4, 1.4, 0))         # its rim
+    lamp("AREA", (-2.2, 5.6, 6.5), *front, 1.6, (-5.3, 1.6, 0.5))
+    lamp("AREA", (-10.0, 3.6, -2.6), *behind, 1.6, (-5.4, 2.2, 0))
+    lamp("AREA", (-1.2, 3.6, -3.2), behind[0], behind[1] * 0.5, 1.6, (-5.4, 2.2, 0))
+    lamp("POINT", (-5.9, -1.2, 3.4), *below, 0.5)
     lamp("AREA", (3.5, 5.5, -13.5), (0.95, 0.75, 0.40), 700, 3.5, (2, -3, -6))         # light at the end of the hollow
     haze = s.world.node_tree
     v = haze.nodes.new("ShaderNodeVolumeScatter")
@@ -554,7 +786,7 @@ def hollow():
     cam = camera((0, 0.2, 14.5), (0, 0.0, 0))
     cam.data.sensor_fit, cam.data.angle = "VERTICAL", math.radians(42)
     cam.data.dof.use_dof, cam.data.dof.focus_distance, cam.data.dof.aperture_fstop = True, 14.0, 0.20
-    shoot("hollow")
+    shoot("hollow_" + who)
 
 
 # --- the old tree's rings ---------------------------------------------------------------
@@ -625,9 +857,11 @@ def rings():
     shoot("rings")
 
 
-asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, "hollow", "rings"]
+asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *KEEPERS, "rings"]
 for name in asked:
     if name in ITEMS:
         item(name)
+    elif name in KEEPERS:
+        hollow(name)
     else:
-        {"hollow": hollow, "rings": rings}[name]()
+        rings()

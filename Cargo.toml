@@ -1,6 +1,6 @@
 [package]
 name = "diastole"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "DIASTOLE: an original vertical shooter across the regions of a living world"
 authors = ["Hendrik Reh"]

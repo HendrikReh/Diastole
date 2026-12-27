@@ -530,6 +530,29 @@ def sfx():
     t = tt(0.25); fx("deny", fade(np.sign(np.sin(2 * np.pi * 110 * t)) * np.exp(-t * 6)), 3, 0.5)
     t = tt(1.6); fx("warning", fade(saw_bank(np.where((t * 2.5) % 1 < 0.5, hz(58), hz(64)), 1.6, 1800, 1.5) * (0.6 + 0.4 * np.cos(2 * np.pi * 2.5 * t))), 2)
     x = np.zeros(int(1.3 * SR)); a, b = thump(46, 6), thump(38, 7); x[:len(a)] += a; x[int(.26 * SR):int(.26 * SR) + len(b)] += 0.8 * b; fx("heart", np.tanh(x * 1.8))
+    # A wet pop from a narrow throat.
+    t = tt(0.20); fx("spit", fade(np.sin(sweep(150 + 520 * np.exp(-t * 34))) * np.exp(-t * 26) + 0.8 * noise(0.20, 500, 2600) * np.exp(-((t - 0.012) * 70) ** 2) + 0.25 * noise(0.20, 300, 1500) * np.exp(-t * 28)))
+    # Something the size of a hill clears its throat: slow, uneven pulses through a gaping mouth.
+    t = tt(2.3); wob = np.interp(t, np.linspace(0, 2.3, 40), rng.uniform(0.82, 1.18, 40))
+    ph = sweep((44 + 26 * np.sin(np.pi * np.clip(t / 2.3, 0, 1)) ** 2) * wob)
+    pulse = np.exp(3.2 * (np.sin(ph) - 1)) + 0.6 * np.exp(5.0 * (np.sin(ph * 0.5 + 0.7) - 1))
+    air = noise(2.3, 120, 1500) * (0.25 + pulse)
+    form = sum(g * band(pulse - pulse.mean() + 0.8 * air, lo, hi) for lo, hi, g in ((40, 160, 1.0), (240, 420, 0.9), (620, 900, 0.45), (1500, 2300, 0.12)))
+    env = np.minimum(t / 0.16, 1) * np.exp(-np.maximum(t - 0.9, 0) * 2.3)
+    fx("roar", fade(np.tanh(2.4 * form * env), 0.02, 0.2))
+    # Light under pressure: a swarm's drone that swells and flutters.
+    t = tt(2.0); f = 96 + 14 * np.sin(2 * np.pi * 5.5 * t)
+    x = sum(np.sin(sweep(f * k * (1 + 0.004 * k))) / k for k in (1, 2, 3, 5)) * (0.75 + 0.25 * np.sin(2 * np.pi * 23 * t)) + 0.7 * noise(2.0, 250, 1800)
+    fx("ray", fade(np.tanh(x) * np.minimum(t / 0.9, 1) ** 3 * np.exp(-np.maximum(t - 1.5, 0) * 7), 0.02, 0.1))
+    # Hot resin gives way: a soft crack, then steam that runs out of breath.
+    t = tt(1.1); crack = noise(1.1, 300, 1800) * np.exp(-t * 38) + 0.6 * np.sin(sweep(130 * np.exp(-t * 9) + 60)) * np.exp(-t * 16)
+    steam = (noise(1.1, 1600, 5200) + 0.6 * noise(1.1, 500, 1500)) * np.minimum(t / 0.05, 1) * np.exp(-t * 3.6) * (0.8 + 0.2 * np.sin(2 * np.pi * 11 * t))
+    fx("hiss", fade(crack + 0.55 * steam, 0.004, 0.2))
+    # A skin of dew closes over the ship, and draws back: one breath up, one breath down.
+    t = tt(0.55); rise = t / 0.55
+    skin = lambda f: sum(np.sin(sweep(f * k)) / k ** 1.5 for k in (1, 1.5, 2, 3)) * (0.8 + 0.2 * np.sin(2 * np.pi * 17 * t))
+    fx("shield_on", fade(skin(170 + 260 * rise ** 0.6) * np.minimum(t / 0.10, 1) * np.exp(-np.maximum(t - 0.22, 0) * 9) + 0.5 * noise(0.55, 900, 4200) * np.exp(-((t - 0.16) * 11) ** 2), 0.01, 0.1), peak=0.7)
+    fx("shield_off", fade(skin(400 - 270 * rise ** 0.7) * np.minimum(t / 0.03, 1) * np.exp(-t * 7) + 0.4 * noise(0.55, 500, 2600) * np.exp(-((t - 0.12) * 10) ** 2), 0.01, 0.1), peak=0.7)
 
 
 ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, lava, boss, shop)

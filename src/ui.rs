@@ -15,7 +15,7 @@ use crate::{
     Clock, Options, Screen, about,
     art::Art,
     audio::Sfx,
-    bindings::{self, ACTIONS, BOMB, BREATH, Bind, FIRE},
+    bindings::{self, ACTIONS, BOMB, BREATH, Bind, FIRE, SHIELD},
     boss::{Boss, Piece},
     controls::Controls,
     design::*,
@@ -40,13 +40,18 @@ enum Readout {
     Score,
     Cash,
     Kit,
+    Shield,
     BossName,
 }
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Gauge {
+    /// How much heat the shield can still take.
+    Shield,
     Hull,
     Breath,
     Boss,
+    /// Where the boss gets furious.
+    Mark,
 }
 #[derive(Component)]
 struct BossPanel;
@@ -201,13 +206,13 @@ struct Help;
 /// The keys or, once one is connected, the buttons of the controller.
 fn title_help(settings: Res<Settings>, pads: Query<&Gamepad>, mut q: Query<&mut Text, With<Help>>) {
     let Ok(mut t) = q.single_mut() else { return };
-    let [fire, bomb, breath] = if pads.is_empty() {
-        [FIRE, BOMB, BREATH].map(|a| settings.keys[a].name())
+    let [fire, bomb, breath, shield] = if pads.is_empty() {
+        [FIRE, BOMB, BREATH, SHIELD].map(|a| settings.keys[a].name())
     } else {
         settings.pad.map(|b| bindings::button_name(b, bindings::sony(pads.iter())).to_string())
     };
     let (fly, pause) = if pads.is_empty() { ("ARROWS OR MOUSE", "ESC") } else { ("STICK", "OPTIONS") };
-    t.set_if_neq(Text(format!("{fly} fly    {fire} fire, hold it for rapid fire\n{bomb} bomb    {breath} hold breath    {pause} pause")));
+    t.set_if_neq(Text(format!("{fly} fly    {fire} fire, hold it for rapid fire\n{bomb} bomb    {breath} hold breath    {shield} shield on and off    {pause} pause")));
 }
 
 fn pause_when_away(window: Single<&Window>, opts: Res<Options>, screen: Res<State<Screen>>, mut next: ResMut<NextState<Screen>>) {
@@ -334,20 +339,18 @@ fn setting_lines(page: Page, s: &Settings, sony: bool) -> Vec<Line> {
             .map(|(section, label, value, hint)| Line { section, label: label.into(), value: format!("<  {value}  >"), hint })
             .chain([
                 line("CONTROLS", "KEYBOARD", "CHANGE".into(), "Choose your own keys."),
-                line("CONTROLS", "CONTROLLER", "CHANGE".into(), "Choose your own buttons. Made for the PS5 controller."),
+                line("CONTROLS", "CONTROLLER", s.layout().0.into(), "Choose a layout, or your own buttons. Made for the PS5 controller."),
             ])
             .collect(),
         Page::Keys => ACTIONS
             .iter()
             .zip(&s.keys)
             .map(|(a, k)| line("KEYBOARD", a, k.name(), "The arrow keys always fly as well."))
-            .chain([line("", "BACK TO THE USUAL KEYS", String::new(), "W A S D, space, B and left shift.")])
+            .chain([line("", "BACK TO THE USUAL KEYS", String::new(), "W A S D, space, B, left shift and E.")])
             .collect(),
-        Page::Pad => ACTIONS[FIRE..]
-            .iter()
-            .zip(s.pad)
-            .map(|(a, b)| line("CONTROLLER", a, bindings::button_name(b, sony).into(), "The left stick or the D-pad flies, Options pauses."))
-            .chain([line("", "BACK TO THE USUAL BUTTONS", String::new(), "Cross, R1 and L1.")])
+        Page::Pad => [line("CONTROLLER", "LAYOUT", format!("<  {}  >", s.layout().0), s.layout().1)]
+            .into_iter()
+            .chain(ACTIONS[FIRE..].iter().zip(s.pad).map(|(a, b)| line("BUTTONS", a, bindings::button_name(b, sony).into(), "Choose it to press another button. Both sticks and the D-pad fly.")))
             .collect(),
     }
 }
@@ -384,7 +387,8 @@ fn settings_input(
                 done = true;
             }
         } else if let Some(b) = pads.iter().flat_map(|p| p.get_just_pressed()).find(|b| bindings::button_name(**b, sony) != "?") {
-            bindings::assign(&mut settings.pad, row, *b, |a, b| a == b);
+            // The layout is on the line above the buttons.
+            settings.set_button(row - 1, *b);
             done = true;
         }
         if done {
@@ -408,11 +412,11 @@ fn settings_input(
             pages.dirty = true;
         } else if menu.row < last {
             let row = menu.row;
+            let by = input.right as i32 - input.left as i32 + picked.is_some() as i32;
             match pages.page {
-                Page::All if row < settings.rows().len() => {
-                    let by = input.right as i32 - input.left as i32 + picked.is_some() as i32;
+                Page::All | Page::Pad if row < if pages.page == Page::All { settings.rows().len() } else { 1 } => {
                     if by != 0 {
-                        settings.step(row, by.signum());
+                        if pages.page == Page::All { settings.step(row, by.signum()) } else { settings.step_layout(by.signum()) }
                         settings.save();
                         sfx.write(Sfx("nectar"));
                         pages.dirty = true;
@@ -424,13 +428,10 @@ fn settings_input(
                     menu.row = 0;
                 }
                 Page::Keys | Page::Pad if picked.is_some() => {
-                    if row + 1 < last {
+                    if pages.page == Page::Pad || row + 1 < last {
                         pages.waiting = true;
-                    } else if pages.page == Page::Keys {
-                        settings.keys = bindings::default_keys();
-                        settings.save();
                     } else {
-                        settings.pad = bindings::default_pad();
+                        settings.keys = bindings::default_keys();
                         settings.save();
                     }
                     sfx.write(Sfx("nectar"));
@@ -553,11 +554,11 @@ fn about_input(
 
 // --- HUD ----------------------------------------------------------------------
 
-fn gauge(kind: Gauge, label: &str, color: Color, width: Val) -> impl Bundle {
+fn gauge(kind: Gauge, label: impl Bundle, color: Color, width: Val) -> impl Bundle {
     (
         Node { flex_direction: FlexDirection::Column, row_gap: px(4), width, ..default() },
         children![
-            text(label, 10.0, DIM, 3.0),
+            label,
             (
                 Node { width: percent(100), height: px(7), border_radius: BorderRadius::MAX, ..default() },
                 BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
@@ -568,6 +569,23 @@ fn gauge(kind: Gauge, label: &str, color: Color, width: Val) -> impl Bundle {
                     BackgroundColor(color),
                 )],
             ),
+        ],
+    )
+}
+
+fn label(s: &str) -> impl Bundle {
+    text(s, 10.0, DIM, 3.0)
+}
+
+/// The boss's bar, with a notch where its last phase begins.
+fn boss_gauge() -> impl Bundle {
+    (
+        Node { width: percent(100), height: px(9), border_radius: BorderRadius::MAX, ..default() },
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
+        BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.6), px(0), px(1), px(0), px(6)),
+        children![
+            (Gauge::Boss, Node { width: percent(100), height: percent(100), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(RUBY)),
+            (Gauge::Mark, Node { position_type: PositionType::Absolute, width: px(3), height: px(15), top: px(-3), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(IVORY)),
         ],
     )
 }
@@ -611,9 +629,9 @@ fn hud(mut commands: Commands, opts: Res<Options>, old: Query<(), With<Hud>>) {
         children![
             (
                 Node { flex_direction: FlexDirection::Column, row_gap: px(9), width: percent(16), ..default() },
-                children![(Readout::Kit, text("", 13.0, IVORY, 1.0)), gauge(Gauge::Hull, "LIFE", HONEY, percent(100))],
+                children![(Readout::Kit, text("", 13.0, IVORY, 1.0)), gauge(Gauge::Shield, (Readout::Shield, label("SHIELD")), TEAL, percent(100)), gauge(Gauge::Hull, label("LIFE"), HONEY, percent(100))],
             ),
-            gauge(Gauge::Breath, "BREATH", TEAL, percent(16)),
+            gauge(Gauge::Breath, label("BREATH"), TEAL, percent(16)),
         ],
     ));
     commands.spawn((
@@ -621,7 +639,7 @@ fn hud(mut commands: Commands, opts: Res<Options>, old: Query<(), With<Hud>>) {
         BossPanel,
         Visibility::Hidden,
         Node { position_type: PositionType::Absolute, top: px(18), left: percent(30), right: percent(30), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(5), ..default() },
-        children![(Readout::BossName, text("", 13.0, IVORY, 5.0)), gauge(Gauge::Boss, "", RUBY, percent(100))],
+        children![(Readout::BossName, text("", 13.0, IVORY, 5.0)), boss_gauge()],
     ));
 }
 
@@ -649,7 +667,14 @@ fn readouts(run: Res<Run>, settings: Res<Settings>, boss: Query<&Boss>, mut q: Q
                 format!("{}{pace}{}", group(run.score), if settings.god { "   GOD MODE" } else { "" })
             }
             Readout::Cash => format!("{} NECTAR", group(run.cash)),
-            Readout::Kit => format!("LIVES {}   BOMBS {}   SHIELD {}", run.lives, run.bombs, run.husk),
+            Readout::Kit => format!("LIVES {}   BOMBS {}", run.lives, run.bombs),
+            Readout::Shield => match run.shield {
+                Shield { on: true, .. } => "SHIELD",
+                Shield { burst: true, .. } => "SHIELD BURST",
+                Shield { heat: 0.0, .. } => "SHIELD OFF",
+                _ => "SHIELD OFF, COOLING",
+            }
+            .into(),
             Readout::BossName => boss.single().map_or(String::new(), |b| b.name.into()),
         };
         if t.0 != s {
@@ -673,10 +698,22 @@ fn gauges(
     for (g, mut n, mut c) in &mut q {
         let k = match g {
             Gauge::Hull => run.hull / HULL,
+            Gauge::Shield => 1.0 - run.shield.heat,
             Gauge::Breath => run.breath / run.loadout.breath_max(),
+            Gauge::Mark => {
+                let mark = boss.map_or(0.0, |b| b.mark);
+                n.left = percent(mark * 100.0);
+                n.display = if mark > 0.0 { Display::Flex } else { Display::None };
+                continue;
+            }
             Gauge::Boss => boss.map_or(0.0, |b| pieces.iter().map(|e| e.hp.max(0.0)).sum::<f32>() / b.hp0),
         };
         n.width = percent(k.clamp(0.0, 1.0) * 100.0);
+        if *g == Gauge::Shield {
+            // The colour of the skin around the ship, faint while it is off, blinking until a burst one is back.
+            let (s, tint) = (run.shield, shield_tint(run.shield.heat));
+            c.0 = Color::linear_rgba(tint.x, tint.y, tint.z, if s.on { 1.0 } else if s.burst { 0.60 + 0.30 * (clock.t_real * 6.0).sin() } else { 0.55 });
+        }
         if *g == Gauge::Hull {
             c.0 = if k < 0.35 { if (clock.t_real * 9.0).sin() > 0.0 { RUBY } else { HONEY } } else { HONEY };
         }

@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn every_line_is_recorded() {
-        let mut lines = vec![Say("air".into())];
+        let mut lines = vec![Say("air".into()), Say("shield".into()), Say("overheat".into())];
         for level in 0..levels().len() {
             lines.extend([Say::region(level), Say::guardian(level), Say::boss(level)]);
         }

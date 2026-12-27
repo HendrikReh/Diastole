@@ -14,20 +14,22 @@ use crate::{
     fx::{Boom, Toast},
     scene::{Shake, Theme},
     settings::Settings,
+    shield::{self, JOLT, Veil},
     voice::Say,
 };
 
 pub const HULL: f32 = 100.0;
 
 /// The two wall blocks of each region.
-const WALLS: [[&str; 2]; 6] = [
-    ["wall_jungle_0", "wall_jungle_1"],
-    ["wall_swamp_0", "wall_swamp_1"],
-    ["wall_water_0", "wall_water_1"],
-    ["wall_desert_0", "wall_desert_1"],
-    ["wall_mountain_0", "wall_mountain_1"],
-    ["wall_lava_0", "wall_lava_1"],
+const WALLS: [&[&str]; 6] = [
+    &["wall_jungle_0", "wall_jungle_1"],
+    &["wall_swamp_0", "wall_swamp_1"],
+    &["wall_water_0", "wall_water_1"],
+    &["wall_desert_0", "wall_desert_1", "wall_desert_2", "wall_desert_3"],
+    &["wall_mountain_0", "wall_mountain_1"],
+    &["wall_lava_0", "wall_lava_1"],
 ];
+const GUNS: [&str; 6] = ["gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_lava"];
 const NUMERALS: [&str; 6] = ["I", "II", "III", "IV", "V", "VI"];
 
 /// Everything belonging to the current level; cleared between levels.
@@ -50,9 +52,7 @@ pub struct Run {
     pub cash: u32,
     pub lives: u8,
     pub loadout: Loadout,
-    /// Shield layers left; the grafted husk grows them back.
-    pub husk: u8,
-    pub regrow: f32,
+    pub shield: Shield,
     pub bombs: u8,
     pub hull: f32,
     pub breath: f32,
@@ -84,8 +84,7 @@ impl Run {
             cash: 0,
             lives: 3,
             loadout,
-            husk: 0,
-            regrow: HUSK_REGROW,
+            shield: Shield::default(),
             bombs: 2,
             hull: HULL,
             breath: loadout.breath_max(),
@@ -106,7 +105,6 @@ impl Run {
                 *slot = (*slot).max(o.kit.min(item.max()));
             }
         }
-        run.husk = run.loadout.husk;
         run.cash = o.nectar;
         if let Some(cue) = o.at {
             run.next_row = run.here().rows.iter().position(|r| r.cues.contains(&cue)).unwrap_or(0);
@@ -145,6 +143,7 @@ impl Run {
         self.outro = None;
         self.waves.clear();
         self.hull = HULL;
+        self.shield = Shield::default();
     }
 }
 
@@ -170,9 +169,6 @@ pub struct Hull;
 
 #[derive(Component)]
 struct Mount(Item);
-
-#[derive(Component)]
-struct Husk;
 
 #[derive(Component)]
 pub struct Shot {
@@ -236,6 +232,22 @@ struct Valve(f32);
 #[derive(Component)]
 struct TurretGun(f32);
 
+/// Follows the ship with its mouth, swells, and spits.
+#[derive(Component)]
+struct Spitter {
+    /// Until the next shot. Below [`SPIT_TELL`] it has made up its mind.
+    cd: f32,
+    /// Direction of the mouth, in radians.
+    aim: f32,
+    left: u32,
+    /// Recoil, 1 right after a shot.
+    kick: f32,
+}
+
+/// The glow that gathers in front of a spitter's mouth.
+#[derive(Component)]
+struct Charge;
+
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Pickup {
     Cash(u32),
@@ -249,8 +261,9 @@ struct Loose {
     age: f32,
 }
 
+/// Damage, and where it came from.
 #[derive(Message)]
-pub struct HitPlayer(pub f32);
+pub struct HitPlayer(pub f32, pub Vec2);
 /// Damage that no shield and no moment of grace helps against.
 const CRUSHED: f32 = f32::INFINITY;
 
@@ -276,9 +289,9 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (keep_pace, fly, spend_breath, fire, arms::laser, arms::throw_bomb, arms::blasts, arms::drones, arms::regrow_husk, dress_ship).chain(),
-                (scroll, valves, flyers, turrets).chain(),
-                (home, move_shots, shots_vs_world, crumble, ram).chain(),
+                (keep_pace, fly, spend_breath, fire, arms::laser, arms::throw_bomb, arms::blasts, arms::drones, shield::switch, shield::glow, dress_ship).chain(),
+                (scroll, valves, flyers, turrets, spitters).chain(),
+                (home, move_shots, whirl, shots_vs_world, crumble, ram).chain(),
                 (take_hits, bury_the_dead, pickups, respawn, outro).chain(),
             )
                 .chain()
@@ -319,7 +332,8 @@ fn spawn_player(commands: &mut Commands, art: &Art, invuln: f32) {
             Visibility::default(),
             children![
                 (PointLight { color: Color::srgb(1.0, 0.72, 0.42), intensity: 160_000.0, range: 9.0, ..default() }, Transform::from_xyz(0.0, 0.6, 2.4)),
-                (Husk, NotShadowCaster, Mesh3d(art.sphere.clone()), MeshMaterial3d(art.bubble.clone()), Transform::from_scale(Vec3::new(1.75, 1.95, 1.2)), Visibility::Hidden),
+                shield::veil(art),
+                shield::shine(),
             ],
         ))
         .with_children(|p| {
@@ -394,7 +408,7 @@ fn fly(
         p.caught = 0.0;
     } else if p.caught > 0.12 {
         p.caught = 0.0;
-        hits.write(HitPlayer(CRUSHED));
+        hits.write(HitPlayer(CRUSHED, pos));
         toast.write(Toast::small("CRUSHED"));
     }
     t.translation = pos.extend(0.0);
@@ -483,27 +497,20 @@ fn fire(
     }
 }
 
-/// Shows what has been bought, the husk bubble, and post-hit flicker.
+/// Shows what has been bought, and post-hit flicker.
 fn dress_ship(
     run: Res<Run>,
     clock: Res<Clock>,
     player: Query<&Player>,
-    mut mounts: Query<(&Mount, &mut Visibility), (Without<Hull>, Without<Husk>)>,
-    mut hull: Query<&mut Visibility, (With<Hull>, Without<Husk>)>,
-    mut husk: Query<(&mut Visibility, &mut Transform), With<Husk>>,
+    mut mounts: Query<(&Mount, &mut Visibility), Without<Hull>>,
+    mut hull: Query<&mut Visibility, With<Hull>>,
 ) {
     let mut loadout = run.loadout;
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     for (m, mut v) in &mut mounts {
         v.set_if_neq(show(loadout.slot(m.0).is_some_and(|l| *l > 0)));
     }
-    husk.iter_mut().for_each(|(mut v, mut t)| {
-        v.set_if_neq(show(run.husk > 0));
-        // Thicker shields sit wider, and all of them breathe.
-        let k = 0.94 + 0.07 * run.husk as f32 + 0.02 * (clock.t_real * 3.0).sin();
-        t.scale = Vec3::new(1.75, 1.95, 1.2) * k;
-    });
-    let blink = player.single().is_ok_and(|p| p.invuln > 0.0) && (clock.t_real * 14.0).sin() < -0.2;
+    let blink = player.single().is_ok_and(|p| p.invuln > JOLT) && (clock.t_real * 14.0).sin() < -0.2;
     hull.iter_mut().for_each(|mut v| {
         v.set_if_neq(show(!blink));
     });
@@ -577,8 +584,9 @@ fn spawn_cell(commands: &mut Commands, art: &Art, cell: Cell, region: usize, x: 
     let block = || Solid { half: Vec2::splat(CELL / 2.0), active: true };
     match cell {
         Cell::Open => {}
-        Cell::Wall | Cell::Turret => {
-            let model = WALLS[region.min(WALLS.len() - 1)][fastrand::usize(..2)];
+        Cell::Wall | Cell::Turret | Cell::Gun => {
+            let models = WALLS[region.min(WALLS.len() - 1)];
+            let model = models[fastrand::usize(..models.len())];
             // Quarter turns hide the repetition between the two blocks.
             let turned = at.with_rotation(Quat::from_rotation_z(fastrand::u8(..4) as f32 * std::f32::consts::FRAC_PI_2));
             commands.spawn((LevelThing, Fixed, block(), art.model(model), turned));
@@ -586,6 +594,12 @@ fn spawn_cell(commands: &mut Commands, art: &Art, cell: Cell, region: usize, x: 
                 commands.spawn((
                     LevelThing, Fixed, Enemy::new(Kind::Bloom, grit), TurretGun(1.0 + fastrand::f32()), art.model("bloom"),
                     Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(1.25)),
+                ));
+            } else if cell == Cell::Gun {
+                commands.spawn((
+                    LevelThing, Fixed, Enemy::new(Kind::Spitter, grit), Spitter { cd: 1.2 + 1.6 * fastrand::f32(), aim: -std::f32::consts::FRAC_PI_2, left: spit(region).shots, kick: 0.0 },
+                    art.model(GUNS[region.min(GUNS.len() - 1)]), Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(SPITTER)),
+                    children![(Charge, NotShadowCaster, art.foe(Kind::Spitter.ammo(region).unwrap_or(Ammo::Thorn)), Transform::from_xyz(0.0, -1.75, 0.95).with_rotation(Quat::from_rotation_z(std::f32::consts::PI)).with_scale(Vec3::ZERO))],
                 ));
             }
         }
@@ -613,14 +627,88 @@ fn valves(clock: Res<Clock>, mut q: Query<(&mut Transform, &mut Solid, &Valve)>)
     }
 }
 
-fn turrets(mut commands: Commands, clock: Res<Clock>, run: Res<Run>, art: Res<Art>, mut q: Query<(&Transform, &mut TurretGun)>, mut sfx: MessageWriter<Sfx>) {
+fn turrets(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    run: Res<Run>,
+    art: Res<Art>,
+    player: Query<&Transform, With<Player>>,
+    mut q: Query<(&Transform, &mut TurretGun)>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let ship = player.single().map_or(0.0, |t| t.translation.x);
     for (t, mut g) in &mut q {
         g.0 -= clock.dt;
         let at = t.translation.truncate();
-        if g.0 <= 0.0 && at.y < HALF_H && at.y > -HALF_H * 0.6 {
-            g.0 = 2.6 - 0.14 * run.level as f32;
-            ring(&mut commands, &art, at, 8 + run.level as u32, 4.6, clock.t, Glow::Violet);
+        if g.0 <= 0.0 && at.y < HALF_H && at.y > -HALF_H * 0.6 && (at.x - ship).abs() < EARSHOT {
+            g.0 = 2.9 - 0.14 * run.level as f32;
+            let n = 8 + run.level as u32;
+            for i in 0..n {
+                let d = Vec2::from_angle(clock.t + i as f32 / n as f32 * std::f32::consts::TAU);
+                foe_shot(&mut commands, &art, at + d * clear_of_block(d), d * 4.6, Ammo::Petal);
+            }
             sfx.write(Sfx("thud"));
+        }
+    }
+}
+
+const SPITTER: f32 = 1.25;
+
+/// Spitters turn towards the ship, and shoot when no wall is in the way.
+fn spitters(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    run: Res<Run>,
+    art: Res<Art>,
+    player: Query<&Transform, (With<Player>, Without<Spitter>, Without<Charge>)>,
+    solids: Query<(&Transform, &Solid), (Without<Spitter>, Without<Charge>)>,
+    mut q: Query<(&mut Transform, &mut Spitter, &Children), Without<Charge>>,
+    mut glows: Query<&mut Transform, With<Charge>>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let rules = spit(run.level);
+    let Some(ammo) = Kind::Spitter.ammo(run.level) else { return };
+    let ship = player.single().ok().map(|t| t.translation.truncate());
+    for (mut t, mut g, children) in &mut q {
+        let at = t.translation.truncate();
+        g.kick *= (-7.0 * clock.dt).exp();
+        if g.cd >= SPIT_TELL {
+            let Some(ship) = ship else { continue };
+            let off = Vec2::from_angle(g.aim).angle_to(ship - at);
+            g.aim += off.clamp(-SPIT_TURN * clock.dt, SPIT_TURN * clock.dt);
+            g.cd -= clock.dt;
+            let ready = || {
+                let open = solids.iter().filter(|(_, s)| s.active).all(|(st, s)| {
+                    let block = st.translation.truncate();
+                    block.distance_squared(at) < 1.0 || !line_crosses_box(at, ship, block, s.half)
+                });
+                off.abs() < 0.2 && may_spit(at, ship) && open
+            };
+            if g.cd < SPIT_TELL && !ready() {
+                g.cd = SPIT_TELL;
+            }
+        } else {
+            g.cd -= clock.dt;
+            if g.cd <= 0.0 {
+                let d = Vec2::from_angle(g.aim);
+                foe_shot(&mut commands, &art, at + d * clear_of_block(d), d * rules.speed, ammo);
+                sfx.write(Sfx("spit"));
+                g.kick = 1.0;
+                g.left -= 1;
+                g.cd = SPIT_GAP;
+                if g.left == 0 {
+                    (g.left, g.cd) = (rules.shots, rules.wait);
+                }
+            }
+        }
+        // It draws breath before it spits, and shrinks with each shot.
+        let swell = if g.cd < SPIT_TELL { 1.0 - g.cd / SPIT_TELL } else { 0.0 };
+        t.rotation = Quat::from_rotation_z(g.aim + std::f32::consts::FRAC_PI_2);
+        t.scale = SPITTER * vec3(1.0 + 0.16 * swell + 0.10 * g.kick, 1.0 - 0.10 * swell - 0.20 * g.kick, 1.0 + 0.16 * swell);
+        for c in children {
+            if let Ok(mut glow) = glows.get_mut(*c) {
+                glow.scale = Vec3::splat(1.1 * swell);
+            }
         }
     }
 }
@@ -684,24 +772,25 @@ fn flyers(
         }
         let v = 6.6 + 0.4 * run.level as f32;
         let aim = (target - at).normalize_or(Vec2::NEG_Y);
+        let Some(ammo) = en.kind.ammo(run.level) else { continue };
         f.cd = match en.kind {
             Kind::Moth => {
-                foe_shot(&mut commands, &art, at, aim * v, Glow::Ruby);
+                foe_shot(&mut commands, &art, at, aim * v, ammo);
                 2.8 - 0.18 * run.level as f32
             }
             Kind::Dangler => {
                 for a in [-0.28, 0.0, 0.28] {
-                    foe_shot(&mut commands, &art, at, Vec2::from_angle(a).rotate(aim) * v, Glow::Ruby);
+                    foe_shot(&mut commands, &art, at, Vec2::from_angle(a).rotate(aim) * v, ammo);
                 }
                 2.4
             }
             Kind::Puffball => {
-                ring(&mut commands, &art, at, 6 + run.level as u32, 5.0, f.age, Glow::Violet);
+                ring(&mut commands, &art, at, 6 + run.level as u32, 5.0, f.age, ammo);
                 2.2
             }
             Kind::Gourd => {
                 for a in [-0.45, -0.15, 0.15, 0.45] {
-                    foe_shot(&mut commands, &art, at, Vec2::from_angle(a).rotate(Vec2::NEG_Y) * v, Glow::Ruby);
+                    foe_shot(&mut commands, &art, at, Vec2::from_angle(a).rotate(Vec2::NEG_Y) * v, ammo);
                 }
                 1.9
             }
@@ -710,21 +799,42 @@ fn flyers(
     }
 }
 
-pub fn foe_shot(commands: &mut Commands, art: &Art, at: Vec2, vel: Vec2, glow: Glow) {
+/// How an enemy's shot turns on its way.
+#[derive(Component)]
+pub struct Whirl(pub Ammo);
+
+/// Turns a model that points up the screen into the direction of flight.
+fn heading(vel: Vec2) -> Quat {
+    Quat::from_rotation_z(vel.to_angle() - std::f32::consts::FRAC_PI_2)
+}
+
+fn whirl(clock: Res<Clock>, mut q: Query<(&mut Transform, &Shot, &Whirl)>) {
+    for (mut t, s, w) in &mut q {
+        if let Some(spin) = w.0.spin() {
+            t.rotate_local_z(spin * clock.dt);
+        } else {
+            // It rocks rather than turning over, because its glowing side is on top.
+            let (far, fast) = w.0.rock();
+            t.rotation = heading(s.vel) * Quat::from_rotation_y(far * (s.life * fast).sin());
+        }
+    }
+}
+
+pub fn foe_shot(commands: &mut Commands, art: &Art, at: Vec2, vel: Vec2, ammo: Ammo) {
     commands.spawn((
         LevelThing,
         NotShadowCaster,
         Shot { vel, damage: 12.0, radius: 0.20, foe: true, homing: false, splash: 0.0, life: 9.0 },
-        Mesh3d(art.orb.clone()),
-        art.glow(glow),
-        Transform::from_translation(at.extend(0.3)),
+        Whirl(ammo),
+        art.foe(ammo),
+        Transform::from_translation(at.extend(0.3)).with_rotation(heading(vel) * Quat::from_rotation_z(if ammo.spin().is_some() { fastrand::f32() * 6.0 } else { 0.0 })),
     ));
 }
 
-pub fn ring(commands: &mut Commands, art: &Art, at: Vec2, n: u32, speed: f32, phase: f32, glow: Glow) {
+pub fn ring(commands: &mut Commands, art: &Art, at: Vec2, n: u32, speed: f32, phase: f32, ammo: Ammo) {
     for i in 0..n {
         let a = phase + i as f32 / n as f32 * std::f32::consts::TAU;
-        foe_shot(commands, art, at, Vec2::from_angle(a) * speed, glow);
+        foe_shot(commands, art, at, Vec2::from_angle(a) * speed, ammo);
     }
 }
 
@@ -778,7 +888,7 @@ fn shots_vs_world(
             if let Ok((pt, _)) = player.single()
                 && pt.translation.truncate().distance(at) < 0.42 + s.radius
             {
-                hits.write(HitPlayer(s.damage));
+                hits.write(HitPlayer(s.damage, at));
                 commands.entity(e).despawn();
                 continue;
             }
@@ -823,6 +933,15 @@ fn shots_vs_world(
                 p.0 -= s.damage;
                 commands.entity(se).insert_if_new(Flash(0.05));
             }
+            // What grows on the block feels it.
+            let on_it = |t: &Transform| t.translation.truncate().distance_squared(st.translation.truncate()) < 1.0;
+            if !s.foe
+                && let Some((ge, _, mut gun)) = enemies.iter_mut().find(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt))
+            {
+                gun.hp -= s.damage;
+                commands.entity(ge).insert_if_new(Flash(0.05));
+                sfx.write(Sfx("hit"));
+            }
             boom.write(Boom::spark(at, if s.foe { Glow::Ruby } else { Glow::Amber }));
             commands.entity(e).despawn();
             continue 'shots;
@@ -851,7 +970,7 @@ fn ram(clock: Res<Clock>, player: Query<(&Transform, &Player)>, mut enemies: Que
     for (et, mut e) in &mut enemies {
         if e.hp > 0.0 && et.translation.truncate().distance(t.translation.truncate()) < e.radius + 0.55 {
             if p.invuln <= 0.0 {
-                hits.write(HitPlayer(e.kind.stats().contact));
+                hits.write(HitPlayer(e.kind.stats().contact, et.translation.truncate()));
             }
             if !e.armored {
                 e.hp -= 30.0 * clock.real;
@@ -865,9 +984,12 @@ fn take_hits(
     mut hits: MessageReader<HitPlayer>,
     mut run: ResMut<Run>,
     mut q: Query<(Entity, &Transform, &mut Player)>,
+    mut veil: Query<&mut Veil>,
     mut shake: ResMut<Shake>,
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
+    mut toast: MessageWriter<Toast>,
+    mut say: MessageWriter<Say>,
 ) {
     let Ok((e, t, mut p)) = q.single_mut() else {
         hits.clear();
@@ -879,15 +1001,24 @@ fn take_hits(
         if (p.invuln > 0.0 && !crushed) || run.outro.is_some() {
             continue;
         }
-        p.invuln = 0.9;
-        shake.0 = (shake.0 + 0.6).min(1.0);
-        run.regrow = HUSK_REGROW;
-        if run.husk > 0 && !crushed {
-            run.husk -= 1;
-            boom.write(Boom::spark(at, Glow::Moon));
+        let level = run.loadout.husk;
+        if !crushed && run.shield.takes(h.0, level) {
+            p.invuln = JOLT;
+            veil.iter_mut().for_each(|mut v| v.strike(h.1 - at));
+            shake.0 = (shake.0 + 0.3).min(1.0);
+            boom.write(Boom::spark(at, Glow::Amber));
             sfx.write(Sfx("lance"));
+            if run.shield.burst {
+                p.invuln = 0.9;
+                boom.write(Boom::new(at, 1.3));
+                toast.write(Toast::small("SHIELD OVERHEATED"));
+                say.write(Say("overheat".into()));
+                sfx.write(Sfx("hiss"));
+            }
             continue;
         }
+        p.invuln = 0.9;
+        shake.0 = (shake.0 + 0.6).min(1.0);
         if !run.god {
             run.hull = (run.hull - h.0).max(0.0);
         }
@@ -898,6 +1029,7 @@ fn take_hits(
             shake.0 = 1.0;
             commands.entity(e).despawn();
             run.lives = run.lives.saturating_sub(1);
+            info!("ship lost in region {} at row {} of {}", run.level + 1, run.next_row, run.here().rows.len());
             run.respawn = Some(1.8);
             break;
         }
@@ -1008,10 +1140,10 @@ fn pickups(
                         say.write(Say::upgrade(Item::Repair, run.loadout));
                         "CAPSULE: LIFE".into()
                     }
-                    5 | 6 if run.husk == 0 => {
-                        run.husk = 1;
-                        say.write(Say("husk_1".into()));
-                        "CAPSULE: SHIELD".into()
+                    5 | 6 if run.shield.heat > 0.3 => {
+                        run.shield = Shield::default();
+                        say.write(Say("shield".into()));
+                        "CAPSULE: COLD SHIELD".into()
                     }
                     7 if run.bombs < BOMB_MAX => {
                         run.bombs += 1;
@@ -1054,7 +1186,7 @@ fn respawn(
         return;
     }
     run.hull = HULL;
-    run.husk = run.loadout.husk;
+    run.shield = Shield::default();
     run.bombs = run.bombs.max(1);
     run.breath = run.loadout.breath_max();
     shots.iter().filter(|(_, s)| s.foe).for_each(|(e, _)| commands.entity(e).despawn());
@@ -1072,6 +1204,7 @@ fn outro(
     mut next: ResMut<NextState<Screen>>,
 ) {
     for d in down.read() {
+        info!("{} of region {} beaten", if d.guardian { "guardian" } else { "boss" }, run.level + 1);
         for (e, t, _) in shots.iter().filter(|(.., s)| s.foe) {
             boom.write(Boom::spark(t.translation.truncate(), Glow::Teal));
             commands.entity(e).despawn();

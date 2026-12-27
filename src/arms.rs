@@ -1,5 +1,5 @@
 //! Grafted equipment that is more than a stream of shots: the laser, bombs,
-//! drones and the shield that grows back.
+//! and drones.
 
 use bevy::{light::NotShadowCaster, prelude::*};
 
@@ -9,7 +9,7 @@ use crate::{
     audio::Sfx,
     controls::Controls,
     design::*,
-    fx::{Boom, Toast},
+    fx::Boom,
     play::{Enemy, Flash, LevelThing, Player, Run, Scab, Shot, Solid, player_shot},
     scene::Shake,
 };
@@ -72,7 +72,7 @@ pub(crate) fn laser(
     let wall = solids
         .iter()
         .filter(|(_, st, s, _)| s.active && (st.translation.x - nose.x).abs() < s.half.x && st.translation.y + s.half.y > nose.y)
-        .map(|(e, st, s, _)| (e, st.translation.y - s.half.y))
+        .map(|(e, st, s, _)| (e, st.translation.y - s.half.y, st.translation.truncate()))
         .min_by(|a, b| a.1.total_cmp(&b.1));
     let end = wall.map_or(HALF_H + 1.0, |w| w.1).clamp(nose.y, HALF_H + 1.0);
     let hurt = laser_dps(level) * dt;
@@ -83,7 +83,9 @@ pub(crate) fn laser(
     }
     for (e, et, mut en) in &mut enemies {
         let p = et.translation;
-        if en.hp <= 0.0 || p.y < nose.y || p.y - en.radius > end || (p.x - nose.x).abs() > en.radius + width {
+        // The beam stops at the edge of a block, but burns what grows on it.
+        let feels_it = en.kind.rooted() && wall.is_some_and(|w| w.1 < HALF_H && w.2.distance_squared(p.truncate()) < 1.0);
+        if en.hp <= 0.0 || (!feels_it && (p.y < nose.y || p.y - en.radius > end || (p.x - nose.x).abs() > en.radius + width)) {
             continue;
         }
         if !en.armored {
@@ -94,7 +96,7 @@ pub(crate) fn laser(
             boom.write(Boom::spark(vec2(nose.x, p.y - en.radius * 0.6), Glow::Moon));
         }
     }
-    if let Some((e, y)) = wall
+    if let Some((e, y, _)) = wall
         && y <= HALF_H
     {
         if let Ok((_, _, _, Some(mut scab))) = solids.get_mut(e) {
@@ -257,22 +259,5 @@ pub(crate) fn drones(
                 en.hp -= 9.0 * clock.real;
             }
         }
-    }
-}
-
-// --- shield ------------------------------------------------------------------
-
-/// A grafted husk grows its layers back while nothing hits the ship.
-pub(crate) fn regrow_husk(clock: Res<Clock>, mut run: ResMut<Run>, mut toast: MessageWriter<Toast>, mut sfx: MessageWriter<Sfx>) {
-    if run.husk >= run.loadout.husk || run.respawn.is_some() {
-        run.regrow = HUSK_REGROW;
-        return;
-    }
-    run.regrow -= clock.dt;
-    if run.regrow <= 0.0 {
-        run.regrow = HUSK_REGROW;
-        run.husk += 1;
-        toast.write(Toast::small("SHIELD REGROWN"));
-        sfx.write(Sfx("power"));
     }
 }

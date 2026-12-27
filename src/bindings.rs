@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-pub const ACTIONS: [&str; 7] = ["UP", "DOWN", "LEFT", "RIGHT", "FIRE", "BOMB", "HOLD BREATH"];
+pub const ACTIONS: [&str; 8] = ["UP", "DOWN", "LEFT", "RIGHT", "FIRE", "BOMB", "HOLD BREATH", "SHIELD"];
 /// Places in `ACTIONS` and in `Keys`.
 pub const UP: usize = 0;
 pub const DOWN: usize = 1;
@@ -11,8 +11,21 @@ pub const RIGHT: usize = 3;
 pub const FIRE: usize = 4;
 pub const BOMB: usize = 5;
 pub const BREATH: usize = 6;
-/// The controller flies with the stick, so only the last three actions have a button.
-pub const PAD_ACTIONS: usize = 3;
+pub const SHIELD: usize = 7;
+/// The controller flies with the stick, so only the last four actions have a button.
+pub const PAD_ACTIONS: usize = 4;
+
+/// Ready-made layouts for the controller: a name, the buttons for fire, bomb, breath and shield, and what it is like.
+/// The first one is the usual one.
+pub const LAYOUTS: [(&str, Pad, &str); 4] = {
+    use GamepadButton::*;
+    [
+        ("CLASSIC", [South, RightTrigger, LeftTrigger, LeftTrigger2], "The thumb fires, the fingers do the rest."),
+        ("TRIGGERS", [RightTrigger2, RightTrigger, LeftTrigger2, LeftTrigger], "Fire on the right trigger, breath on the left."),
+        ("ONE THUMB", [South, North, West, East], "Everything under your right thumb."),
+        ("LEFT-HANDED", [LeftTrigger2, LeftTrigger, RightTrigger2, RightTrigger], "The left hand fires while you fly with the right stick."),
+    ]
+};
 
 /// A key by its place on the keyboard, and the letter printed on it if that is known.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -99,11 +112,11 @@ pub fn assignable(code: KeyCode) -> bool {
 
 pub const fn default_keys() -> Keys {
     use KeyCode::*;
-    [Bind::new(KeyW), Bind::new(KeyS), Bind::new(KeyA), Bind::new(KeyD), Bind::new(Space), Bind::new(KeyB), Bind::new(ShiftLeft)]
+    [Bind::new(KeyW), Bind::new(KeyS), Bind::new(KeyA), Bind::new(KeyD), Bind::new(Space), Bind::new(KeyB), Bind::new(ShiftLeft), Bind::new(KeyE)]
 }
 
 pub const fn default_pad() -> Pad {
-    [GamepadButton::South, GamepadButton::RightTrigger, GamepadButton::LeftTrigger]
+    LAYOUTS[0].1
 }
 
 /// Gives `new` to one action. An action that had it before gets the old one in return,
@@ -163,6 +176,17 @@ mod tests {
     }
 
     #[test]
+    fn every_layout_can_be_flown() {
+        for (i, (name, pad, _)) in LAYOUTS.iter().enumerate() {
+            for (n, b) in pad.iter().enumerate() {
+                assert!(!pad[..n].contains(b), "{name} uses {b:?} twice");
+                assert_ne!(button_name(*b, true), "?", "{name}: {b:?} has no name");
+            }
+            assert!(LAYOUTS[..i].iter().all(|l| l.1 != *pad), "{name} is there twice");
+        }
+    }
+
+    #[test]
     fn menu_keys_stay_free() {
         use KeyCode::*;
         for k in [ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Enter, Escape, Tab, Backspace, KeyM, F2] {
@@ -180,6 +204,6 @@ mod tests {
         assert_eq!((keys[BOMB].code, keys[FIRE].code), (KeyCode::Space, KeyCode::KeyB), "again changes nothing");
         let mut pad = default_pad();
         assign(&mut pad, 0, GamepadButton::RightTrigger2, |a, b| a == b);
-        assert_eq!(pad, [GamepadButton::RightTrigger2, GamepadButton::RightTrigger, GamepadButton::LeftTrigger]);
+        assert_eq!(pad, [GamepadButton::RightTrigger2, GamepadButton::RightTrigger, GamepadButton::LeftTrigger, GamepadButton::LeftTrigger2]);
     }
 }

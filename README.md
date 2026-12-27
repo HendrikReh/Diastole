@@ -46,10 +46,11 @@ Developed and tested on macOS 27.3 with an M4 Pro.
 
 | | Keyboard | Mouse | PS5 controller |
 | --- | --- | --- | --- |
-| Fly | Arrow keys or W, A, S, D | Move it | Left stick or D-pad |
+| Fly | Arrow keys or W, A, S, D | Move it | Either stick or D-pad |
 | Fire, hold for rapid fire | Space | Left button | ✕ |
 | Bomb | B | Middle button | R1 |
 | Hold your breath | Left Shift | Right button | L1 |
+| Shield on and off | E | Side button | L2 |
 | Pause | Esc | | Options |
 | Choose, back | Enter, Esc | Click | ✕, ○ |
 | Give an upgrade back | Backspace | | □ |
@@ -58,10 +59,24 @@ Developed and tested on macOS 27.3 with an M4 Pro.
 Connect the controller with a USB cable, before or during the game. Bluetooth and controllers from other makers should work
 as well, but nobody has tried yet.
 
-**Upgrades.** The Grafter’s Hollow opens twice in every region, halfway and after the boss. It sells a stronger gun, a
-spread, a rear gun, rockets, a laser, drones, bombs, a shield that grows back, a faster engine, more breath, repairs and
+The table shows the Classic layout. Settings, Controller has three more, and your own if you change a button:
+
+| | Fire | Bomb | Hold your breath | Shield |
+| --- | --- | --- | --- | --- |
+| Classic | ✕ | R1 | L1 | L2 |
+| Triggers | R2 | R1 | L2 | L1 |
+| One Thumb | ✕ | △ | □ | ○ |
+| Left-Handed | L2 | L1 | R2 | R1 |
+
+**Upgrades.** The Grafter’s Hollow opens twice in every region, halfway and after the boss, and four
+keepers take turns behind the bench. They look worse than they are. The Hollow sells a stronger gun, a
+spread, a rear gun, rockets, a laser, drones, bombs, a stronger shield, a faster engine, more breath, repairs and
 lives, each with a picture, and shows on your ship what you are about to buy. Give an upgrade back and you get half of
 its price. Shooting down a whole formation leaves a capsule with a random gift, sometimes a gun level.
+
+**The shield** is there from the start and keeps off whatever hits it. Every hit heats it up, and its colour shows how hot
+it is: blue, green, amber, red. It cools only while it is switched off. Let it get too hot and it bursts, and stays away
+until it is cold. Every upgrade lets it take more hits and cool faster.
 
 **Walls** push the ship along. If it has nowhere left to go, between a wall and the edge of the picture, it is crushed.
 
@@ -74,7 +89,7 @@ its price. Shooting down a whole formation leaves a capsule with a random gift, 
 - volumes for music, effects and the voice that announces regions, bosses and upgrades
 - the game speed, from 75 to 200 percent. Every point counts as many times as the game is fast
 - god mode: nothing harms the ship and every upgrade is free, but the flight does not count for the high scores
-- the sensitivity of the mouse, and which key or button does what
+- the sensitivity of the mouse, the layout of the controller, and which key or button does what
 
 **About** on the title screen has the version, and a button that copies what a bug report needs.
 
@@ -86,7 +101,8 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | --- | --- |
 | `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |
 | `assets/levels/` | The six regions as text files. [How they work](assets/levels/README.md) |
-| `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs, drones and shield |
+| `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs and drones |
+| `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |
 | `src/boss.rs` | Guardians and bosses |
 | `src/scene.rs` | Camera, light, water, fog and the land of each region |
 | `src/art.rs`, `src/fx.rs` | Models and materials; explosions and sparks |

@@ -130,7 +130,12 @@ fn look(theme: Theme) -> Look {
             sky: 1000.0,
             land: "land_desert",
             liquid: Liquid::None,
-            props: &[("skeleton", 2, -13.2, (1.0, 1.15)), ("bg_cactus", 7, -15.6, (0.6, 1.0)), ("bg_skull", 3, -14.6, (0.7, 1.2))],
+            props: &[
+                ("bones_hunter", 1, -13.2, (1.0, 1.1)), ("bones_flyer", 1, -14.2, (0.95, 1.05)), ("bones_longneck", 1, -13.4, (0.95, 1.05)),
+                ("bones_plated", 1, -14.0, (1.05, 1.2)), ("bones_swimmer", 1, -13.6, (0.95, 1.05)), ("bones_horned", 1, -13.2, (1.1, 1.2)),
+                ("bg_cactus", 6, -15.6, (0.6, 1.0)), ("bg_skull", 1, -14.6, (0.7, 1.0)), ("bg_frill", 1, -14.6, (0.8, 1.1)),
+                ("bg_ribs", 2, -14.6, (0.7, 1.0)), ("bg_nest", 2, -15.2, (0.6, 0.9)), ("bg_shell", 2, -15.0, (0.7, 1.1)),
+            ],
             clouds: 4,
             mist: Color::srgba(1.0, 0.70, 0.40, 0.16),
             motes: Glow::Amber,
@@ -327,11 +332,15 @@ fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>,
             Err(e) => warn!("no tangents for the water plane: {e}"),
         }
     }
+    // Great skeletons follow one another, left and right in turn, so that each comes by before the first returns.
+    let fossils = look.props.iter().filter(|p| p.0.starts_with("bones_")).count();
+    let mut found = 0;
     for &(model, count, depth, (lo, hi)) in look.props {
-        let span = if model == "skeleton" { 104.0 } else { 78.0 };
+        let fossil = model.starts_with("bones_");
+        let span = if fossil { 25.0 * fossils as f32 } else { 78.0 };
         // The second half stands further out to the sides.
         for i in 0..count * 2 {
-            let flank = i >= count && !matches!(model, "skeleton" | "bg_vine");
+            let flank = i >= count && !fossil && model != "bg_vine";
             if i >= count && !flank {
                 break;
             }
@@ -341,9 +350,12 @@ fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>,
             let mut t = Transform::from_xyz(side * (2.0 + rng.f32() * 13.0), y, depth + rng.f32() * 0.8)
                 .with_rotation(Quat::from_rotation_z(rng.f32() * std::f32::consts::TAU))
                 .with_scale(Vec3::splat(lo + (hi - lo) * rng.f32()));
-            if model == "skeleton" {
-                t.translation.x = side * 9.0;
-                t.rotation = Quat::from_rotation_z(side * 0.22 + if i % 2 == 0 { 0.0 } else { std::f32::consts::PI });
+            if fossil {
+                let side = if found % 2 == 0 { -1.0 } else { 1.0 };
+                t.translation.x = side * (9.0 + 2.0 * rng.f32());
+                t.translation.y = (found as f32 + 0.25 * rng.f32()) * 25.0 - span / 2.0;
+                t.rotation = Quat::from_rotation_z((rng.f32() - 0.5) * 1.1 + if rng.bool() { std::f32::consts::PI } else { 0.0 });
+                found += 1;
             } else if model == "bg_vine" {
                 t.translation.x = side * (21.0 + rng.f32() * 3.0);
                 t.rotation = Quat::from_rotation_z((rng.f32() - 0.5) * 0.7);
@@ -351,7 +363,7 @@ fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>,
             if flank {
                 t.translation.x += side * 14.0;
             }
-            commands.spawn((Backdrop, art.model(model), t, Drift { rate: if depth > -10.0 { 1.12 } else { 1.0 }, span, scatter: !flank && !matches!(model, "skeleton" | "bg_vine") }));
+            commands.spawn((Backdrop, art.model(model), t, Drift { rate: if depth > -10.0 { 1.12 } else { 1.0 }, span, scatter: !flank && !fossil && model != "bg_vine" }));
         }
     }
     let puff = (look.clouds > 0).then(|| meshes.add(Rectangle::new(1.0, 1.0)));
@@ -539,7 +551,7 @@ impl Painter<'_, '_> {
             base_color_texture: Some(self.art.picture(picture)),
             unlit: true,
             fog_enabled: false,
-            alpha_mode: if picture == "hollow" { AlphaMode::Opaque } else { AlphaMode::Blend },
+            alpha_mode: if picture.starts_with("hollow") { AlphaMode::Opaque } else { AlphaMode::Blend },
             ..default()
         });
         let mesh = self.meshes.add(Rectangle::from_size(half * 2.0));
@@ -594,14 +606,14 @@ fn aim_camera(
     t.translation = lean.extend(CAM_Z) + jolt;
     t.look_at(jolt * 0.6, Vec3::Y);
     // Slowed time splits the light at the edges of the lens and lets them glow like the breath bar.
-    let held = if clock.scale < 0.9 { 1.0 } else { 0.0 };
-    let want = if clock.scale < 0.9 { 0.012 } else { 0.0 } + s * 0.01;
+    let held = if clock.want_slow { 1.0 } else { 0.0 };
+    let want = 0.012 * held + s * 0.01;
     let ease = 1.0 - (-9.0 * dt).exp();
     fringe.intensity += (want - fringe.intensity) * ease;
     let (dark, teal) = (Vec3::ZERO, vec3(0.005, 0.20, 0.17));
-    let c = rim.color.to_linear().to_vec3();
-    rim.color = LinearRgba::from_vec3(c + (dark.lerp(teal, held) - c) * ease).into();
     rim.intensity += (0.45 + 0.15 * held - rim.intensity) * ease;
     // Low is a narrow rim: the shots to dodge stay as clear as before.
     rim.smoothness += (5.0 - 4.5 * held - rim.smoothness) * ease;
+    // The colour waits for the rim to be narrow, or it would flood the picture for a moment.
+    rim.color = LinearRgba::from_vec3(dark.lerp(teal, ((1.6 - rim.smoothness) / 1.0).clamp(0.0, 1.0))).into();
 }

@@ -12,7 +12,7 @@ use bevy::{
 
 use crate::{
     Options, Screen,
-    bindings::{BOMB, BREATH, Bind, DOWN, FIRE, LEFT, RIGHT, UP},
+    bindings::{BOMB, BREATH, Bind, DOWN, FIRE, LEFT, RIGHT, SHIELD, UP},
     design::{COLS, HALF_H, HALF_W, circle_vs_box, column_x},
     play::{Enemy, Pickup, Player, Run, Shot, Solid},
     settings::Settings,
@@ -27,6 +27,8 @@ pub struct Controls {
     pub slow: bool,
     /// True for one frame.
     pub bomb: bool,
+    /// Switches the shield over. True for one frame.
+    pub shield: bool,
     // Menu edges, true for one frame.
     pub up: bool,
     pub down: bool,
@@ -72,6 +74,7 @@ fn read(
         fire: keys.pressed(key(FIRE)),
         slow: keys.pressed(key(BREATH)),
         bomb: keys.just_pressed(key(BOMB)),
+        shield: keys.just_pressed(key(SHIELD)),
         up: hit(&[ArrowUp, key(UP)]),
         down: hit(&[ArrowDown, key(DOWN)]),
         left: hit(&[ArrowLeft, key(LEFT)]),
@@ -86,21 +89,24 @@ fn read(
         c.fire |= clicks.pressed(MouseButton::Left);
         c.slow |= clicks.pressed(MouseButton::Right);
         c.bomb |= clicks.just_pressed(MouseButton::Middle);
+        c.shield |= clicks.any_just_pressed([MouseButton::Back, MouseButton::Forward]);
     }
     let mut lean = Vec2::ZERO;
     for p in &pads {
         use GamepadButton::*;
-        let stick = p.left_stick();
-        if stick.length() > 0.18 {
+        // Either stick flies, for the hand that has no buttons to press.
+        let stick = [p.left_stick(), p.right_stick()].into_iter().find(|s| s.length() > 0.18).unwrap_or_default();
+        if stick != Vec2::ZERO {
             c.dir = stick;
             lean = stick;
         } else if p.dpad() != Vec2::ZERO {
             c.dir = p.dpad();
         }
-        let [fire, bomb, breath] = settings.pad;
+        let [fire, bomb, breath, shield] = settings.pad;
         c.fire |= p.pressed(fire);
         c.bomb |= p.just_pressed(bomb);
         c.slow |= p.pressed(breath);
+        c.shield |= p.just_pressed(shield);
         c.up |= p.just_pressed(DPadUp);
         c.down |= p.just_pressed(DPadDown);
         c.left |= p.just_pressed(DPadLeft);
@@ -132,6 +138,7 @@ fn read(
             "back" => c.back = true,
             "pause" => c.pause = true,
             "bomb" => c.bomb = true,
+            "shield" => c.shield = true,
             // Any other key goes in where the real ones do, to try out assigning it.
             _ => match Bind::read(what) {
                 Some(k) => {
@@ -219,6 +226,10 @@ fn autopilot(
     out.slow = near >= 3 && run.breath > 0.4;
     // Bombs are for being cornered.
     out.bomb = near >= 5 && run.bombs > 0;
+    // The shield cools while nothing comes this way.
+    let s = run.shield;
+    let calm = !shots.iter().any(|(st, sh)| sh.foe && st.translation.truncate().distance(me) < 7.0);
+    out.shield |= if s.on { calm && s.heat > 0.3 } else { !s.burst && (s.heat == 0.0 || !calm) };
 }
 
 /// In flight the mouse belongs to the ship. In menus it is a pointer again.

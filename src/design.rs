@@ -1,6 +1,6 @@
 //! Pure game design data and maths: no Bevy systems, so all of it is unit-tested.
 
-use bevy::math::{Vec2, vec2};
+use bevy::math::{Vec2, Vec3, vec2, vec3};
 
 /// Half-extents of the playfield in world units. A 16:9 window shows 23.1 to each side.
 pub const HALF_W: f32 = 22.0;
@@ -25,6 +25,7 @@ pub enum Kind {
     Puffball,
     Gourd,
     Bloom,
+    Spitter,
     Matron,
     Bud,
     Sac,
@@ -56,7 +57,8 @@ impl Kind {
             Kind::Puffball => s("puffball", 8.0, 0.90, 160, 15, 20.0),
             Kind::Gourd => s("gourd", 26.0, 1.05, 300, 40, 35.0),
             Kind::Bloom => s("bloom", 10.0, 0.90, 200, 20, 15.0),
-            Kind::Matron => s("matron", 150.0, 1.30, 3000, 150, 30.0),
+            Kind::Spitter => s("gun_jungle", 12.0, 1.0, 250, 20, 15.0),
+            Kind::Matron => s("matron_jungle", 150.0, 1.30, 3000, 150, 30.0),
             Kind::Bud => s("bud", 26.0, 0.75, 400, 25, 25.0),
             Kind::Sac => s("sac", 26.0, 0.75, 500, 25, 20.0),
             Kind::MawCore => s("mawcore", 170.0, 1.40, 8000, 250, 35.0),
@@ -77,8 +79,33 @@ impl Kind {
             Kind::Puffball => "puffballs",
             Kind::Gourd => "armoured gourds",
             Kind::Bloom => "bloom turrets",
+            Kind::Spitter => "spitters on the walls",
             _ => "something large",
         }
+    }
+
+    /// What it throws in a region. Every kind has its own, so that a shot tells where it came from.
+    pub fn ammo(self, region: usize) -> Option<Ammo> {
+        let region = region.min(5);
+        Some(match self {
+            Kind::Moth => Ammo::Scale,
+            Kind::Dangler => Ammo::Drop,
+            Kind::Puffball => Ammo::Spore,
+            Kind::Gourd => Ammo::Pip,
+            Kind::Bloom => Ammo::Petal,
+            Kind::Spitter => [Ammo::Thorn, Ammo::Toadstool, Ammo::Jelly, Ammo::Fang, Ammo::Icicle, Ammo::Cinder][region],
+            Kind::Matron => Ammo::Stamen(region),
+            Kind::Bud => Ammo::Bud(region),
+            Kind::MawCore | Kind::Sac => if region == 0 { Ammo::Trap } else { Ammo::Pearl },
+            Kind::CapCore | Kind::Puff => if region == 1 { Ammo::Gill } else { Ammo::Frost },
+            Kind::HeartCore | Kind::Club => if region == 3 { Ammo::Bone } else { Ammo::Clot },
+            Kind::Spore | Kind::Dart => return None,
+        })
+    }
+
+    /// Grows on an obstacle. Shots that strike the block hurt what grows on it.
+    pub fn rooted(self) -> bool {
+        matches!(self, Kind::Bloom | Kind::Spitter)
     }
 
     fn parse(s: &str) -> Option<Kind> {
@@ -91,6 +118,98 @@ impl Kind {
             "gourd" => Kind::Gourd,
             _ => return None,
         })
+    }
+}
+
+/// What enemies throw. Guardians throw the same two things in the colour of their region.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Ammo {
+    Scale,
+    Drop,
+    Spore,
+    Pip,
+    Petal,
+    Thorn,
+    Toadstool,
+    Jelly,
+    Fang,
+    Icicle,
+    Cinder,
+    Stamen(usize),
+    Bud(usize),
+    Trap,
+    Gill,
+    Pearl,
+    Bone,
+    Frost,
+    Clot,
+    /// The heavy one that bursts.
+    Seed,
+}
+
+impl Ammo {
+    pub const MODELS: [&str; 20] = [
+        "scale", "drop", "spore", "pip", "petal", "thorn", "toadstool", "jelly", "fang", "icicle",
+        "cinder", "stamen", "bud", "trap", "gill", "pearl", "bone", "frost", "clot", "seed",
+    ];
+
+    pub fn model(self) -> &'static str {
+        match self {
+            Ammo::Scale => "scale",
+            Ammo::Drop => "drop",
+            Ammo::Spore => "spore",
+            Ammo::Pip => "pip",
+            Ammo::Petal => "petal",
+            Ammo::Thorn => "thorn",
+            Ammo::Toadstool => "toadstool",
+            Ammo::Jelly => "jelly",
+            Ammo::Fang => "fang",
+            Ammo::Icicle => "icicle",
+            Ammo::Cinder => "cinder",
+            Ammo::Stamen(_) => "stamen",
+            Ammo::Bud(_) => "bud",
+            Ammo::Trap => "trap",
+            Ammo::Gill => "gill",
+            Ammo::Pearl => "pearl",
+            Ammo::Bone => "bone",
+            Ammo::Frost => "frost",
+            Ammo::Clot => "clot",
+            Ammo::Seed => "seed",
+        }
+    }
+
+    /// The region whose colour it takes on.
+    pub fn tinted(self) -> Option<usize> {
+        match self {
+            Ammo::Stamen(r) | Ammo::Bud(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// Turns per second, in radians, for what spins flat. The others point where they fly.
+    pub fn spin(self) -> Option<f32> {
+        match self {
+            Ammo::Spore => Some(5.5),
+            Ammo::Pip => Some(7.5),
+            Ammo::Petal => Some(-9.0),
+            Ammo::Gill => Some(1.6),
+            Ammo::Pearl => Some(-4.5),
+            Ammo::Bone => Some(8.5),
+            Ammo::Frost => Some(-2.5),
+            Ammo::Clot => Some(1.2),
+            Ammo::Seed => Some(4.0),
+            _ => None,
+        }
+    }
+
+    /// How far one that points ahead rocks about its axis, and how fast. A wing scale flutters, a jellyfish drifts.
+    pub fn rock(self) -> (f32, f32) {
+        match self {
+            Ammo::Scale => (1.0, 11.0),
+            Ammo::Drop => (0.25, 7.0),
+            Ammo::Jelly => (0.45, 3.0),
+            _ => (0.55, 5.0),
+        }
     }
 }
 
@@ -212,6 +331,8 @@ pub enum Cell {
     Wall,
     /// A wall with a bloom turret on it.
     Turret,
+    /// A wall with a spitter on it, which aims at the ship.
+    Gun,
     /// Smashable resin plug, hides nectar.
     Scab,
     /// A valve that opens and closes with the heartbeat.
@@ -256,6 +377,7 @@ pub fn parse_level(src: &str) -> Result<Level, String> {
                 '.' => Ok(Cell::Open),
                 '#' => Ok(Cell::Wall),
                 'b' => Ok(Cell::Turret),
+                'c' => Ok(Cell::Gun),
                 '=' => Ok(Cell::Scab),
                 's' => Ok(Cell::Valve),
                 '$' => Ok(Cell::Stash),
@@ -315,8 +437,10 @@ pub fn forecast(rows: &[Row]) -> (Vec<Kind>, bool) {
                 Cue::Guardian => {}
             }
         }
-        if row.cells.contains(&Cell::Turret) && !kinds.contains(&Kind::Bloom) {
-            kinds.push(Kind::Bloom);
+        for (cell, kind) in [(Cell::Turret, Kind::Bloom), (Cell::Gun, Kind::Spitter)] {
+            if row.cells.contains(&cell) && !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
         }
     }
     (kinds, rear)
@@ -325,6 +449,81 @@ pub fn forecast(rows: &[Row]) -> (Vec<Kind>, bool) {
 /// Centre x of a map column.
 pub fn column_x(col: usize) -> f32 {
     (col as f32 - (COLS as f32 - 1.0) / 2.0) * CELL
+}
+
+// --- what grows on the obstacles ---------------------------------------------
+
+/// How the spitters of a region shoot.
+pub struct Spit {
+    /// Seconds between two bursts.
+    pub wait: f32,
+    pub shots: u32,
+    pub speed: f32,
+}
+
+/// A spitter swells for this long before it shoots and no longer turns: time to step aside.
+pub const SPIT_TELL: f32 = 0.65;
+/// Between the shots of one burst.
+pub const SPIT_GAP: f32 = 0.17;
+/// How fast a spitter turns, in radians per second.
+pub const SPIT_TURN: f32 = 2.0;
+
+pub fn spit(level: usize) -> Spit {
+    let l = level as f32;
+    Spit { wait: 3.2 - 0.2 * l, shots: 1 + level as u32 / 2, speed: 6.4 + 0.4 * l }
+}
+
+/// Spitters shoot at a ship below them, neither at point-blank range nor across the whole field.
+pub fn may_spit(gun: Vec2, ship: Vec2) -> bool {
+    gun.y < HALF_H - 0.5 && gun.y - ship.y > 2.0 && gun.distance(ship) > 5.0 && (gun.x - ship.x).abs() < EARSHOT
+}
+
+/// How far from the middle of a block a shot has to start to be clear of it.
+pub fn clear_of_block(dir: Vec2) -> f32 {
+    (CELL / 2.0 + 0.4) / dir.x.abs().max(dir.y.abs()).max(0.1)
+}
+
+// --- the great attacks of the bosses -----------------------------------------
+
+/// Below this share of its core's life a boss gets furious.
+pub const FURY: f32 = 0.45;
+/// Half the width of the gap in a tide.
+pub const TIDE_GAP: f32 = 3.0;
+/// Seconds between two walls of the tide, and how fast they come down.
+pub const TIDE_EVERY: f32 = 1.35;
+pub const TIDE_SPEED: f32 = 5.4;
+
+/// The columns of a wall of shots across the whole field, with one gap around `gap`.
+pub fn tide(gap: f32) -> Vec<f32> {
+    let n = 29;
+    (0..n).map(|i| (i as f32 / (n - 1) as f32 * 2.0 - 1.0) * (HALF_W - 0.3)).filter(|x| (x - gap).abs() > TIDE_GAP).collect()
+}
+
+/// Where the next gap opens: far enough to have to move, near enough to get there. `roll` is random, 0 to 1.
+pub fn next_gap(gap: f32, roll: f32) -> f32 {
+    let step = 4.0 + 5.0 * (roll * 2.0).fract();
+    let edge = HALF_W - TIDE_GAP - 1.0;
+    let to = gap + if roll < 0.5 { step } else { -step };
+    if to.abs() > edge { gap - (to - gap) } else { to }.clamp(-edge, edge)
+}
+
+/// Seeds of frost that wait in a ring around the ship and then close in. Two neighbours are missing, `roll` says which.
+pub fn cage(ship: Vec2, roll: f32) -> Vec<(Vec2, Vec2)> {
+    let n = 14;
+    let open = (roll * n as f32) as usize;
+    (0..n)
+        .filter(|i| *i != open % n && *i != (open + 1) % n)
+        .map(|i| Vec2::from_angle(i as f32 / n as f32 * std::f32::consts::TAU))
+        .map(|d| (ship + d * CAGE_R, -d))
+        .filter(|(at, _)| at.x.abs() < HALF_W && at.y.abs() < HALF_H)
+        .collect()
+}
+pub const CAGE_R: f32 = 8.0;
+
+/// How far a boss's ray is from hitting: the distance between the ship and a line that starts at `from`.
+pub fn off_the_ray(from: Vec2, angle: f32, ship: Vec2) -> f32 {
+    let (d, to) = (Vec2::from_angle(angle), ship - from);
+    if to.dot(d) < 0.0 { to.length() } else { d.perp_dot(to).abs() }
 }
 
 // --- the ship and the shop ---------------------------------------------------
@@ -356,8 +555,71 @@ pub const BOMB_REACH: f32 = 9.5;
 pub const BOMB_DAMAGE: f32 = 45.0;
 /// Seconds one laser burst lasts, and how often one comes.
 pub const LASER_BURN: f32 = 0.55;
-/// Seconds without a hit until a shield layer grows back.
-pub const HUSK_REGROW: f32 = 12.0;
+
+/// The shield every ship has, switched on and off at will. On, it takes whatever hits, and each hit heats it. Off, it
+/// cools. Too hot, it bursts and stays off until it is cold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shield {
+    /// From 0 to 1.
+    pub heat: f32,
+    pub on: bool,
+    pub burst: bool,
+}
+
+impl Default for Shield {
+    fn default() -> Self {
+        Self { heat: 0.0, on: true, burst: false }
+    }
+}
+
+/// Damage that heats a cold shield all the way. An upgrade makes it stronger, and it cools faster as well.
+pub fn shield_soak(level: u8) -> f32 {
+    [34.0, 46.0, 58.0, 72.0][level.min(3) as usize]
+}
+
+/// Seconds from burst to cold.
+pub fn shield_cooling(level: u8) -> f32 {
+    [16.0, 12.0, 9.0, 6.5][level.min(3) as usize]
+}
+
+/// The colours a shield goes through from cold to bursting, evenly spaced: ice, dew, honey, ember, blood.
+pub const SHIELD_TINTS: [Vec3; 5] = [vec3(0.04, 0.42, 1.0), vec3(0.05, 0.90, 0.62), vec3(1.0, 0.66, 0.07), vec3(1.0, 0.22, 0.015), vec3(1.0, 0.03, 0.01)];
+
+pub fn shield_tint(heat: f32) -> Vec3 {
+    let at = heat.clamp(0.0, 1.0) * (SHIELD_TINTS.len() - 1) as f32;
+    let i = (at as usize).min(SHIELD_TINTS.len() - 2);
+    SHIELD_TINTS[i].lerp(SHIELD_TINTS[i + 1], at - i as f32)
+}
+
+impl Shield {
+    /// Switches it over, unless it has burst and is not cold yet.
+    pub fn toggle(&mut self) -> bool {
+        self.on ^= !self.burst;
+        !self.burst
+    }
+
+    /// Whether it kept a hit from the ship. The one that makes it burst is still kept off.
+    pub fn takes(&mut self, damage: f32, level: u8) -> bool {
+        if !self.on {
+            return false;
+        }
+        self.heat = (self.heat + damage / shield_soak(level)).min(1.0);
+        self.burst = self.heat >= 1.0;
+        self.on = !self.burst;
+        true
+    }
+
+    /// Cools it while it is off, and says so at the moment a burst one can be used again.
+    pub fn cool(&mut self, dt: f32, level: u8) -> bool {
+        if self.on {
+            return false;
+        }
+        self.heat = (self.heat - dt / shield_cooling(level)).max(0.0);
+        let back = self.burst && self.heat == 0.0;
+        self.burst &= !back;
+        back
+    }
+}
 
 pub fn laser_cycle(level: u8) -> f32 {
     1.35 - 0.15 * level as f32
@@ -413,7 +675,7 @@ impl Item {
             Item::Burrs => "They circle you, shoot along and stop shots.",
             Item::Sap => "Faster, sharper flight.",
             Item::Breath => "Slow time for longer.",
-            Item::Husk => "Each layer takes a hit, then grows back.",
+            Item::Husk => "Your shield takes more hits before it bursts, and cools faster.",
             Item::Bomb => "Clears every shot and hits all around.",
             Item::Repair => "Heals you completely.",
             Item::Life => "One more life.",
@@ -570,9 +832,32 @@ pub fn circle_vs_box(p: Vec2, r: f32, center: Vec2, half: Vec2) -> Option<Vec2> 
     Some(if out.x < out.y { vec2(d.x.signum() * (out.x + r), 0.0) } else { vec2(0.0, d.y.signum() * (out.y + r)) })
 }
 
+/// Does the straight line from `a` to `b` cross a box?
+pub fn line_crosses_box(a: Vec2, b: Vec2, center: Vec2, half: Vec2) -> bool {
+    let (from, way) = (a - center, b - a);
+    let (mut near, mut far) = (0.0_f32, 1.0_f32);
+    for i in 0..2 {
+        if way[i].abs() < 1e-5 {
+            if from[i].abs() > half[i] {
+                return false;
+            }
+            continue;
+        }
+        let (t0, t1) = ((-half[i] - from[i]) / way[i], (half[i] - from[i]) / way[i]);
+        near = near.max(t0.min(t1));
+        far = far.min(t0.max(t1));
+    }
+    near <= far
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stops ships and shots.
+    fn is_block(c: Cell) -> bool {
+        matches!(c, Cell::Wall | Cell::Turret | Cell::Gun)
+    }
 
     #[test]
     fn built_in_levels_parse_and_have_the_expected_beats() {
@@ -590,7 +875,7 @@ mod tests {
     fn every_row_can_be_passed() {
         for l in levels() {
             for (i, r) in l.rows.iter().enumerate() {
-                let open = r.cells.iter().any(|c| !matches!(c, Cell::Wall | Cell::Turret));
+                let open = r.cells.iter().any(|c| !is_block(*c));
                 assert!(open, "{} row {i} is sealed", l.title);
             }
         }
@@ -599,7 +884,7 @@ mod tests {
     /// Flood-fills the map from the first row so no route can strand the player.
     #[test]
     fn no_lane_is_a_dead_end() {
-        let solid = |c: Cell| matches!(c, Cell::Wall | Cell::Turret);
+        let solid = is_block;
         for l in levels() {
             for (i, w) in l.rows.windows(2).enumerate() {
                 for c in 0..COLS {
@@ -685,6 +970,139 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_shield_heats_up_and_cools_down() {
+        for level in 0..=3 {
+            let mut s = Shield::default();
+            // The shot that makes it burst is still kept off, the next one gets through.
+            let shots = 1 + (0..20).take_while(|_| s.takes(12.0, level) && !s.burst).count();
+            assert_eq!(shots, [3, 4, 5, 6][level as usize], "every upgrade takes one more ordinary shot");
+            assert!(s.burst && !s.takes(12.0, level), "a burst shield keeps nothing off");
+            let mut t = 0.0;
+            while !s.cool(0.05, level) {
+                assert!(!s.toggle() && !s.on, "not before it is cold");
+                t += 0.05;
+            }
+            assert!((t - shield_cooling(level)).abs() < 0.2, "level {level} took {t}");
+            assert!(s.toggle() && s.takes(12.0, level) && s.heat < 0.5, "back to full strength");
+        }
+        assert!((1..=3).all(|l| shield_cooling(l) < shield_cooling(l - 1) - 2.0), "every upgrade is felt");
+    }
+
+    #[test]
+    fn the_shield_cools_only_while_it_is_off() {
+        let mut s = Shield::default();
+        assert!(s.on && s.takes(12.0, 0), "a new ship has it on");
+        let hot = s.heat;
+        assert!(!s.cool(5.0, 0) && s.heat == hot, "on, it stays as hot as it is");
+        assert!(s.toggle() && !s.takes(12.0, 0), "off, it keeps nothing off");
+        s.cool(1.0, 0);
+        assert!(s.heat < hot && s.heat > 0.0);
+        assert!(s.toggle() && s.on && s.takes(1.0, 0), "it can be used again at any time while it has not burst");
+    }
+
+    #[test]
+    fn the_shield_shows_its_heat() {
+        let (cold, hot) = (shield_tint(0.0), shield_tint(1.0));
+        assert!(cold.z > cold.x && hot.x > hot.z, "blue is cold and red is hot");
+        // Every hit from an ordinary shot can be seen.
+        assert!((0..=2).all(|i| shield_tint(i as f32 * 0.35).distance(shield_tint((i + 1) as f32 * 0.35)) > 0.25));
+    }
+
+    #[test]
+    fn every_enemy_throws_something_of_its_own() {
+        use std::collections::HashMap;
+        // Parts of one boss share what they throw. Everything else must be told apart.
+        let shooters = |region: usize| {
+            let big = [Kind::MawCore, Kind::CapCore, Kind::MawCore, Kind::HeartCore, Kind::CapCore, Kind::HeartCore][region];
+            [Kind::Moth, Kind::Dangler, Kind::Puffball, Kind::Gourd, Kind::Bloom, Kind::Spitter, Kind::Matron, Kind::Bud, big]
+        };
+        let mut seen: HashMap<Ammo, (Kind, usize)> = HashMap::new();
+        for region in 0..6 {
+            for kind in shooters(region) {
+                let ammo = kind.ammo(region).unwrap_or_else(|| panic!("{kind:?} throws nothing"));
+                assert!(Ammo::MODELS.contains(&ammo.model()));
+                // The common ones come in every region, and stay the same.
+                let common = kind.ammo(0) == kind.ammo(5);
+                let who = (kind, if common { 0 } else { region });
+                assert_eq!(*seen.entry(ammo).or_insert(who), who, "{ammo:?} is thrown by two");
+            }
+        }
+    }
+
+    /// What shoots from an obstacle has to be within reach of a straight shot, and there must not be too much of it.
+    #[test]
+    fn guns_are_fair() {
+        let gun = |c: &Cell| matches!(c, Cell::Turret | Cell::Gun);
+        let mut before = 0;
+        for level in levels() {
+            for (i, row) in level.rows.iter().enumerate() {
+                for c in (0..COLS).filter(|c| gun(&row.cells[*c])) {
+                    assert!(matches!(level.rows[i - 1].cells[c], Cell::Open | Cell::Stash), "{} row {i} column {c}: no shot reaches this gun", level.title);
+                }
+                let seen: usize = level.rows[i.saturating_sub(5)..=i].iter().map(|r| r.cells.iter().filter(|c| gun(c)).count()).sum();
+                assert!(seen <= 6, "{} row {i}: {seen} guns on one screen", level.title);
+            }
+            let spitters = level.rows.iter().flat_map(|r| r.cells).filter(|c| *c == Cell::Gun).count();
+            assert!(spitters >= before.max(6), "{}: only {spitters} spitters, fewer than before", level.title);
+            before = spitters;
+        }
+    }
+
+    /// Whoever sees a spitter swell can get out of the way, even with the slowest ship.
+    #[test]
+    fn spitters_leave_time_to_step_aside() {
+        for level in 0..6 {
+            let s = spit(level);
+            let time = SPIT_TELL + (5.0 - CELL / 2.0) / s.speed;
+            assert!(time * Loadout::default().speed() > 4.0 * SHIP_R, "region {level}");
+            assert!(s.wait > SPIT_TELL + s.shots as f32 * SPIT_GAP + 0.8, "region {level}: no pause between bursts");
+        }
+        assert!(may_spit(vec2(0.0, 8.0), vec2(3.0, -5.0)));
+        for (gun, ship) in [(vec2(0.0, -8.0), vec2(0.0, -5.0)), (vec2(0.0, -2.0), vec2(1.0, -5.0)), (vec2(-18.0, 5.0), vec2(10.0, -8.0)), (vec2(0.0, 14.0), vec2(0.0, 0.0))] {
+            assert!(!may_spit(gun, ship), "{gun} shoots at {ship}");
+        }
+    }
+
+    /// In 0.1.0 every shot of a turret ended in the block that the turret stood on.
+    #[test]
+    fn shots_start_clear_of_the_block() {
+        for i in 0..64 {
+            let d = Vec2::from_angle(i as f32 / 64.0 * std::f32::consts::TAU);
+            assert!(circle_vs_box(d * clear_of_block(d), 0.2, Vec2::ZERO, Vec2::splat(CELL / 2.0)).is_none(), "{d}");
+        }
+    }
+
+    #[test]
+    fn great_attacks_leave_a_way_out() {
+        let mut gap = 0.0;
+        for i in 0..200 {
+            let row = tide(gap);
+            assert!(row.windows(2).all(|w| w[1] - w[0] < 2.0 || (w[0] < gap && w[1] > gap)), "a second gap at {gap}");
+            assert!(!row.iter().any(|x| (x - gap).abs() < TIDE_GAP), "the gap at {gap} is closed");
+            let next = next_gap(gap, (i as f32 * 0.618).fract());
+            assert!(next.abs() + TIDE_GAP <= HALF_W, "{next} is outside the field");
+            assert!((next - gap).abs() / Loadout::default().speed() < TIDE_EVERY * 0.75, "from {gap} to {next} is too far");
+            gap = next;
+        }
+        let shots = cage(Vec2::ZERO, 0.4);
+        assert_eq!(shots.len(), 12);
+        let gaps = |i: usize| shots[i].0.distance(shots[(i + 1) % shots.len()].0);
+        assert!((0..shots.len()).all(|i| gaps(i) > 2.0 * SHIP_R + 1.0));
+        assert!((0..shots.len()).any(|i| gaps(i) > 7.0), "nowhere to run");
+        assert!(off_the_ray(Vec2::ZERO, 0.0, vec2(5.0, 2.0)) == 2.0 && off_the_ray(Vec2::ZERO, 0.0, vec2(-5.0, 0.0)) == 5.0);
+    }
+
+    #[test]
+    fn walls_give_cover() {
+        let block = |x, y| (vec2(x, y), Vec2::splat(2.0));
+        let hit = |a, b, (c, h)| line_crosses_box(a, b, c, h);
+        assert!(hit(vec2(0.0, 8.0), vec2(0.0, -8.0), block(0.0, 0.0)));
+        assert!(hit(vec2(-6.0, 6.0), vec2(6.0, -6.0), block(1.0, 0.0)));
+        assert!(!hit(vec2(0.0, 8.0), vec2(0.0, 3.0), block(0.0, 0.0)));
+        assert!(!hit(vec2(-6.0, 6.0), vec2(6.0, 5.0), block(0.0, 0.0)));
     }
 
     #[test]

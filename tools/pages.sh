@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Takes every picture and the film for the project page from the game itself, into pages/assets.
-# Opens the game some twenty times, takes six minutes and must not be covered by another window.
+# Opens the game some twenty times and takes six minutes. Its windows may be covered, and the screen may be locked.
 # Every flight is different, so look at shots/pages afterwards, change the numbers below and run it with --encode.
 # With names, such as "boss-4 shop", it takes only those again.
 set -e
@@ -34,24 +34,24 @@ if [[ $1 != --encode ]]; then
   take shop 1 --level 4 --at shop --kit 1 --nectar 1480 --press 2:accept,4:right,4.4:right,4.8:right,7:down --quit-after 9
   take scores 1 --press 2:down,2.4:accept --quit-after 9
   take title 1 --size 3400x2000 --bare --press 60:down --quit-after 6
-  take film-1 0 --demo --god --bare --level 1 --kit 3 --size 1280x720 --quit-after 12
-  take film-4 0 --demo --god --bare --level 4 --at boss --kit 2 --size 1280x720 --quit-after 10
-  take film-6 0 --demo --god --bare --level 6 --kit 3 --size 1280x720 --quit-after 12
+  take film-1 0 --demo --god --bare --level 1 --kit 2 --size 1280x720 --quit-after 32
+  take film-4 0 --demo --god --bare --level 4 --at boss --kit 2 --size 1280x720 --quit-after 18
+  take film-6 0 --demo --god --bare --level 6 --kit 2 --size 1280x720 --quit-after 32
 fi
 
-pic region-1/14 jungle 1440; pic region-2/14 swamp 1440; pic region-3/14 reef 1440
-pic region-4/14 desert 1440; pic region-5/14 mountains 1440; pic region-6/14 lava 1440
-pic boss-1/24 sunmaw 900 1350x900+0+0; pic boss-2/9 palecap 900 1350x900+0+0; pic boss-3/14 lotus 900 1350x900+0+0
-pic boss-4/16 oldbones 900 1350x900+0+0; pic boss-5/16 frostbloom 900 1350x900+0+0; pic boss-6/16 heart 900 1350x900+0+0
-pic breath/46 breath 1440; pic shop/6 shop 1440; pic scores/7 scores 1440
+pic region-1/27 jungle 1440; pic region-2/25 swamp 1440; pic region-3/17 reef 1440
+pic region-4/19 desert 1440; pic region-5/19 mountains 1440; pic region-6/27 lava 1440
+pic boss-1/29 sunmaw 900 1620x1080+150+0; pic boss-2/17 palecap 900 1620x1080+150+0; pic boss-3/19 lotus 900 1620x1080+150+0
+pic boss-4/19 oldbones 900 1620x1080+150+0; pic boss-5/19 frostbloom 900 1620x1080+150+0; pic boss-6/19 heart 900 1620x1080+150+0
+pic breath/54 breath 1440; pic shop/6 shop 1440; pic scores/7 scores 1440
 
 # Jungle, desert, lava. The last clip fades into the first, so the film can loop.
 clip() { print -- "-framerate 30 -start_number $2 -i $s/film-$1/shot-%04d.png" }
-ffmpeg -y -v error ${=$(clip 1 120)} ${=$(clip 4 120)} ${=$(clip 6 120)} ${=$(clip 1 105)} -filter_complex "
+ffmpeg -y -v error ${=$(clip 1 435)} ${=$(clip 4 230)} ${=$(clip 6 700)} ${=$(clip 1 420)} -filter_complex "
   [0]trim=end_frame=150,setpts=PTS-STARTPTS[a];[1]trim=end_frame=150,setpts=PTS-STARTPTS[b];[2]trim=end_frame=150,setpts=PTS-STARTPTS[c];[3]trim=end_frame=15,setpts=PTS-STARTPTS[d];
   [a][b]xfade=duration=0.4:offset=4.6[ab];[ab][c]xfade=duration=0.4:offset=9.2[abc];[abc][d]xfade=duration=0.4:offset=13.8,scale=1280:-2:flags=lanczos,format=yuv420p" \
   -c:v libx264 -preset slow -crf 26 -movflags +faststart -an $out/flight.mp4
-magick "$s/film-1/shot-0120.png" -resize 1280x -quality 82 $out/flight.webp
+magick "$s/film-1/shot-0435.png" -resize 1280x -quality 82 $out/flight.webp
 
 # Lines of the announcer, in a format every browser plays.
 for line in $(grep -o 'data-line="[a-z0-9_]*"' pages/index.html | cut -d'"' -f2); do
@@ -59,7 +59,7 @@ for line in $(grep -o 'data-line="[a-z0-9_]*"' pages/index.html | cut -d'"' -f2)
 done
 
 # What a link to the page looks like when shared.
-magick "$s/film-4/shot-0230.png" -resize 1200x -gravity center -crop 1200x630+0+0 +repage \
+magick "$s/film-4/shot-0360.png" -resize 1200x -gravity center -crop 1200x630+0+0 +repage \
   \( -size 1200x630 'gradient:rgba(8,12,8,0)-rgba(8,12,8,0.92)' \) -composite \
   -gravity southwest -fill '#f1ecda' -font '/System/Library/Fonts/Avenir Next Condensed.ttc' -pointsize 140 -annotate +56+84 'DIASTOLE' \
   -fill '#ffb84d' -font '/System/Library/Fonts/Avenir Next.ttc' -pointsize 32 -annotate +62+48 'Fly between two heartbeats, over a living world.' \

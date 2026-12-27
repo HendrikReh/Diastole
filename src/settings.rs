@@ -9,7 +9,7 @@ use bevy::{
 
 use crate::{
     Options,
-    bindings::{self, ACTIONS, Bind, FIRE, Keys, Pad},
+    bindings::{self, ACTIONS, Bind, FIRE, Keys, LAYOUTS, Pad},
 };
 
 pub const LOUDEST: u8 = 10;
@@ -48,11 +48,13 @@ pub struct Settings {
     pub mouse: u8,
     pub keys: Keys,
     pub pad: Pad,
+    /// The buttons the player last chose one by one. They stay on offer next to the ready-made layouts.
+    pub own: Option<Pad>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { display: Display::default(), graphics: Graphics::default(), music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad() }
+        Self { display: Display::default(), graphics: Graphics::default(), music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None }
     }
 }
 
@@ -106,7 +108,7 @@ impl Settings {
                 _ => format!("Every point counts {} times.", self.pace()),
             }),
             ("DIFFICULTY", "GOD MODE", if self.god { "ON" } else { "OFF" }.into(), "No harm, and every graft is free. Earns no high score.".into()),
-            ("CONTROLS", "MOUSE SENSITIVITY", if self.mouse == 0 { "OFF".into() } else { self.mouse.to_string() }, "Left button fires, right holds breath, middle throws a bomb.".into()),
+            ("CONTROLS", "MOUSE SENSITIVITY", if self.mouse == 0 { "OFF".into() } else { self.mouse.to_string() }, "Left button fires, right holds breath, middle throws a bomb, side switches the shield.".into()),
         ]
     }
 
@@ -129,6 +131,29 @@ impl Settings {
         }
     }
 
+    /// Name of the controller layout in use, and a word about it.
+    pub fn layout(&self) -> (&'static str, &'static str) {
+        LAYOUTS.iter().find(|l| l.1 == self.pad).map_or(("YOUR OWN", "The buttons you chose yourself."), |l| (l.0, l.2))
+    }
+
+    pub fn step_layout(&mut self, by: i32) {
+        let all: Vec<Pad> = LAYOUTS.iter().map(|l| l.1).chain(self.own).collect();
+        let i = all.iter().position(|p| *p == self.pad).unwrap_or(0) as i32;
+        self.pad = all[(i + by).rem_euclid(all.len() as i32) as usize];
+    }
+
+    /// Gives one action another button. Unless that happens to be a ready-made layout, it is the player's own from now on.
+    pub fn set_button(&mut self, action: usize, b: GamepadButton) {
+        bindings::assign(&mut self.pad, action, b, |a, b| a == b);
+        self.keep_own();
+    }
+
+    fn keep_own(&mut self) {
+        if LAYOUTS.iter().all(|l| l.1 != self.pad) {
+            self.own = Some(self.pad);
+        }
+    }
+
     fn write(&self) -> String {
         let mut out = format!(
             "display = {}\ngraphics = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
@@ -147,6 +172,9 @@ impl Settings {
         for (a, b) in ACTIONS[FIRE..].iter().zip(&self.pad) {
             out += &format!("button {} = {}\n", a.to_lowercase(), bindings::write_button(*b));
         }
+        if let Some(own) = self.own {
+            out += &format!("own buttons = {}\n", own.map(bindings::write_button).join(" "));
+        }
         out
     }
 
@@ -164,6 +192,10 @@ impl Settings {
                 "speed" => s.speed = v.parse().ok().filter(|v| SPEEDS.contains(v)).unwrap_or(s.speed),
                 "god" => s.god = v == "on",
                 "mouse" => s.mouse = volume(v).unwrap_or(s.mouse),
+                "own buttons" => {
+                    let b: Vec<_> = v.split(' ').filter_map(bindings::read_button).collect();
+                    s.own = Pad::try_from(b).ok().filter(|p| (1..p.len()).all(|i| !p[..i].contains(&p[i])) && LAYOUTS.iter().all(|l| l.1 != *p));
+                }
                 _ => {
                     let action = |name: &str| ACTIONS.iter().position(|a| a.to_lowercase() == name);
                     if let Some((i, k)) = key.strip_prefix("key ").and_then(action).zip(Bind::read(v)) {
@@ -174,6 +206,8 @@ impl Settings {
                 }
             }
         }
+        // Whoever changed buttons before there were layouts keeps them.
+        s.keep_own();
         s
     }
 
@@ -273,7 +307,31 @@ mod tests {
         // A full turn of the keys, which is the hardest order to read back.
         s.keys.rotate_left(1);
         s.pad.rotate_left(1);
+        s.keep_own();
         assert_eq!(Settings::read(&s.write()), s);
+    }
+
+    #[test]
+    fn trying_layouts_never_loses_your_own() {
+        let mut s = Settings::default();
+        assert_eq!(s.layout().0, "CLASSIC");
+        for l in LAYOUTS.iter().cycle().skip(1).take(LAYOUTS.len()) {
+            s.step_layout(1);
+            assert_eq!((s.layout().0, s.pad), (l.0, l.1));
+            assert_eq!(Settings::read(&s.write()), s);
+        }
+        s.set_button(0, GamepadButton::RightTrigger2);
+        let mine = s.pad;
+        assert_eq!(s.layout().0, "YOUR OWN");
+        s.step_layout(1);
+        assert_eq!(s.layout().0, "CLASSIC");
+        let mut s = Settings::read(&s.write());
+        s.step_layout(-1);
+        assert_eq!(s.pad, mine, "still there after a restart");
+        // A file from before there were layouts.
+        let old = Settings::read("button fire = r2\n");
+        assert_eq!((old.layout().0, old.own), ("YOUR OWN", Some(old.pad)));
+        assert_eq!(Settings::read("own buttons = l1 l1 r1 r2").own, None, "one button cannot do two things");
     }
 
     #[test]
