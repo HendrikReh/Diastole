@@ -156,6 +156,7 @@ fn read(
 /// handful of nearby positions by danger, line of fire and loot.
 fn autopilot(
     mut out: ResMut<Controls>,
+    opts: Res<Options>,
     run: Res<Run>,
     player: Query<&Transform, With<Player>>,
     shots: Query<(&Transform, &Shot)>,
@@ -191,7 +192,8 @@ fn autopilot(
             }
             for (st, sh) in shots.iter().filter(|(_, s)| s.foe) {
                 let d = (st.translation.truncate() + sh.vel * step).distance(p);
-                s -= 30.0 * (1.7 - d).max(0.0);
+                s -= 30.0 * (if opts.bold { 1.05 } else { 1.7 } - d).max(0.0);
+                s += if opts.bold { 4.0 * (1.0 - (d - 1.4).abs() * 0.8).max(0.0) } else { 0.0 };
             }
             for (et, e) in &enemies {
                 let d = et.translation.truncate().distance(p) - e.radius;
@@ -229,7 +231,7 @@ fn autopilot(
     // The shield cools while nothing comes this way.
     let s = run.shield;
     let calm = !shots.iter().any(|(st, sh)| sh.foe && st.translation.truncate().distance(me) < 7.0);
-    out.shield |= if s.on { calm && s.heat > 0.3 } else { !s.burst && (s.heat == 0.0 || !calm) };
+    out.shield |= if opts.bold { s.on } else if s.on { calm && s.heat > 0.3 } else { !s.burst && (s.heat == 0.0 || !calm) };
 }
 
 /// In flight the mouse belongs to the ship. In menus it is a pointer again.

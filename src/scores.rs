@@ -26,20 +26,24 @@ const WHEEL: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. ";
 /// Region of a flight that freed the heart.
 const FREED: u8 = 7;
 const FILE: &str = "scores.txt";
+/// Ends the line of a flight under today's rules. Versions that do not know it leave it out of the name.
+const TODAY: &str = "\t+";
 
 /// The world has been keeping score for longer than you have.
 const ELDERS: [(&str, u32, u8); PLACES] = [
-    ("THE HEART", 200_000, 6),
-    ("FROSTBLOOM", 150_000, 5),
-    ("OLD BONES", 110_000, 4),
-    ("THE LOTUS", 80_000, 3),
-    ("PALECAP", 55_000, 2),
-    ("SUNMAW", 38_000, 1),
-    ("MATRON", 25_000, 1),
-    ("GOURD", 15_000, 1),
-    ("MOTH", 8_000, 1),
-    ("SPORE", 3_000, 1),
+    ("THE HEART", 420_000, 6),
+    ("FROSTBLOOM", 300_000, 5),
+    ("OLD BONES", 230_000, 4),
+    ("THE LOTUS", 160_000, 3),
+    ("PALECAP", 100_000, 2),
+    ("SUNMAW", 55_000, 1),
+    ("MATRON", 35_000, 1),
+    ("GOURD", 20_000, 1),
+    ("MOTH", 10_000, 1),
+    ("SPORE", 4_000, 1),
 ];
+/// What they had up to 0.2, when daring was worth nothing. In a table from then they move up.
+const ONCE: [u32; PLACES] = [200_000, 150_000, 110_000, 80_000, 55_000, 38_000, 25_000, 15_000, 8_000, 3_000];
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Entry {
@@ -49,6 +53,8 @@ pub struct Entry {
     region: u8,
     /// Game speed in percent.
     speed: u8,
+    /// Flown before daring multiplied points, up to 0.2, when they were harder to come by.
+    old: bool,
 }
 
 #[derive(Resource)]
@@ -71,10 +77,12 @@ impl Scores {
         let read = |name| settings::file(name).filter(|_| !demo).and_then(|p| std::fs::read_to_string(p).ok());
         let mut s = Scores { table: read(FILE).and_then(|t| parse(&t)).unwrap_or_default(), naming: None, fresh: None, last: String::new(), keep: !demo, age: 0.0, dirty: false };
         if s.table.is_empty() {
-            s.table = ELDERS.map(|(name, score, region)| Entry { name: name.into(), score, region, speed: 100 }).into();
+            s.table = ELDERS.map(|(name, score, region)| Entry { name: name.into(), score, region, speed: 100, old: false }).into();
             // Before there was a table, only the best score was kept.
             if let Some(best) = read("best.txt").and_then(|t| t.trim().parse().ok()) {
-                s.enter(best, 1, 100);
+                if s.enter(best, 1, 100) {
+                    s.fresh.into_iter().for_each(|i| s.table[i].old = true);
+                }
                 s.finish("YOU");
                 s.fresh = None;
             }
@@ -96,7 +104,7 @@ impl Scores {
     /// Puts a flight into the table and waits for its name.
     pub fn enter(&mut self, score: u32, region: u8, speed: u8) -> bool {
         let Some(i) = self.place(score) else { return false };
-        self.table.insert(i, Entry { name: self.last.clone(), score, region, speed });
+        self.table.insert(i, Entry { name: self.last.clone(), score, region, speed, old: false });
         self.table.truncate(PLACES);
         (self.naming, self.fresh) = (Some(i), Some(i));
         self.save();
@@ -112,9 +120,13 @@ impl Scores {
 
     fn save(&self) {
         if self.keep {
-            settings::keep(FILE, &self.table.iter().map(|e| format!("{}\t{}\t{}\t{}\n", e.score, e.region, e.speed, e.name)).collect::<String>());
+            settings::keep(FILE, &self.table.iter().map(line).collect::<String>());
         }
     }
+}
+
+fn line(e: &Entry) -> String {
+    format!("{}\t{}\t{}\t{}{}\n", e.score, e.region, e.speed, e.name, if e.old { "" } else { TODAY })
 }
 
 /// Lines it does not understand are left out.
@@ -124,7 +136,10 @@ fn parse(text: &str) -> Option<Vec<Entry>> {
         let (score, region, speed) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?, f.next()?.parse().ok()?);
         let mut name = String::new();
         f.next()?.chars().for_each(|c| write(&mut name, c));
-        Some(Entry { name, score, region: u8::clamp(region, 1, FREED), speed })
+        // The elders do not fly, so no rule is too old for them.
+        let elder = ELDERS.iter().zip(ONCE).find(|(e, once)| e.0 == name && (score == e.1 || score == *once)).map(|(e, _)| e.1);
+        let old = !l.ends_with(TODAY) && elder.is_none();
+        Some(Entry { name, score: elder.unwrap_or(score), region: u8::clamp(region, 1, FREED), speed, old })
     };
     let mut table: Vec<Entry> = text.lines().filter_map(line).collect();
     table.sort_by_key(|e| std::cmp::Reverse(e.score));
@@ -340,6 +355,9 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
                 });
                 let far = if e.region >= FREED { "HEART FREED" } else { titles.get(e.region as usize - 1).map_or("", |t| t) };
                 r.spawn((text(far, 13.0, if e.region >= FREED { TEAL } else { DIM }, 2.0), Node { flex_grow: 1.0, flex_basis: px(0), ..default() }));
+                if e.old {
+                    r.spawn(text("OLD RULES", 12.0, DIM, 1.0));
+                }
                 if e.speed != 100 {
                     r.spawn(text(format!("SPEED x{}", e.speed as f32 / 100.0), 12.0, DIM, 1.0));
                 }
@@ -391,7 +409,7 @@ mod tests {
     use super::*;
 
     fn table(scores: &[u32]) -> Scores {
-        let table = scores.iter().map(|s| Entry { name: format!("N{s}"), score: *s, region: 1, speed: 100 }).collect();
+        let table = scores.iter().map(|s| Entry { name: format!("N{s}"), score: *s, region: 1, speed: 100, old: false }).collect();
         Scores { table, naming: None, fresh: None, last: String::new(), keep: false, age: 0.0, dirty: false }
     }
 
@@ -402,7 +420,7 @@ mod tests {
         assert_eq!(s.place(0), None, "nothing is not a score");
         assert!(s.enter(600, 2, 150) && s.typing());
         s.finish("SEED ");
-        assert_eq!(s.table[1], Entry { name: "SEED".into(), score: 600, region: 2, speed: 150 });
+        assert_eq!(s.table[1], Entry { name: "SEED".into(), score: 600, region: 2, speed: 150, old: false });
         assert!(!s.typing());
     }
 
@@ -416,7 +434,7 @@ mod tests {
 
     #[test]
     fn the_world_starts_in_order() {
-        assert!(ELDERS.windows(2).all(|w| w[0].1 > w[1].1));
+        assert!(ELDERS.windows(2).all(|w| w[0].1 > w[1].1) && ELDERS.iter().zip(ONCE).all(|(e, once)| e.1 > once));
         assert!(ELDERS.iter().all(|(n, ..)| n.len() <= LONGEST && n.chars().all(|c| WHEEL.contains(c))));
     }
 
@@ -425,6 +443,20 @@ mod tests {
         let t = parse("5\t1\t100\tLOW\nnonsense\n70\t9\t150\tHigh One\n6\t1\t100\n").unwrap();
         assert_eq!(t.iter().map(|e| (e.name.as_str(), e.score, e.region)).collect::<Vec<_>>(), [("HIGH ONE", 70, FREED), ("LOW", 5, 1)]);
         assert_eq!(parse("rubbish"), None);
+    }
+
+    #[test]
+    fn flights_under_old_rules_stay_marked() {
+        // As 0.2 wrote it: a flight, and an elder that nobody has beaten yet. That one goes with the times.
+        let t = parse("90000\t4\t100\tSEED\n80000\t3\t100\tTHE LOTUS\n").unwrap();
+        assert_eq!(t.iter().map(|e| e.old).collect::<Vec<_>>(), [false, true]);
+        assert_eq!((t[0].score, t[1].score), (160_000, 90_000));
+        let mut s = Scores { table: t, ..table(&[]) };
+        s.enter(85_000, 3, 100);
+        s.finish("NEW");
+        let again = parse(&s.table.iter().map(line).collect::<String>()).unwrap();
+        assert_eq!(again, s.table);
+        assert_eq!(again.iter().map(|e| (e.name.as_str(), e.old)).collect::<Vec<_>>(), [("THE LOTUS", false), ("SEED", true), ("NEW", false)]);
     }
 
     #[test]

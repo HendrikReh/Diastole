@@ -78,9 +78,14 @@ its price. Shooting down a whole formation leaves a capsule with a random gift, 
 it is: blue, green, amber, red. It cools only while it is switched off. Let it get too hot and it bursts, and stays away
 until it is cold. Every upgrade lets it take more hits and cool faster.
 
+**Risk pays.** Every shot that just misses you makes all points worth more, up to five times, and twice as fast while the
+shield is off. Any hit ends it, also one that the shield takes, and after a few seconds without a near miss it begins to
+fade. The number next to your score and the violet corona around the ship show how bold you are.
+
 **Walls** push the ship along. If it has nowhere left to go, between a wall and the edge of the picture, it is crushed.
 
 **High scores.** The ten best flights are kept with a name, the region they reached and the game speed.
+Flights from before near misses counted are marked as flown under old rules.
 
 **Settings** are on the title screen and in the pause menu:
 
@@ -103,6 +108,7 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |
 | `assets/levels/` | The six regions as text files. [How they work](assets/levels/README.md) |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs and drones |
+| `src/nerve.rs`, `src/nerve.wesl` | Near misses, and the corona that shows what they are worth |
 | `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |
 | `src/boss.rs` | Guardians and bosses |
 | `src/scene.rs` | Camera, light, water, fog and the land of each region |

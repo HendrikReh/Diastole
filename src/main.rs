@@ -9,6 +9,7 @@ mod boss;
 mod controls;
 mod design;
 mod fx;
+mod nerve;
 mod play;
 mod scene;
 mod scores;
@@ -66,6 +67,8 @@ pub struct Clock {
 pub struct Options {
     /// Let the autopilot play.
     pub demo: bool,
+    /// The autopilot takes risks: it flies close past shots, without the shield.
+    pub bold: bool,
     pub god: bool,
     pub mute: bool,
     pub level: usize,
@@ -105,6 +108,7 @@ impl Options {
 
 const HELP: &str = "DIASTOLE
   --demo              let the autopilot play
+  --bold              the autopilot flies close past shots and without the shield, for points
   --level <1-6>       start on a level
   --god               take no hull damage
   --mute              start silent
@@ -128,6 +132,7 @@ fn options() -> Result<Options, String> {
         let number = |v: String| v.parse::<f32>().map_err(|_| format!("not a number: {v}"));
         match a.as_str() {
             "--demo" => o.demo = true,
+            "--bold" => (o.demo, o.bold) = (true, true),
             "--god" => o.god = true,
             "--mute" => o.mute = true,
             "--level" => o.level = (number(value()?)? as usize).saturating_sub(1),
@@ -195,7 +200,7 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .init_state::<Screen>()
         .init_resource::<Clock>()
-        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, ui::plugin, shop::plugin, scores::plugin, settings::plugin, shield::plugin, voice::plugin))
+        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, shop::plugin, scores::plugin, settings::plugin, shield::plugin, voice::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()

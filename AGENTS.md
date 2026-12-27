@@ -58,6 +58,8 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
 3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 480`. It has to
    get past all six bosses. The log names every guardian and boss beaten, and where ships were lost. Without `--god` and with
    `--kit` at about half the region's number, the autopilot loses none to two ships in a region, at worst four in the last.
+   `--bold` instead of `--demo` flies close past shots without the shield. It gets to x2 to x5 in a region, the careful one mostly
+   to x1.2 to x3. With `--god` and no `--kit` both get to x5.
 4. The log ends with frame times. At 1920×1080 on an M4 Pro the median is 16.7 ms, and the 99th percentile stays below 25.
 
 With `--shots` the game draws into an image and shows that in its window, so pictures also come out behind other windows and
@@ -69,7 +71,7 @@ while the screen is locked. Take frame times from a run without it.
   and `boss.rs` act them out. Put a new rule where a test reaches it without starting the game.
 - **Two clocks.** `Clock.dt` is the world's time and slows down while the player holds their breath. `Clock.real` is the
   player's time, for the ship, its weapons and its shots. Both already contain the game speed. Menus and texts use `Time`.
-- **Points go through `Run::earn`**, which multiplies them by the game speed. Nectar is money and is never multiplied.
+- **Points go through `Run::earn`**, which multiplies them by the game speed and by `Nerve`, what daring is worth. Nectar is money and is never multiplied.
   `Run::counts` says whether a flight may enter the high scores: neither god mode nor `--god` may.
 - **The play field** is 44 by 26 units around the origin at z = 0, all that a 16:9 window shows, and the camera stands at z = 40.
   Enemies enter from above or below, because nothing hides them at the sides. A test checks every flight path. They hold their

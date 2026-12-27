@@ -20,6 +20,7 @@ use crate::{
     controls::Controls,
     design::*,
     fx::Toast,
+    nerve::kick,
     play::{Enemy, HULL, LevelThing, Run},
     scores::{self, Scores},
     settings::Settings,
@@ -30,6 +31,7 @@ pub const DIM: Color = Color::srgba(0.94, 0.90, 0.80, 0.55);
 pub const HONEY: Color = Color::srgb(0.98, 0.74, 0.34);
 pub const TEAL: Color = Color::srgb(0.30, 0.92, 0.80);
 pub const RUBY: Color = Color::srgb(1.0, 0.30, 0.28);
+pub const ORCHID: Color = Color::srgb(0.86, 0.50, 1.0);
 pub const GLASS: Color = Color::srgba(0.025, 0.035, 0.03, 0.93);
 pub const LINE: Color = Color::srgba(0.98, 0.74, 0.34, 0.35);
 
@@ -38,6 +40,7 @@ struct Hud;
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Readout {
     Score,
+    Nerve,
     Cash,
     Kit,
     Shield,
@@ -140,6 +143,11 @@ pub fn clear<T: Component>(mut commands: Commands, q: Query<Entity, With<T>>) {
 
 pub fn text(s: impl Into<String>, size: f32, color: Color, spacing: f32) -> impl Bundle {
     (Text::new(s), TextFont { font_size: FontSize::Px(size), ..default() }, TextColor(color), LetterSpacing::Px(spacing))
+}
+
+/// Keeps numbers readable over sand and snow.
+fn shade() -> TextShadow {
+    TextShadow { offset: Vec2::splat(2.0), color: Color::BLACK.with_alpha(0.7) }
 }
 
 fn overlay(justify: JustifyContent) -> Node {
@@ -650,7 +658,10 @@ fn hud(mut commands: Commands, opts: Res<Options>, old: Query<(), With<Hud>>) {
         Hud,
         row(UiRect { top: px(16), bottom: auto(), ..default() }),
         children![
-            (Readout::Score, text("0", 24.0, IVORY, 2.0)),
+            (
+                Node { align_items: AlignItems::FlexEnd, column_gap: px(26), ..default() },
+                children![(Readout::Score, text("0", 24.0, IVORY, 2.0), shade()), (Readout::Nerve, text("", 28.0, ORCHID, 0.0), shade(), UiTransform::IDENTITY)],
+            ),
             (Readout::Cash, text("0", 18.0, HONEY, 1.0)),
         ],
     ));
@@ -689,14 +700,21 @@ pub fn group(n: u32) -> String {
     s.char_indices().flat_map(|(i, c)| ((s.len() - i).is_multiple_of(3) && i > 0).then_some(' ').into_iter().chain([c])).collect()
 }
 
-fn readouts(run: Res<Run>, settings: Res<Settings>, boss: Query<&Boss>, mut q: Query<(&Readout, &mut Text)>) {
-    for (r, mut t) in &mut q {
+fn readouts(run: Res<Run>, settings: Res<Settings>, boss: Query<&Boss>, mut q: Query<(&Readout, &mut Text, Option<&mut UiTransform>)>) {
+    for (r, mut t, size) in &mut q {
+        // Only what a point is worth moves: it jumps with every near miss.
+        if *r == Readout::Nerve
+            && let Some(mut u) = size
+        {
+            u.scale = Vec2::splat(1.0 + 0.15 * run.nerve.glow() + 0.35 * kick(&run));
+        }
         let s = match r {
             Readout::Score => {
-                let pace = if run.pace == 1.0 { String::new() } else { format!("   x{}", run.pace) };
+                let pace = if run.pace == 1.0 { String::new() } else { format!("   SPEED x{}", run.pace) };
                 // The setting, so that `--god` stays out of the project page's pictures.
                 format!("{}{pace}{}", group(run.score), if settings.god { "   GOD MODE" } else { "" })
             }
+            Readout::Nerve => if run.nerve.worth > 1.05 { format!("x{:.1}", run.nerve.worth) } else { String::new() },
             Readout::Cash => format!("{} NECTAR", group(run.cash)),
             Readout::Kit => format!("LIVES {}   BOMBS {}", run.lives, run.bombs),
             Readout::Shield => match run.shield {

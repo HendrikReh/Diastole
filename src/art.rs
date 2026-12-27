@@ -16,7 +16,7 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, design::Ammo, shield::Membrane};
+use crate::{Screen, design::Ammo, nerve::Corona, shield::Membrane};
 
 const MODELS: [&str; 108] = [
     "samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -98,6 +98,9 @@ pub struct Art {
     pub sphere: Handle<Mesh>,
     /// The shield's skin.
     pub membrane: Handle<Membrane>,
+    /// The light around a daring ship, and the square it is drawn on.
+    pub corona: Handle<Corona>,
+    pub square: Handle<Mesh>,
     pub studio: Handle<Image>,
 }
 
@@ -132,6 +135,7 @@ fn load(
     server: Res<AssetServer>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut skins: ResMut<Assets<Membrane>>,
+    mut lights: ResMut<Assets<Corona>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -266,6 +270,8 @@ fn load(
         ring: meshes.add(Torus::new(0.94, 1.0)),
         sphere: meshes.add(Sphere::new(1.0).mesh().ico(5).expect("valid subdivision")),
         membrane: skins.add(Membrane::default()),
+        corona: lights.add(Corona::default()),
+        square: meshes.add(Rectangle::new(2.0, 2.0)),
         studio: images.add(studio_cubemap(128)),
     });
 }

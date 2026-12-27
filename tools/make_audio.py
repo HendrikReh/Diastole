@@ -782,6 +782,10 @@ def sfx():
     fx("shield_on", fade(skin(170 + 260 * rise ** 0.6) * np.minimum(t / 0.10, 1) * np.exp(-np.maximum(t - 0.22, 0) * 9) + 0.5 * noise(0.55, 900, 4200) * np.exp(-((t - 0.16) * 11) ** 2), 0.01, 0.1), peak=0.7)
     fx("shield_off", fade(skin(400 - 270 * rise ** 0.7) * np.minimum(t / 0.03, 1) * np.exp(-t * 7) + 0.4 * noise(0.55, 500, 2600) * np.exp(-((t - 0.12) * 10) ** 2), 0.01, 0.1), peak=0.7)
 
+    # A shot brushes past: air parts, and something in the wing hums.
+    t = tt(0.24); sweep_by = np.exp(-((t - 0.07) * 22) ** 2)
+    fx("dare", fade(noise(0.24, 900, 5200) * sweep_by + 0.55 * np.sin(sweep(520 + 620 * t / 0.24)) * np.exp(-((t - 0.10) * 17) ** 2) * (0.8 + 0.2 * np.sin(2 * np.pi * 38 * t)), 0.004, 0.05), peak=0.7)
+
 
 ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_lava, shop)
 asked = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

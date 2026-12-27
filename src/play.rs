@@ -12,6 +12,7 @@ use crate::{
     controls::Controls,
     design::*,
     fx::{Boom, Toast},
+    nerve,
     scene::{Shake, Theme},
     settings::Settings,
     shield::{self, JOLT, Veil},
@@ -53,6 +54,9 @@ pub struct Run {
     pub lives: u8,
     pub loadout: Loadout,
     pub shield: Shield,
+    pub nerve: Nerve,
+    /// The most it was in this region, and how many shots just missed.
+    dared: (f32, u32),
     pub bombs: u8,
     pub hull: f32,
     pub breath: f32,
@@ -85,6 +89,8 @@ impl Run {
             lives: 3,
             loadout,
             shield: Shield::default(),
+            nerve: Nerve::default(),
+            dared: (1.0, 0),
             bombs: 2,
             hull: HULL,
             breath: loadout.breath_max(),
@@ -112,9 +118,15 @@ impl Run {
         run
     }
 
-    /// Points count as much as the game is fast.
+    /// Points count as much as the game is fast and the player is bold.
     pub fn earn(&mut self, points: u32) {
-        self.score += (points as f32 * self.pace).round() as u32;
+        self.score += (points as f32 * self.pace * self.nerve.worth).round() as u32;
+    }
+
+    /// A shot has just missed.
+    pub fn dare(&mut self) {
+        self.nerve.near_miss(self.shield.on);
+        self.dared = (self.dared.0.max(self.nerve.worth), self.dared.1 + 1);
     }
 
     /// Whether this flight may enter the high scores.
@@ -171,6 +183,7 @@ pub struct Hull;
 struct Mount(Item);
 
 #[derive(Component)]
+#[require(Pass)]
 pub struct Shot {
     pub vel: Vec2,
     pub damage: f32,
@@ -291,8 +304,8 @@ pub fn plugin(app: &mut App) {
             (
                 (keep_pace, fly, spend_breath, fire, arms::laser, arms::throw_bomb, arms::blasts, arms::drones, shield::switch, shield::glow, dress_ship).chain(),
                 (scroll, valves, flyers, turrets, spitters).chain(),
-                (home, move_shots, whirl, shots_vs_world, crumble, ram).chain(),
-                (take_hits, bury_the_dead, pickups, respawn, outro).chain(),
+                (home, move_shots, whirl, shots_vs_world, nerve::near_misses, crumble, ram).chain(),
+                (take_hits, nerve::shine, bury_the_dead, pickups, respawn, outro).chain(),
             )
                 .chain()
                 .in_set(PlaySet)
@@ -334,6 +347,7 @@ fn spawn_player(commands: &mut Commands, art: &Art, invuln: f32) {
                 (PointLight { color: Color::srgb(1.0, 0.72, 0.42), intensity: 160_000.0, range: 9.0, ..default() }, Transform::from_xyz(0.0, 0.6, 2.4)),
                 shield::veil(art),
                 shield::shine(),
+                nerve::halo(art),
             ],
         ))
         .with_children(|p| {
@@ -886,7 +900,7 @@ fn shots_vs_world(
         let at = t.translation.truncate();
         if s.foe {
             if let Ok((pt, _)) = player.single()
-                && pt.translation.truncate().distance(at) < 0.42 + s.radius
+                && pt.translation.truncate().distance(at) < HEART + s.radius
             {
                 hits.write(HitPlayer(s.damage, at));
                 commands.entity(e).despawn();
@@ -1001,6 +1015,7 @@ fn take_hits(
         if (p.invuln > 0.0 && !crushed) || run.outro.is_some() {
             continue;
         }
+        run.nerve = Nerve::default();
         let level = run.loadout.husk;
         if !crushed && run.shield.takes(h.0, level) {
             p.invuln = JOLT;
@@ -1204,7 +1219,8 @@ fn outro(
     mut next: ResMut<NextState<Screen>>,
 ) {
     for d in down.read() {
-        info!("{} of region {} beaten", if d.guardian { "guardian" } else { "boss" }, run.level + 1);
+        info!("{} of region {} beaten, {} points, {} near misses, at best x{:.1}", if d.guardian { "guardian" } else { "boss" }, run.level + 1, run.score, run.dared.1, run.dared.0);
+        run.dared = (1.0, 0);
         for (e, t, _) in shots.iter().filter(|(.., s)| s.foe) {
             boom.write(Boom::spark(t.translation.truncate(), Glow::Teal));
             commands.entity(e).despawn();
@@ -1261,6 +1277,14 @@ fn flash(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daring_and_speed_multiply() {
+        let mut run = Run { pace: 1.5, ..Run::new(0) };
+        run.nerve.worth = 3.0;
+        run.earn(100);
+        assert_eq!(run.score, 450);
+    }
 
     #[test]
     fn faster_flight_earns_more() {

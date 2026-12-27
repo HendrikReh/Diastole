@@ -1,6 +1,9 @@
 //! Pure game design data and maths: no Bevy systems, so all of it is unit-tested.
 
-use bevy::math::{Vec2, Vec3, vec2, vec3};
+use bevy::{
+    math::{Vec2, Vec3, vec2, vec3},
+    prelude::Component,
+};
 
 /// Half-extents of the playfield in world units. A 16:9 window shows 23.1 to each side.
 pub const HALF_W: f32 = 22.0;
@@ -621,6 +624,77 @@ impl Shield {
     }
 }
 
+/// What daring is worth. Shots that just miss the ship raise it, any hit ends it, and without them it fades.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Nerve {
+    /// What points are multiplied by, from 1 to [`BOLDEST`].
+    pub worth: f32,
+    /// Seconds since the last near miss.
+    pub calm: f32,
+}
+
+pub const BOLDEST: f32 = 5.0;
+/// What a near miss adds behind the shield. Without it, twice as much.
+const THRILL: f32 = 0.25;
+/// Seconds it lasts without a near miss, and what it then loses in a second.
+const HOLDS: f32 = 5.0;
+const FADES: f32 = 0.25;
+
+impl Default for Nerve {
+    fn default() -> Self {
+        Self { worth: 1.0, calm: 0.0 }
+    }
+}
+
+impl Nerve {
+    pub fn near_miss(&mut self, shielded: bool) {
+        self.worth = (self.worth + if shielded { THRILL } else { 2.0 * THRILL }).min(BOLDEST);
+        self.calm = 0.0;
+    }
+
+    pub fn fade(&mut self, dt: f32) {
+        self.calm += dt;
+        if self.calm > HOLDS {
+            self.worth = (self.worth - FADES * dt).max(1.0);
+        }
+    }
+
+    /// The same from 0 to 1, for everything that shows it.
+    pub fn glow(&self) -> f32 {
+        (self.worth - 1.0) / (BOLDEST - 1.0)
+    }
+}
+
+/// How far the ship can be hit from its middle. Much less than its wings.
+pub const HEART: f32 = 0.42;
+/// How close a shot has to come, from there to its own edge. That is about where the shield's skin is.
+pub const HAIR: f32 = 1.4;
+
+/// Follows one shot past the ship.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Pass {
+    gap: f32,
+    close: bool,
+    over: bool,
+}
+
+impl Default for Pass {
+    fn default() -> Self {
+        Self { gap: f32::INFINITY, close: false, over: false }
+    }
+}
+
+impl Pass {
+    /// True once: when a shot that came close begins to move away. One that starts beside the ship and leaves was no danger.
+    pub fn missed(&mut self, gap: f32) -> bool {
+        let before = std::mem::replace(&mut self.gap, gap);
+        self.close |= gap < before && before.is_finite() && gap < HAIR;
+        let now = self.close && !self.over && gap > before;
+        self.over |= now;
+        now
+    }
+}
+
 pub fn laser_cycle(level: u8) -> f32 {
     1.35 - 0.15 * level as f32
 }
@@ -857,6 +931,42 @@ mod tests {
     /// Stops ships and shots.
     fn is_block(c: Cell) -> bool {
         matches!(c, Cell::Wall | Cell::Turret | Cell::Gun)
+    }
+
+    #[test]
+    fn a_near_miss_counts_once() {
+        let count = |gaps: &[f32]| {
+            let mut p = Pass::default();
+            gaps.iter().filter(|g| p.missed(**g)).count()
+        };
+        assert_eq!(count(&[3.0, 1.2, 0.4, 0.2, 0.6, 2.0]), 1, "past the wing");
+        assert_eq!(count(&[3.0, 0.4, 0.6, 0.3, 0.7, 0.2, 0.9]), 1, "hovering around the ship");
+        assert_eq!(count(&[3.0, HAIR + 0.2, HAIR + 0.1, HAIR + 0.2]), 0, "too far away");
+        assert_eq!(count(&[0.3, 0.6, 1.5]), 0, "fired beside the ship and gone");
+        assert_eq!(count(&[3.0, 0.4, 0.1]), 0, "still on its way, may hit");
+        assert_eq!(count(&[3.0, 0.4, 0.4, 0.4]), 0, "waiting");
+    }
+
+    #[test]
+    fn daring_grows_twice_as_fast_without_the_shield() {
+        let after = |n: u32, shielded| {
+            let mut v = Nerve::default();
+            (0..n).for_each(|_| v.near_miss(shielded));
+            v.worth
+        };
+        assert!((after(5, false) - 1.0 - 2.0 * (after(5, true) - 1.0)).abs() < 1e-4);
+        assert_eq!((after(0, true), after(500, false), after(500, true)), (1.0, BOLDEST, BOLDEST));
+    }
+
+    #[test]
+    fn daring_lasts_a_while_and_then_fades() {
+        let mut v = Nerve { worth: BOLDEST, calm: 0.0 };
+        (0..49).for_each(|_| v.fade(0.1));
+        assert_eq!(v.worth, BOLDEST);
+        (0..40).for_each(|_| v.fade(0.1));
+        assert!(v.worth < BOLDEST && v.worth > 3.0, "slowly, not at once: {}", v.worth);
+        (0..300).for_each(|_| v.fade(0.1));
+        assert_eq!((v.worth, v.glow()), (1.0, 0.0));
     }
 
     #[test]

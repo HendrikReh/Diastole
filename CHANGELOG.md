@@ -7,10 +7,17 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Added
 
+- **Risk pays.** Every shot that just misses you raises what points are worth, up to five times, and twice as fast while the
+  shield is off. A hit ends it, and without near misses it fades. A violet corona around the ship shows how bold you are.
 - **Six new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
   one short loop.
 - **All the music, whenever you like.** Settings has a page that plays every piece in the game: the regions, the fights, the
   title, the Grafter’s Hollow and the two short ones.
+
+### Changed
+
+- **High scores** from 0.1 and 0.2 stay in the table, marked as flown under old rules. The invented names in the table
+  have moved up with the new rules, so they are as hard to beat as before.
 
 ## [0.2.0] - 2026-12-27
 
