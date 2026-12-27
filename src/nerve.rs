@@ -8,7 +8,7 @@ use crate::{
     audio::Sfx,
     design::Pass,
     fx::Boom,
-    play::{Player, Run, Shot},
+    play::{Player, Run, Shot, Unlit},
 };
 
 /// Half the width of the corona's square. The same as in `nerve.wesl`.
@@ -69,7 +69,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Every shot that brushes past makes all points worth more. Nobody is bold while nothing can hurt them.
-pub(crate) fn near_misses(clock: Res<Clock>, mut run: ResMut<Run>, player: Query<(&Transform, &Player)>, mut shots: Query<(&Transform, &Shot, &mut Pass)>, mut boom: MessageWriter<Boom>, mut sfx: MessageWriter<Sfx>) {
+pub(crate) fn near_misses(clock: Res<Clock>, mut run: ResMut<Run>, player: Query<(&Transform, &Player)>, mut shots: Query<(&Transform, &Shot, &mut Pass), Without<Unlit>>, mut boom: MessageWriter<Boom>, mut sfx: MessageWriter<Sfx>) {
     let Ok((pt, p)) = player.single() else { return };
     run.nerve.fade(clock.real);
     let here = pt.translation.truncate();

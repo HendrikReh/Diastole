@@ -16,7 +16,7 @@ use crate::{
     burst::{self, BOSS_END, GUARDIAN_END, Make},
     design::*,
     fx::{Boom, Toast, What},
-    play::{self, Enemy, HitPlayer, Killed, LevelThing, PlaySet, Player, Run, Shot, Whirl, foe_shot, ring},
+    play::{self, Enemy, HitPlayer, Killed, LevelThing, PlaySet, Player, Run, Shot, Unlit, Whirl, foe_shot, ring},
     scene::Shake,
     voice::Say,
     world::{self, World},
@@ -554,9 +554,21 @@ fn chain(head: f32, count: usize, step: f32) -> Vec<(Vec2, Vec2)> {
     out
 }
 
-/// How far behind the head the light is that runs up the chain. It starts at the tail, and rests a while in the head.
+/// How far behind the head the light is that runs up the chain. It starts one link behind the tail, so that the last link sees it
+/// coming like all the others, and rests a while in the head.
 fn spark(age: f32, round: f32) -> f32 {
-    LONG * (1.0 - (age / round).fract() / 0.86).max(0.0)
+    (LONG + LINK) * (1.0 - (age / round).fract() / 0.86).max(0.0)
+}
+
+/// Whether that light has come to link `i` on its way between two pictures.
+fn reached(from: f32, to: f32, i: usize) -> bool {
+    let s = i as f32 * LINK;
+    from > s && to <= s
+}
+
+/// How bright a light of a noose is, `wait` being when it is its turn. It hurts nobody before it is fully there.
+fn lit(age: f32, wait: f32) -> f32 {
+    smooth((age - wait) / 0.2)
 }
 
 /// Where the limbs of a striker are held, how far out its fist is, and the crown of Old Bones, before scaling.
@@ -856,7 +868,6 @@ fn direct(
             let (from, to) = (b.spark, spark(age, round));
             b.spark = to;
             let quiet = !live || b.cd > 0.0;
-            let reached = |s: f32| !quiet && from > s && to <= s;
             let body = chain(b.course, BELLS + 1, LINK);
             // It swells where the light is, and never lies quite still.
             let pose = |i: usize| {
@@ -884,7 +895,7 @@ fn direct(
                 t.scale = scale * if to > 0.0 { 1.0 } else { 1.5 };
             }
             for i in 1..=BELLS {
-                if !reached(i as f32 * LINK) {
+                if quiet || !reached(from, to, i) {
                     continue;
                 }
                 let (at, way, _) = pose(i);
@@ -1063,6 +1074,7 @@ fn unleash(commands: &mut Commands, art: &Art, run: &mut Run, g: Great, b: &mut 
                     LevelThing,
                     NotShadowCaster,
                     Shot { vel: Vec2::ZERO, damage: 12.0, radius: 0.22, foe: true, homing: false, splash: 0.0, life: 9.0 },
+                    Unlit,
                     Strung { age: 0.0, wait, middle: ship, angle: *angle, pull: if mad { 4.4 } else { 3.2 } },
                     Whirl(ammo),
                     art.foe(ammo),
@@ -1158,7 +1170,7 @@ fn hazards(
     mut tides: Query<(Entity, &mut Tide)>,
     mut seeds: Query<(Entity, &mut Transform, &mut Fuse), Without<Waiting>>,
     mut frost: Query<(Entity, &mut Transform, &mut Shot, &mut Waiting), (Without<Fuse>, Without<Strung>)>,
-    mut strung: Query<(&mut Transform, &mut Shot, &mut Strung), Without<Fuse>>,
+    mut strung: Query<(Entity, &mut Transform, &mut Shot, &mut Strung, Has<Unlit>), Without<Fuse>>,
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
 ) {
@@ -1198,9 +1210,13 @@ fn hazards(
             commands.entity(e).remove::<Waiting>();
         }
     }
-    for (mut t, mut s, mut l) in &mut strung {
+    for (e, mut t, mut s, mut l, dark) in &mut strung {
         l.age += dt;
-        t.scale = Vec3::splat(1.25 * smooth((l.age - l.wait) / 0.2));
+        let there = lit(l.age, l.wait);
+        t.scale = Vec3::splat(1.25 * there);
+        if dark && there >= 1.0 {
+            commands.entity(e).remove::<Unlit>();
+        }
         // It is moved like any other shot, so it is told where to be with the next picture.
         let (r, turned) = tighten(l.age + dt, l.pull);
         let to = l.middle + Vec2::from_angle(l.angle + turned) * r;
@@ -1566,8 +1582,30 @@ mod tests {
     #[test]
     fn a_light_runs_up_the_chain() {
         let at: Vec<f32> = (0..300).map(|i| spark(i as f32 * 0.01, 3.0)).collect();
-        assert!(at[0] == LONG && *at.last().unwrap() == 0.0 && at.windows(2).all(|w| w[1] <= w[0]));
-        assert!(at.windows(2).all(|w| w[0] - w[1] < LINK), "it passes every link");
+        assert!(at[0] > LONG && *at.last().unwrap() == 0.0 && at.windows(2).all(|w| w[1] <= w[0]));
+    }
+
+    /// At every pace of the fight, and at any frame rate down to the longest step the clock takes.
+    #[test]
+    fn every_link_fires_once_in_a_round() {
+        for round in [3.0, 1.9, 1.5] {
+            for dt in [1.0 / 120.0, 1.0 / 60.0, 1.0 / 30.0, 0.05] {
+                let mut fired = [0; BELLS];
+                let (mut last, rounds) = (0.0, 20);
+                for step in 0..(round * rounds as f32 / dt) as usize {
+                    let to = spark(step as f32 * dt, round);
+                    (1..=BELLS).filter(|i| reached(last, to, *i)).for_each(|i| fired[i - 1] += 1);
+                    last = to;
+                }
+                assert!(fired.iter().all(|n| (rounds - 1..=rounds).contains(n)), "rounds of {round} s, steps of {dt} s: {fired:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_noose_hurts_only_where_it_is_lit() {
+        assert!(lit(0.0, 0.0) == 0.0 && lit(0.5, 0.6) == 0.0 && lit(0.7, 0.6) < 1.0 && lit(0.81, 0.6) == 1.0);
+        assert!(lit(NOOSE_TELL, 0.8 * NOOSE_TELL * (1.0 - 1.0 / noose(0.0).len() as f32)) == 1.0, "all of it is there when it begins to tighten");
     }
 
     #[test]

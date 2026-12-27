@@ -281,6 +281,10 @@ pub struct Shot {
     pub life: f32,
 }
 
+/// On a shot that cannot be seen yet. It hits nobody, and flying past it is not daring.
+#[derive(Component)]
+pub struct Unlit;
+
 #[derive(Component)]
 pub struct Enemy {
     pub kind: Kind,
@@ -1123,7 +1127,7 @@ fn move_shots(mut commands: Commands, clock: Res<Clock>, run: Res<Run>, mut q: Q
 fn shots_vs_world(
     mut commands: Commands,
     run: Res<Run>,
-    shots: Query<(Entity, &Transform, &Shot, Option<&Fired>)>,
+    shots: Query<(Entity, &Transform, &Shot, Option<&Fired>), Without<Unlit>>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy)>,
     mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>, Has<Valve>)>,
     player: Query<(&Transform, &Player)>,
@@ -1550,6 +1554,39 @@ mod tests {
         run.nerve.worth = 3.0;
         run.earn(100);
         assert_eq!(run.score, 450);
+    }
+
+    #[test]
+    fn what_is_not_lit_yet_hurts_nobody() {
+        let mut world = bevy::ecs::world::World::new();
+        world.insert_resource(Run::new(0));
+        world.init_resource::<Clock>();
+        world.init_resource::<Messages<HitPlayer>>();
+        world.init_resource::<Messages<Boom>>();
+        world.init_resource::<Messages<Sfx>>();
+        world.spawn((Player::default(), Transform::default()));
+        let shot = |foe| Shot { vel: Vec2::ZERO, damage: 12.0, radius: 0.22, foe, homing: false, splash: 0.0, life: 9.0 };
+        let light = world.spawn((shot(true), Unlit, Transform::default())).id();
+        let (hit, near) = (world.register_system(shots_vs_world), world.register_system(nerve::near_misses));
+        let now = |world: &mut bevy::ecs::world::World| {
+            world.run_system(near).unwrap();
+            world.run_system(hit).unwrap();
+            (world.resource_mut::<Messages<HitPlayer>>().drain().count(), world.resource::<Run>().dared.1)
+        };
+        assert_eq!(now(&mut world), (0, 0));
+        // Brushing past it in the dark is not daring. Once it is lit, it is.
+        let pass = |world: &mut bevy::ecs::world::World| {
+            [4.0, 1.0, 4.0].map(|x| {
+                world.get_mut::<Transform>(light).unwrap().translation.x = x;
+                now(world)
+            })[2]
+        };
+        assert_eq!(pass(&mut world), (0, 0));
+        world.entity_mut(light).remove::<Unlit>();
+        assert_eq!(pass(&mut world), (0, 1));
+        world.get_mut::<Transform>(light).unwrap().translation.x = 0.0;
+        assert_eq!(now(&mut world), (1, 1));
+        assert!(world.get_entity(light).is_err(), "it is used up");
     }
 
     #[test]
