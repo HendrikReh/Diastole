@@ -22,8 +22,12 @@ const EFFECTS: [(&str, f32, f32); 24] = [
     ("spit", 0.30, 0.06), ("roar", 0.85, 0.8), ("ray", 0.55, 0.5), ("hiss", 0.50, 0.3),
     ("shield_on", 0.42, 0.1), ("shield_off", 0.36, 0.1),
 ];
-const REGIONS: [&str; 6] = ["music_jungle", "music_swamp", "music_water", "music_desert", "music_mountain", "music_lava"];
-const TRACKS: [&str; 5] = ["music_title", "music_boss", "music_shop", "jingle_win", "jingle_over"];
+/// What each region sounds like while it scrolls, and while its guardian or its boss is there.
+const REGIONS: [(&str, &str); 6] = [
+    ("music_jungle", "music_boss_jungle"), ("music_swamp", "music_boss_swamp"), ("music_water", "music_boss_water"),
+    ("music_desert", "music_boss_desert"), ("music_mountain", "music_boss_mountain"), ("music_lava", "music_boss_lava"),
+];
+const TRACKS: [&str; 4] = ["music_title", "music_shop", "jingle_win", "jingle_over"];
 const MUSIC: f32 = 0.55;
 /// The volume setting at which the mix is as loud as it was made.
 pub const USUAL: f32 = 8.0;
@@ -49,12 +53,17 @@ pub fn plugin(app: &mut App) {
     app.add_message::<Sfx>().add_systems(PreStartup, load).add_systems(Update, (choose, mix)).add_systems(PostUpdate, effects);
 }
 
+/// Every piece of music there is.
+fn music() -> impl Iterator<Item = &'static str> {
+    TRACKS.into_iter().chain(REGIONS.into_iter().flat_map(|(calm, fight)| [calm, fight]))
+}
+
 fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
     let mut clips = HashMap::new();
     for (name, ..) in EFFECTS {
         clips.insert(name, server.load(format!("audio/sfx_{name}.flac")));
     }
-    for name in TRACKS.into_iter().chain(REGIONS) {
+    for name in music() {
         clips.insert(name, server.load(format!("audio/{name}.flac")));
     }
     commands.insert_resource(Deck { clips, last: HashMap::new(), now: "", muted: opts.mute, duck: 1.0 });
@@ -70,8 +79,10 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Ru
         Screen::Victory => "jingle_win",
         Screen::Playing => match run {
             Some(r) if r.outro.is_some() => "jingle_win",
-            Some(_) if !boss.is_empty() => "music_boss",
-            Some(r) => REGIONS[r.level.min(5)],
+            Some(r) => {
+                let (calm, fight) = REGIONS[r.level.min(5)];
+                if boss.is_empty() { calm } else { fight }
+            }
             None => return,
         },
     };
@@ -79,6 +90,7 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Ru
         return;
     }
     deck.now = want;
+    info!("music: {want}");
     let looped = want.starts_with("music");
     commands.spawn((
         AudioPlayer(deck.clips[want].clone()),
@@ -138,5 +150,24 @@ fn effects(mut commands: Commands, time: Res<Time>, settings: Res<Settings>, tal
             AudioPlayer(deck.clips[name].clone()),
             PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(gain * calm * settings.sound as f32 / USUAL), speed: 0.95 + 0.1 * fastrand::f32(), ..default() },
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A missing file would only be a warning in the log and silence in the game.
+    #[test]
+    fn every_region_has_music_of_its_own_for_flight_and_fight() {
+        let mut all: Vec<_> = music().collect();
+        for name in &all {
+            assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/audio/{name}.flac")).exists(), "{name} is missing: run tools/make_audio.py");
+        }
+        let n = all.len();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), n, "two places share a piece of music");
+        assert_eq!(REGIONS.len(), crate::design::levels().len());
     }
 }

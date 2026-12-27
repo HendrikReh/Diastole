@@ -79,8 +79,8 @@ while the screen is locked. Take frame times from a run without it.
 - **Names carry meaning in models.** A material name picks a shared material in `src/art.rs`. A node called `spin_`, `flap_`,
   `sway_` or `pulse_` followed by a rate moves by itself. Models are built in game space: +Y is up the screen, +Z towards
   the camera.
-- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, a piece of music, a
-  guardian (`matron_`), a boss with its arms and its great attack, and three spoken lines.
+- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, music for the
+  flight and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, and three spoken lines.
 - **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model. A test fails when two enemies share one.
 - **The shield’s colour is its temperature**, on the skin, on the light it throws and on its bar. All three take it from
   `shield_tint`. `src/shield.wesl` and the structs in `src/shield.rs` have to match. A shader that does not compile only shows as

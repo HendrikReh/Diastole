@@ -5,6 +5,11 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- **Six new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
+  one short loop.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

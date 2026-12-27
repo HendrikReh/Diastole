@@ -153,6 +153,68 @@ def throat(note, d, vowel):
     return fade(np.tanh(out * 1.3), 0.008, 0.02)
 
 
+def growl(note, d, acc=1.0):
+    """A bass with a mouth: it opens and shuts once per note, and rasps while it is open."""
+    t = tt(d)
+    jaw = np.sin(np.pi * np.clip(t / d, 0, 1)) ** 1.5
+    x = saw_bank(hz(note), d, 190 + 950 * acc * jaw, 2.6, (-7, 7)) * (1 + 0.35 * jaw * np.sin(2 * np.pi * 29 * t))
+    return fade(np.tanh(1.5 * x + 0.8 * np.sin(2 * np.pi * hz(note) * t)) * np.exp(-t * 0.9), 0.004, 0.02)
+
+
+def bone(note, d=0.35):
+    """A rib struck with a rib: dry, hollow and quickly over."""
+    t = tt(d)
+    x = sum(np.sin(2 * np.pi * hz(note) * r * t) * g * np.exp(-t * k) for r, g, k in ((1, 1, 12), (3.93, 0.5, 30), (9.2, 0.2, 70)))
+    return fade(x + 0.5 * band(rng.standard_normal(len(t)), 1500, 6000) * np.exp(-t * 260), 0.0005) * 0.7
+
+
+def rattle():
+    """Seeds in a dry pod."""
+    x = np.zeros(int(0.10 * SR))
+    for _ in range(7):
+        i, n = int(rng.uniform(0, 0.06) * SR), int(0.012 * SR)
+        x[i:i + n] += band(rng.standard_normal(n), 2600, 8000) * np.exp(-np.arange(n) / SR * 320) * rng.uniform(0.4, 1)
+    return fade(x) * 0.8
+
+
+def snap():
+    """Three dry cracks so close that they are one."""
+    t = tt(0.16)
+    hits = sum(np.where(t >= at, np.exp(-np.maximum(t - at, 0) * k), 0) for at, k in ((0, 210), (0.011, 210), (0.023, 32)))
+    return fade(np.tanh(1.8 * band(rng.standard_normal(len(t)), 900, 5200) * hits))
+
+
+def drip(note, d=0.22):
+    """A drop that lands in still water and curls upwards."""
+    t = tt(d)
+    return fade(np.sin(sweep(hz(note) * (0.82 + 0.30 * np.minimum(1, t / 0.07) ** 2))) * np.exp(-t * 17), 0.002) * 0.8
+
+
+def conch(note, d):
+    """A call through a shell: it scoops up to its note, with breath around it."""
+    t = tt(d)
+    f = hz(note) * (1 - 0.055 * np.exp(-t * 13)) * (1 + 0.006 * np.sin(2 * np.pi * 5 * t) * np.minimum(1, t / 0.5))
+    x = saw_bank(f, d, 420 + 900 * np.minimum(1, t / 0.16) * np.exp(-t * 0.8), 0.4, (-4, 5))
+    return fade(np.tanh(1.2 * x + 0.10 * band(rng.standard_normal(len(t)), 500, 2600)), 0.05, min(0.18, d * 0.3))
+
+
+def glass(note, d):
+    """Ice that is bowed: a thin tone with a shiver in it."""
+    t = tt(d)
+    x = sum(np.sin(2 * np.pi * hz(note) * r * t + r) * g for r, g in ((1, 1), (1.004, 0.7), (2.003, 0.35), (3.01, 0.18), (4.24, 0.07)))
+    return fade(x * (0.72 + 0.28 * np.sin(2 * np.pi * 11 * t)) * np.exp(-t * 0.7), 0.03, min(0.25, d * 0.4)) * 0.42
+
+
+def thick(note, d):
+    """A slow, heavy voice for themes: a struck bell with a horn an octave under it."""
+    return fade(0.8 * chime(note, d) + 0.6 * saw_bank(hz(note - 12), d, 1700, 0.4, (-10, 10)) * np.exp(-tt(d) * 1.6), 0.004, 0.03)
+
+
+def choir(notes, d, vowel="oh"):
+    x = sum(throat(n + c, d, vowel) for n in notes for c in (-0.07, 0.08)) / len(notes)
+    return fade(x, min(0.15, d * 0.2), min(0.3, d * 0.3)) * 0.8
+
+
 SCRATCH_SRC = np.tanh(throat(57, 0.6, "ah") + 0.5 * band(rng.standard_normal(int(0.6 * SR)), 1200, 6000))
 
 
@@ -405,22 +467,188 @@ def mountain():
     s.save("music_mountain", {"stab": 0.28})
 
 
-def boss():
-    """Guardian and boss loop: alarm stabs, chopped snares, C-sharp minor."""
-    s = Song(136, 16, 0.0)
-    A = [(0, 37, 1), (2, 37, 1), (3, 49, 1), (6, 38, 1.5), (8, 37, 1), (10, 44, 1), (11, 43, 1), (14, 40, 1.5)]
-    for b in range(16):
-        s.drums(b, *(FILL if b % 4 == 3 else BREAKS[(b * 3) % 4]))
-        s.line("bass", b, [(a, n + (3 if b % 8 >= 6 else 0), l) for a, n, l in A], bass)
-        s.put("stab", b, 0, stab((61, 64, 68), 0.4, 4500), 0.9)
-        s.put("stab", b, 9 if b % 2 else 6, stab((62, 65, 69), 0.3, 4500), 0.9)
-        if b >= 8:
+# --- the fights -----------------------------------------------------------------
+# One for each region, for its guardian and its boss. Each stays in the key of its region and is
+# faster than it, so that the change is heard as the same place getting dangerous.
+
+def boss_jungle():
+    """The Sunmaw: something with a mouth as wide as the clearing. G minor with a hungry A flat."""
+    s = Song(138, 24, 0.10)
+    A = [(0, 31, 2), (3, 43, 0.8), (4, 31, 1), (6, 44, 1.5), (8, 43, 1), (10, 31, 1), (11, 46, 1), (13, 44, 1), (14, 43, 1.5)]
+    B = [(0, 31, 2), (3, 43, 0.8), (4, 31, 1), (6, 41, 1.5), (8, 40, 1), (10, 39, 1), (12, 37, 1.5), (14, 38, 1.5)]
+    theme = [[(0, 79, 2), (2, 80, 1), (4, 79, 1), (6, 75, 2), (10, 74, 1), (12, 70, 2), (14, 68, 2)],
+             [(0, 67, 3), (4, 70, 1), (6, 74, 2), (8, 75, 2), (11, 80, 1), (12, 79, 4)]]
+    reed = lambda n, d: saw_bank(hz(n), d, 2300, 0.6, (-7, 7), True) * np.exp(-tt(d) * 3.5)
+    for b in range(24):
+        sec = b // 8
+        s.drums(b, *(FILL if b % 8 == 7 else BREAKS[(1, 3, 2)[(b + sec) % 3]]))
+        for i, (st, f) in enumerate(((0, 88), (3, 118), (6, 150), (7, 118), (10, 88), (12, 150), (14, 178))):
+            s.put("drums", b, st, tom(f), 0.55 if (i + b) % 3 else 0.34)
+        s.line("bass", b, B if b % 4 == 3 else A, growl)
+        s.put("stab", b, 0, stab((67, 70, 74), 0.36, 4200), 0.85)
+        for st, c in ((6, (68, 72, 75)), (11, (66, 69, 72)))[: 1 + b % 2]:
+            s.put("stab", b, st, stab(c, 0.28, 4200), 0.8)
+        if sec == 1:
+            for st, n, v in ((2, 55, "ah"), (3, 55, "ah"), (6, 56, "eh"), (10, 58, "ah"), (12, 56, "oh"))[: 5 if b % 2 else 3]:
+                s.put("lead", b, st, throat(n, 1.3 * s.step, v), 0.65)
+        if sec == 2:
+            s.line("lead", b, theme[b % 2], reed, 0.75)
+        if b % 8 == 6:
+            s.put("lead", b, 8, scratch([1, .3, .8, .2, .6, .1, 0], 8 * s.step), 0.9)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_jungle", {"lead": 0.34})
+
+
+def boss_swamp():
+    """The Pale Cap: huge, soft and in no hurry. A lurching half-time in B-flat minor, five spores against four beats."""
+    s = Song(106, 20, 0.20)
+    ch = [(58, 61, 65), (59, 63, 66), (58, 61, 65), (52, 58, 61)]
+    roots = (34, 35, 34, 28)
+    theme = [[(0, 70, 4), (4, 73, 2), (6, 75, 2), (8, 71, 7)], [(0, 70, 3), (4, 65, 2), (6, 61, 2), (8, 64, 7)]]
+    for b in range(20):
+        c, sec = b % 4, b // 4
+        s.drums(b, "x.....x..x......" if b % 2 else "x..x......x....x", "....o...x..o..o." if c != 3 else "....o...x.x.xoxx", "x...x...x...x.x.", "......x.......x.")
+        for st in (2, 5, 7, 10, 13, 15):
+            s.put("drums", b, st, rattle(), 0.5 if st % 5 else 0.75)
+        r = roots[c]
+        s.line("bass", b, [(0, r, 3), (3, r, 2), (6, r + 12, 1.5), (9, r + 1, 1), (10, r, 3), (14, r + (6 if c != 3 else 5), 1.5)], growl, 1.05)
+        s.put("stab", b, 0, choir(ch[c], 15 * s.step), 0.7)
+        if sec in (1, 3, 4):
+            s.put("stab", b, 6, stab(ch[c], 0.5, 1700), 0.75)
+        if sec != 3:
+            for i in range(5):
+                s.put("lead", b, i * 3.2, drip(ch[c][(2 * i + b) % 3] + 24 - (i if b % 2 else 0), 0.3), 0.75 if i else 0.95)
+        if sec in (2, 4):
+            s.line("lead", b, theme[(b // 2) % 2] if b % 2 == 0 else [(0, ch[c][2] + 12, 6), (8, ch[c][1] + 12, 6)], thick, 0.8)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.5)
+    heartbeat(s, range(12, 16), 0.7)
+    s.save("music_boss_swamp", {"stab": 0.36, "lead": 0.34, "bass": 0.44}, ("lead", 3, 0.40))
+
+
+def boss_water():
+    """The Drowned Lotus: a whirlpool. Everything turns in threes and sixes over a straight beat; the region's D flat, gone minor."""
+    s = Song(126, 24, 0.0)
+    ch = [(61, 64, 68, 73), (57, 61, 64, 69), (54, 57, 61, 66), (56, 60, 63, 68)]
+    roots = (37, 33, 30, 32)
+    calls = [[(0, 68, 6), (8, 66, 2), (10, 64, 5)], [(0, 64, 8), (10, 61, 5)], [(0, 66, 6), (8, 69, 2), (10, 66, 5)], [(0, 68, 6), (8, 72, 7)]]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        deep = 8 <= b < 12                                 # pulled under: the snare is gone, the pulse stays
+        if deep:
+            s.drums(b, "x.....x...x.....", "", "..x..x..x..x..x.", "", 0.9)
+        else:
+            s.drums(b, *(FILL if b % 8 == 7 else BREAKS[(0, 2, 1, 2)[c]]))
+        s.line("bass", b, [(0, roots[c], 3), (3, roots[c], 2), (6, roots[c] + 12, 2), (10, roots[c] + 7, 1.5), (13, roots[c] + 12, 1), (14, roots[c] + 7, 1.5)], bass)
+        s.put("stab", b, 0, pad(ch[c][:3], 15 * s.step), 0.55)
+        for i in range(16):
+            j = (b * 16 + i) % 6
+            s.put("lead", b, i, chime(ch[c][(0, 1, 2, 3, 2, 1)[j]] + 12, 0.35), 0.62 if j == 0 else 0.36)
+        if sec:
+            s.line("stab", b, calls[c], conch, 0.7)
+        if sec != 1:
+            for st in (3, 6, 12):
+                s.put("stab", b, st, stab(ch[c][:3], 0.22, 3600), 0.65)
+        for i in range(3):
+            s.put("lead", b, (b * 5 + i * 5) % 16, drip(ch[c][i] + 24), 0.4 if not deep else 0.7)
+    for b in (0, 12, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_water", {"stab": 0.36, "lead": 0.32}, ("lead", 3, 0.36))
+
+
+def boss_desert():
+    """Old Bones: it never learned to stay dead, so it dances. Ribs for a xylophone, seeds and snaps, D phrygian dominant."""
+    s = Song(120, 24, 0.14)
+    dance = [[(0, 74), (2, 75), (3, 78), (5, 75), (6, 74), (8, 69), (10, 70), (11, 74), (13, 72), (14, 70)],
+             [(0, 69), (2, 70), (3, 74), (5, 70), (6, 69), (8, 66), (10, 67), (11, 69), (13, 67), (14, 66), (15, 63)]]
+    calls = [[(0, 74, 3), (4, 75, 1), (5, 78, 2), (8, 79, 2), (10, 78, 5)], [(0, 75, 2), (3, 74, 1), (4, 72, 2), (6, 70, 2), (8, 69, 7)]]
+    reed = lambda n, d: saw_bank(hz(n) * (1 + 0.012 * np.sin(2 * np.pi * 6 * tt(d))), d, 2100, 0.8, (-5, 5), True) * np.exp(-tt(d) * 2.0)
+    for b in range(24):
+        sec = b // 8
+        alone = b in (8, 9, 10, 11)                        # the skeleton walks by itself
+        s.drums(b, "x...x...x...x.x." if b % 2 else "x...x...x..xx...", "" if alone else ("............x.xx" if b % 8 == 7 else "...o......o....o"), "", "")
+        for st in (4, 12):
+            s.put("drums", b, st, snap(), 0.9)
+        for st in range(16):
+            s.put("drums", b, st, rattle(), 0.75 if (b * 16 + st) % 3 == 0 else 0.35)
+        if not alone:
+            for st, f in ((3, 150), (6, 120), (7, 98), (11, 130), (14, 90), (15, 76)):
+                s.put("drums", b, st, tom(f), 0.5)
+            s.line("bass", b, [(0, 38, 1.5), (3, 26, 1.5), (6, 39, 1.5), (8, 38, 1), (10, 26, 1), (11, 42, 1), (12, 39, 1), (14, 36, 1.5)], bass, 1.05)
+            for st, c in ((0, (62, 66, 69)), (6, (63, 67, 70)), (14, (60, 63, 67)))[: 3 if b % 2 else 2]:
+                s.put("stab", b, st, stab(c, 0.24, 3400), 0.8)
+        for st, n in dance[b % 2]:
+            s.put("lead", b, st, bone(n), 0.95)
+            if alone or sec == 2:
+                s.put("lead", b, st, bone(n + 12), 0.4)
+        if sec == 2:
+            s.line("stab", b, calls[b % 2], reed, 0.75)
+        if b % 8 in (3, 7):
+            s.put("stab", b, 8, throat(50, 7 * s.step, "ah"), 0.6)
+    for b in (0, 12, 16):
+        s.put("drums", b, 0, crash(), 0.5)
+    s.save("music_boss_desert", {"lead": 0.36, "stab": 0.36}, ("lead", 3, 0.22))
+
+
+def boss_mountain():
+    """The Frost Bloom: a gallop through blowing snow, B minor. Twice the air freezes and only the pulse is left."""
+    s = Song(144, 32, 0.0)
+    ch = [(59, 62, 66), (55, 59, 62), (52, 55, 59), (54, 58, 61)]
+    roots = (35, 31, 28, 30)
+    theme = [[(0, 78, 6), (6, 81, 2), (8, 79, 6), (14, 78, 2)], [(0, 74, 8), (8, 79, 4), (12, 78, 4)], [(0, 76, 6), (6, 79, 2), (8, 83, 8)], [(0, 82, 8), (8, 78, 4), (12, 73, 4)]]
+    for b in range(32):
+        c, sec = b % 4, b // 8
+        if b % 16 == 15:
+            heartbeat(s, (b,), 1.0)
+            for i in range(9):
+                s.put("lead", b, i * 1.5, chime((90, 85, 82, 78, 73, 70, 66, 61, 58)[i] + 12, 1.1), 0.7 - 0.05 * i)
+            continue
+        s.drums(b, *(FILL if b % 8 == 7 else BREAKS[(b + sec) % 4]))
+        s.line("bass", b, [(i, roots[c] + (12 if i % 8 == 6 else 0), 0.9, 1.3 if i % 4 == 0 else 0.7) for i in range(16) if i % 4 != 1], bass)
+        s.put("stab", b, 0, pad(ch[c], 15 * s.step), 0.6)
+        for st in (2, 6, 10, 14) if sec % 2 else (4, 12):
+            s.put("stab", b, st, stab(tuple(n + 12 for n in ch[c]), 0.2, 5200), 0.7)
+        if sec in (0, 2):                                  # flakes, falling
             for i in range(0, 16, 2):
-                s.put("lead", b, i, saw_bank(hz(73 + (1 if i % 4 else 0)), s.step, 2600, 0.5, (-8, 8)) * np.exp(-tt(s.step) * 9), 0.5)
-        if b % 8 == 5:
-            s.put("lead", b, 0, throat(49, 6 * s.step, "oh"), 0.6)
-    heartbeat(s, range(0, 16, 4), 0.7)
-    s.save("music_boss")
+                s.put("lead", b, i, chime(ch[c][(2 - i // 2) % 3] + 36 - 12 * (i // 6), 0.4), 0.5 if i % 6 else 0.75)
+        if sec:
+            s.line("lead", b, theme[c], glass, 1.0)
+    for b in (0, 8, 16, 24):
+        s.put("drums", b, 0, crash(), 0.65)
+    s.save("music_boss_mountain", {"lead": 0.36, "stab": 0.30}, ("lead", 3, 0.34))
+
+
+def boss_lava():
+    """The Overgrown Heart: it is choking on itself. Two acid lines strangle each other over a racing pulse, E phrygian,
+    and at the end of every fourth bar the heart misses a beat."""
+    s = Song(140, 32, 0.0)
+    seq = [28, 40, 40, 41, 28, 40, 43, 40, 28, 41, 40, 47, 28, 45, 43, 41]
+    ch = [(52, 55, 59), (53, 57, 60), (52, 55, 59), (50, 53, 57)]
+    theme = [[(0, 76, 3), (3, 77, 3), (6, 76, 2), (8, 74, 4), (12, 72, 4)], [(0, 71, 6), (6, 72, 2), (8, 74, 2), (10, 71, 6)],
+             [(0, 76, 3), (3, 77, 3), (6, 79, 2), (8, 81, 4), (12, 79, 4)], [(0, 77, 6), (6, 76, 2), (8, 74, 4)]]
+    for b in range(32):
+        c, sec = b % 4, b // 8
+        end = 12 if c == 3 else 16                         # where this bar chokes
+        cut = 600 + 1500 * (0.5 - 0.5 * np.cos(2 * np.pi * b / 16))
+        s.drums(b, ("x..x....x..x...." if sec != 3 else "x..x..x.x..x..x.")[:end], "....x..o....x.oo"[:end], "..x...x...x...x."[:end], "......x.......x."[:end] if sec else "")
+        for st in (0, 3, 8, 11):
+            if st < end:
+                s.put("drums", b, st, thump(56 if st % 8 == 0 else 46, 11), 0.75)
+        for i, n in enumerate(seq[:end]):
+            s.put("bass", b, i, acid(n, s.step * 0.95, cut, seq[(i + 1) % 16] if i % 7 == 3 else None, 1.4 if i % 4 == 0 else 0.9), 0.8)
+            if sec % 2 and (i * 5 + b) % 8 < 3:
+                s.put("lead", b, i, acid(seq[(i * 3 + 1) % 16] + 24, s.step * 0.9, 2600 - cut, None, 1.2), 0.5)
+        s.put("stab", b, 0, choir(ch[c], (end - 1) * s.step, "ah" if sec > 1 else "oh"), 0.65)
+        for st, o in ((0, 12), (6, 12), (11, 12)) if b % 2 else ((0, 12), (3, 12)):
+            s.put("stab", b, st, stab(tuple(n + o for n in ch[c]), 0.22, 4600), 0.75)
+        if sec >= 2:
+            s.line("lead", b, theme[c], thick, 0.8)
+        if c == 3:
+            s.put("lead", b, 12, scratch([.2, 1, .3], 3 * s.step), 0.7)
+    for b in (0, 8, 16, 24):
+        s.put("drums", b, 0, crash(), 0.65)
+    s.save("music_boss_lava", {"bass": 0.46, "stab": 0.36, "lead": 0.33}, ("lead", 3, 0.28))
 
 
 def shop():
@@ -555,7 +783,7 @@ def sfx():
     fx("shield_off", fade(skin(400 - 270 * rise ** 0.7) * np.minimum(t / 0.03, 1) * np.exp(-t * 7) + 0.4 * noise(0.55, 500, 2600) * np.exp(-((t - 0.12) * 10) ** 2), 0.01, 0.1), peak=0.7)
 
 
-ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, lava, boss, shop)
+ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_lava, shop)
 asked = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 for make in ALL:
     if not asked or make.__name__ in asked:
