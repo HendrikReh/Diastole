@@ -2574,6 +2574,93 @@ def cradles():
         export(f"cradle_{k}", b, *parts)
 
 
+STEPS = 7
+
+def joint(i):
+    """Where the stalk of `regrowth` has a knot. It winds a little, like everything that looks for light."""
+    return Vector((0.34 * math.sin(i * 1.25 + 0.3) * min(1, i / 2), 0.42 + 0.735 * i, 0.16 * math.cos(i * 1.7)))
+
+
+def regrowth():
+    """After a flight: a clod of earth, and what grows on it, seen from the side. The game lets it grow as far as the flight got, a knot for
+    every region: `stem_<n>` grows out of the end of the one before, `leaf_<n>_<side>` and `berry_<n>` sit at its upper end, `tip` rides
+    on top, and at the very end `cup`, `fold_<ring>_<number>` and `kernel` are the flower."""
+    b = Part()
+    rnd = random.Random(5)
+    b.blob("bark", 1.0, (0, -0.42, -0.1), (2.15, 0.86, 1.25), amp=0.30, freq=1.7, seed=2, tint=(0.42, 0.30, 0.20), tip=(0.62, 0.44, 0.28), sub=5)
+    b.blob("moss", 1.0, (0, -0.10, -0.05), (2.30, 0.52, 1.38), amp=0.22, freq=2.2, seed=4, tint=(0.80, 1.10, 0.45), tip=(1.1, 1.35, 0.6), sub=5)
+    for i in range(17):                                             # what holds it together, and now hangs in the air
+        x = (i / 16 - 0.5) * 3.5
+        l = (1.0 + 0.9 * rnd.random()) * (1 - 0.30 * abs(x) / 1.75)
+        z, s = rnd.uniform(-0.4, 0.75), rnd.uniform(-0.35, 0.35)
+        y = -0.80 * math.sqrt(max(0.1, 1 - (x / 2.3) ** 2))
+        b.tube("bark", [(x * 0.92, y + 0.25, z), (x, y - 0.25 * l, z + 0.05), (x + s, y - 0.65 * l, z), (x + s * 0.4, y - l, z + 0.1)], [0.10, 0.065, 0.035, 0.008], n=8, amp=0.18, seed=i, steps=20, tint=(0.9, 0.7, 0.5))
+    top = lambda x, z: -0.12 + 0.50 * math.sqrt(max(0.0, 1 - (x / 2.35) ** 2 - ((z + 0.05) / 1.45) ** 2))
+    for i in range(150):                                            # grass
+        x, z = rnd.uniform(-2.15, 2.15), rnd.uniform(-0.7, 1.05)
+        if (x / 2.2) ** 2 + (z / 1.3) ** 2 < 0.95:
+            b.petal("petal", rnd.uniform(0.22, 0.52), 0.032, (x, top(x, z) - 0.06, z), (rnd.uniform(-0.1, 0.5), 0, rnd.uniform(-0.6, 0.6)), curl=0.3, cup=0.4, ruffle=0.0, vein=0.0, nu=6, nv=2, tint=LEAF, tip=LIME, seed=i)
+    for x, z, h, r in ((-1.55, 0.72, 0.50, 0.25), (-1.86, 0.52, 0.32, 0.17), (1.42, 0.85, 0.40, 0.22), (1.70, 0.60, 0.62, 0.27), (1.20, 0.98, 0.22, 0.13)):
+        y = top(x, z) - 0.08
+        b.tube("pith", [(x, y, z), (x + 0.04, y + h * 0.5, z), (x, y + h, z)], [r * 0.34, r * 0.24, r * 0.26], n=10, steps=8, tint=BONE)
+        b.dish("pith", [(0.02, 0.55 * r), (0.45 * r, 0.48 * r), (0.85 * r, 0.16 * r), (r, -0.10 * r), (0.8 * r, -0.13 * r), (0.2 * r, -0.05 * r)], (x, y + h, z), (-PI / 2 + 0.25, 0, 0.1), n=32, amp=0.07, freq=2.5, seed=r * 9, tint=(0.80, 0.26, 0.12), tip=(1.0, 0.72, 0.40))
+    for i, (x, z) in enumerate(((-0.95, 1.0), (0.72, 1.12), (0.10, 1.22), (2.0, 0.2), (-2.05, 0.1))):
+        whorl_at = Vector((x, top(x, z) + 0.12, z))
+        for k in range(6):
+            b.petal("petal", 0.17, 0.065, whorl_at, (0.35, 0, TAU * k / 6 + i), curl=0.2, tint=(1.0, 0.92, 0.70) if i % 2 else (0.95, 0.52, 0.72), tip=WHITE, vein=0.0, nu=6, nv=4)
+        b.blob("glow_amber", 0.036, whorl_at + Vector((0, 0, 0.03)), amp=0, sub=1)
+    export("clod", b)
+
+    parts = [Part()]
+    for i in range(STEPS):
+        a, z = joint(i), joint(i + 1)
+        thick = lambda k: 0.155 - 0.011 * k
+        s = Part(f"stem_{i}", a)
+        mid = (z - a) / 2 + Vector((0.07 * (-1) ** i, 0, 0.05))
+        s.tube("petal", [(0, -0.05, 0), mid, z - a], [thick(i), thick(i) * 0.86, thick(i + 1)], n=14, amp=0.10, seed=i, steps=16, tint=(0.46, 0.60, 0.20), tip=(0.66, 0.80, 0.30))
+        s.blob("petal", thick(i + 1) * 1.18, z - a, (1, 0.8, 1), amp=0.10, sub=3, tint=(0.62, 0.70, 0.28), seed=i)
+        s.tube("bark", [(z - a) * k / 5 + Vector((0.10 * math.cos(k * 1.6 + i), 0, 0.10 * math.sin(k * 1.6 + i))) for k in range(6)], [0.028] * 6, n=6, steps=26, amp=0.1, tint=(0.9, 1.0, 0.5))
+        parts.append(s)
+        for side in (0, 1):
+            d = -1 if side else 1
+            l = Part(f"leaf_{i}_{side}", z + Vector((d * 0.05, 0, 0.03)))
+            long = 1.18 - 0.075 * i + 0.10 * math.sin(i * 2.1 + side)
+            l.petal("petal", long, 0.30 - 0.014 * i, (0, 0, 0), (0.26, 0, -d * (1.12 - 0.05 * i + 0.10 * math.sin(i + side))), curl=-0.16, cup=0.22, ruffle=0.05, belly=0.5, tint=LEAF, tip=LIME, vein=0.05, nu=22, nv=10, seed=i + 9 * side)
+            parts.append(l)
+        f = Part(f"berry_{i}", z + Vector((0.0, -0.02, 0.19)))
+        f.blob("glow_amber", 0.125, (0, 0, 0), (1, 1.1, 1), amp=0.05, sub=3, seed=i)
+        for k in range(5):
+            f.petal("petal", 0.21, 0.065, (0, 0, -0.08), (0.55, 0, TAU * k / 5), curl=0.5, tint=(0.95, 0.42, 0.12), tip=GOLD, vein=0.0, nu=8, nv=4)
+        parts.append(f)
+    t = Part("tip", joint(0))                                       # two first leaves and something between them that wants to go on
+    for d in (-1, 1):
+        t.petal("petal", 0.46, 0.15, (0, 0.02, 0.02), (0.30, 0, -d * 0.72), curl=0.25, cup=0.35, tint=LIME, tip=(0.92, 1.0, 0.55), vein=0.03, nu=12, nv=6)
+    t.blob("glow_teal", 0.085, (0, 0.17, 0.05), (0.8, 1.6, 0.8), amp=0.05, sub=3)
+    parts.append(t)
+    top = joint(STEPS) + Vector((0, 0.42, 0.10))
+    c = Part("cup", joint(STEPS))
+    c.tube("petal", [(0, -0.05, 0), (0.02, 0.2, 0.0), (0, 0.42, 0.02)], [0.09, 0.10, 0.16], n=12, tint=(0.60, 0.72, 0.28))
+    for k in range(9):
+        a = TAU * (k + 0.5) / 9
+        c.petal("petal", 0.92, 0.17, Vector((0, 0.42, 0.0)) + polar(0.18, a, -0.06), (-0.08, 0, a - PI / 2), curl=-0.10, cup=0.35, belly=0.45, tint=LEAF, tip=LIME, nu=12, nv=6, seed=k)
+    c.dish("petal", [(0.05, 0.0), (0.26, 0.0), (0.38, 0.06), (0.42, 0.02), (0.30, -0.18), (0.05, -0.24)], (0, 0.42, 0.10), n=36, amp=0.06, lobes=9, lobe=0.05, tint=(0.62, 0.10, 0.10), tip=(1.0, 0.80, 0.55))
+    parts.append(c)
+    for ring, (n, r, long, wide, up, lo, hi) in enumerate(((11, 0.34, 1.22, 0.33, 0.10, (0.90, 0.12, 0.10), (1.0, 0.62, 0.30)), (9, 0.30, 0.95, 0.29, 0.40, (0.98, 0.30, 0.14), GOLD), (6, 0.24, 0.58, 0.20, 0.80, (1.0, 0.55, 0.24), CREAM))):
+        for i in range(n):
+            a = TAU * (i + 0.5 * ring) / n + 0.05 * math.sin(i * 2.7)
+            p = Part(f"fold_{ring}_{i}", top + polar(r, a, 0.05 * ring))
+            p.petal("petal", long * (1 + 0.06 * math.sin(i * 1.9)), wide, (0, 0, 0), (up, 0.10 * math.sin(i * 1.3), a - PI / 2), curl=0.10, cup=0.34, ruffle=0.06, belly=0.6, tint=lo, tip=hi, vein=0.045, nu=20, nv=10, seed=i + 7 * ring)
+            parts.append(p)
+    k = Part("kernel", top + Vector((0, 0, 0.16)))                  # a small heart, with two vessels
+    k.blob("flesh", 0.24, (-0.06, 0.03, 0.02), (0.95, 1.15, 0.9), amp=0.10, seed=3, tint=(1.0, 0.45, 0.42))
+    k.blob("flesh", 0.20, (0.11, 0.07, 0.02), (0.9, 1.05, 0.9), amp=0.10, seed=7, tint=(1.0, 0.55, 0.48))
+    k.blob("glow_ruby", 0.085, (0.02, -0.02, 0.21), (1, 1.2, 0.6), amp=0.05, sub=3)
+    for d in (-1, 1):
+        k.tube("flesh", [(d * 0.05, 0.18, 0), (d * 0.10, 0.34, 0.03), (d * 0.22, 0.40, 0.05)], [0.07, 0.055, 0.045], n=9, tint=(0.95, 0.60, 0.55))
+    parts.append(k)
+    export("regrowth", *parts)
+
+
 def handful():
     """A controller that has grown: a gourd with two handles, mushrooms for sticks, berries for buttons and pods for triggers.
     Every button is a node called key_<name>, with the name it has in the settings file."""
@@ -2736,7 +2823,7 @@ def contact_sheet(path):
     bpy.ops.render.render(write_still=True)
 
 
-ALL = (samara, seeds, nursery, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, trench, logo, chambers, cradles, bough, handful, trumpet)
+ALL = (samara, seeds, nursery, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, trench, logo, chambers, cradles, bough, regrowth, handful, trumpet)
 
 if __name__ == "__main__":             # make_pictures.py borrows the tools above
     for o in list(bpy.data.objects):

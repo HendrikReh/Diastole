@@ -149,7 +149,7 @@ fn dress(mut commands: Commands, nodes: Query<(Entity, &Name, &Transform), (With
 }
 
 /// How far a petal of this ring stands up around the gift, in radians. Open is 1, and at 0 the tips meet.
-fn fold(open: f32, ring: usize) -> f32 {
+pub fn fold(open: f32, ring: usize) -> f32 {
     (1.0 - open) * (1.72 - 0.16 * ring as f32)
 }
 

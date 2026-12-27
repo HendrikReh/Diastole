@@ -24,7 +24,7 @@ use crate::{
     play::{Enemy, HULL, LevelThing, Run},
     progress::Progress,
     regions,
-    scores::{self, Scores},
+    scores::Scores,
     seed::Seed,
     settings::Settings,
     voice::Say,
@@ -124,15 +124,12 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(Screen::Settings), |mut hud: Query<&mut Visibility, Or<(With<Hud>, With<Callout>)>>| hud.iter_mut().for_each(|mut v| *v = Visibility::Inherited))
         .add_systems(OnEnter(Screen::About), about_panel)
         .add_systems(OnExit(Screen::About), clear::<Panel>)
-        .add_systems(OnEnter(Screen::GameOver), ending)
-        .add_systems(OnEnter(Screen::Victory), ending)
-        .add_systems(OnExit(Screen::GameOver), clear::<Panel>)
-        .add_systems(OnExit(Screen::Victory), clear::<Panel>)
+        .add_systems(OnEnter(Screen::GameOver), clear::<Hud>)
+        .add_systems(OnEnter(Screen::Victory), clear::<Hud>)
         .add_systems(
             Update,
             (
                 (choose_world, title_input).chain().run_if(in_state(Screen::Title)),
-                ending_input.run_if(in_state(Screen::GameOver).or_else(in_state(Screen::Victory))),
                 pause,
                 about_input.run_if(in_state(Screen::About)),
                 (menu_cursor, flanks, title_help, pause_when_away),
@@ -351,7 +348,10 @@ fn title_input(
             let mut run = Run::with_options(&opts, settings.world, settings.flies(&progress, &opts));
             run.demo = row == 3;
             commands.insert_resource(run);
-            next.set(Screen::Playing);
+            next.set(match opts.over {
+                None => Screen::Playing,
+                Some(won) => if won { Screen::Victory } else { Screen::GameOver },
+            });
         }
         Some(1) => next.set(Screen::Regions),
         Some(2) => next.set(Screen::Ships),
@@ -713,7 +713,7 @@ fn blink(time: Res<Time>, mut q: Query<&mut TextColor, With<Blink>>) {
     }
 }
 
-// --- pause and endings -----------------------------------------------------------------
+// --- pause -----------------------------------------------------------------------------
 
 fn pause(input: Res<Controls>, screen: Res<State<Screen>>, run: Option<Res<Run>>, scores: Res<Scores>, mut menu: ResMut<Menu>, mut mouse: Mouse, mut sfx: MessageWriter<Sfx>, mut next: ResMut<NextState<Screen>>) {
     match screen.get() {
@@ -746,39 +746,4 @@ fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
         let Some(run) = run.filter(|r| !r.gifts.is_empty()) else { return };
         gift::medallions(p, &art, &run);
     });
-}
-
-fn ending(mut commands: Commands, run: Res<Run>, screen: Res<State<Screen>>, scores: Res<Scores>) {
-    let won = *screen.get() == Screen::Victory;
-    let words = run.world.words();
-    let place = match (run.no_score(), scores.place(run.score)) {
-        (Some(why), _) => why.into(),
-        (_, Some(i)) => format!("PLACE {} IN THE HIGH SCORES", i + 1),
-        _ => format!("{} {}", run.kills, words.cleared),
-    };
-    let (head, line) = if won { words.won } else { words.lost };
-    commands.spawn((
-        Panel,
-        overlay(JustifyContent::Center),
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5)),
-        children![(
-            card(640.0),
-            children![
-                text(head, 30.0, if won { TEAL } else { RUBY }, 6.0),
-                text(line, 13.0, DIM, 0.0),
-                (text(format!("SCORE {}", group(run.score)), 20.0, HONEY, 1.0), Node { margin: UiRect::top(px(12)), ..default() }),
-                text(place, 13.0, IVORY, 0.0),
-                (Blink, text("ENTER, CLICK OR CROSS TO GO ON", 13.0, IVORY, 3.0), Node { margin: UiRect::top(px(14)), ..default() }),
-            ],
-        )],
-    ));
-}
-
-fn ending_input(input: Res<Controls>, clicks: Res<ButtonInput<MouseButton>>, opts: Res<Options>, time: Res<Time>, run: Res<Run>, screen: Res<State<Screen>>, mut scores: ResMut<Scores>, mut since: Local<f32>, mut next: ResMut<NextState<Screen>>) {
-    *since += time.delta_secs();
-    if ((input.accept || clicks.just_pressed(MouseButton::Left)) && *since > 0.8) || (run.watching(&opts) && *since > 6.0) {
-        *since = 0.0;
-        let flight = scores::flight(&run, *screen.get() == Screen::Victory);
-        next.set(if run.counts() && scores.enter(flight) { Screen::Scores } else { regions::home(&run) });
-    }
 }

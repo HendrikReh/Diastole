@@ -50,6 +50,8 @@ pub struct LevelThing;
 pub struct Run {
     pub world: World,
     pub seed: Seed,
+    /// The ship that has grown during this flight.
+    pub sprouted: Option<Seed>,
     pub level: usize,
     pub levels: Vec<Level>,
     pub next_row: usize,
@@ -69,8 +71,9 @@ pub struct Run {
     pub gifts: Vec<Gift>,
     pub nature: Nature,
     pub nerve: Nerve,
-    /// The most it was in this region, and how many shots just missed.
+    /// The most it was, and how many shots just missed: in this fight, and in those before it.
     dared: (f32, u32),
+    dared_before: (f32, u32),
     pub bombs: u8,
     pub hull: f32,
     pub breath: f32,
@@ -92,6 +95,8 @@ pub struct Run {
     pub introduced: bool,
     /// It did not begin in the first region.
     late: bool,
+    /// Where it began.
+    pub began: usize,
 }
 
 impl Run {
@@ -107,6 +112,7 @@ impl Run {
         Run {
             world,
             seed: Seed::default(),
+            sprouted: None,
             level: level.min(levels.len() - 1),
             levels,
             next_row: 0,
@@ -123,6 +129,7 @@ impl Run {
             nature: Nature::default(),
             nerve: Nerve::default(),
             dared: (1.0, 0),
+            dared_before: (1.0, 0),
             bombs: 2,
             hull: HULL,
             breath: loadout.breath_max(),
@@ -137,6 +144,7 @@ impl Run {
             chosen: false,
             introduced: false,
             late: false,
+            began: 0,
         }
     }
 
@@ -150,11 +158,16 @@ impl Run {
     }
 
     fn fitted(o: &crate::Options, world: World, seed: Seed, region: usize, kit: u8) -> Self {
-        let mut run = Run { seed, nature: seed.nature(), ..Run::in_world(world, region) };
+        let mut run = Run { seed, nature: seed.nature(), began: region, ..Run::in_world(world, region) };
         run.loadout = Loadout::at_level(kit);
         run.breath = run.breath_max();
         run.cash = o.nectar;
         o.gifts.iter().for_each(|g| run.take(*g));
+        if let Some(won) = o.over {
+            run.began = 0;
+            run.level = if won { run.levels.len() - 1 } else { run.level };
+            (run.score, run.kills, run.dared) = (61_240 * (run.level as u32 + 1), 88 * (run.level as u32 + 1), (3.4, 37));
+        }
         if let Some(cue) = o.at {
             run.next_row = run.here().rows.iter().position(|r| r.cues.contains(&cue)).unwrap_or(0);
         }
@@ -209,12 +222,22 @@ impl Run {
     /// Why it may not.
     pub fn no_score(&self) -> Option<&'static str> {
         match self {
-            Run { demo: true, .. } => Some("The computer flew, so this flight is not entered in the high scores."),
-            Run { blessed: true, .. } => Some("This flight had god mode, so it is not entered in the high scores."),
+            Run { demo: true, .. } => Some("THE COMPUTER FLEW"),
+            Run { blessed: true, .. } => Some("FLOWN IN GOD MODE"),
             // The table says how far a flight got, and this one did not come all the way.
-            Run { late: true, .. } => Some("This flight began in a later region, so it is not entered in the high scores."),
+            Run { late: true, .. } => Some("BEGUN IN A LATER REGION"),
             _ => None,
         }
+    }
+
+    /// A fight is over, and daring is counted anew.
+    fn settle(&mut self) {
+        (self.dared_before, self.dared) = (self.daring(), (1.0, 0));
+    }
+
+    /// The most daring was worth in the whole flight, and how many shots just missed.
+    pub fn daring(&self) -> (f32, u32) {
+        (self.dared_before.0.max(self.dared.0), self.dared_before.1 + self.dared.1)
     }
 
     /// Whether somebody flies it who can also lose. Only then is a region finished and a ship earned, wherever the flight began.
@@ -1574,7 +1597,7 @@ fn outro(
 ) {
     for d in down.read() {
         info!("{} of region {} beaten, {} points, {} near misses, at best x{:.1}", if d.guardian { "guardian" } else { "boss" }, run.level + 1, run.score, run.dared.1, run.dared.0);
-        run.dared = (1.0, 0);
+        run.settle();
         for (e, t, _) in shots.iter().filter(|(.., s)| s.foe) {
             boom.write(Boom::small(t.translation.truncate(), What::Flower));
             commands.entity(e).despawn();
@@ -1592,7 +1615,8 @@ fn outro(
                 }
                 // The same boss may also have let a ship grow.
                 if let Some((new, _)) = SEEDS.into_iter().zip(had).find(|(s, had)| !had && progress.grown(*s)) {
-                        info!("a new ship has grown: {}", new.name());
+                    run.sprouted = Some(new);
+                    info!("a new ship has grown: {}", new.name());
                     toast.write(Toast::small(format!("A NEW SHIP HAS GROWN: {}", new.name().to_uppercase())));
                     say.write(Say("ship".into()));
                 }
@@ -1684,6 +1708,18 @@ mod tests {
         world.get_mut::<Transform>(light).unwrap().translation.x = 0.0;
         assert_eq!(now(&mut world), (1, 1));
         assert!(world.get_entity(light).is_err(), "it is used up");
+    }
+
+    /// Every fight is counted anew, but the end of a flight tells about all of them.
+    #[test]
+    fn daring_adds_up_over_a_flight() {
+        let mut run = Run { dared: (3.4, 30), ..Run::new(0) };
+        run.settle();
+        assert_eq!((run.dared, run.daring()), ((1.0, 0), (3.4, 30)));
+        run.dared = (2.0, 7);
+        run.settle();
+        run.dared = (4.1, 5);
+        assert_eq!(run.daring(), (4.1, 42));
     }
 
     #[test]

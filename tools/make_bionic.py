@@ -355,6 +355,60 @@ def halves():
     export("half_hook", p)
 
 
+FLOORS = 6
+
+def mast():
+    """After a flight in this world: the frame on which the Unison counts what it has caught, seen from the side. `cog_<n>` and `lamp_<n>`
+    are its floors, one for each region, and `clamp` is the hoist that takes the ship up."""
+    b = Part()
+    rnd = random.Random(9)
+    floor = lambda i: 0.95 + 0.80 * i
+    top = floor(FLOORS - 1) + 0.55
+    b.blob("hide", 1.0, (0, -0.42, -0.15), (1.95, 0.80, 1.05), amp=0.22, freq=1.6, seed=2, sub=5)
+    for i in range(26):                                             # a foot of blocks, with skin between them
+        x = (i % 13 / 12 - 0.5) * 3.9
+        z = 0.55 if i < 13 else 0.05
+        h = (0.95 + 0.5 * rnd.random()) * math.sqrt(max(0.06, 1 - (x / 2.25) ** 2))
+        box(b, "alloy" if rnd.random() < 0.35 else "plate", (0.27, h, 0.55), (x, -0.42 + 0.18 * rnd.random(), z + 0.10 * rnd.random()), (0, 0, 0), 0.04, tint=DARK if i % 4 == 0 else MID)
+    for i in range(15):
+        x = (i / 14 - 0.5) * 3.3
+        l = 0.8 + 1.0 * rnd.random()
+        b.tube("cable", [(x, -0.75, 0.1), (x + 0.05, -0.95 - 0.4 * l, 0.15), (x + rnd.uniform(-0.3, 0.3), -0.95 - l, 0.12)], [0.055, 0.05, 0.035], n=8, amp=0.0, steps=14)
+    for s in (-1, 1):
+        rod(b, "alloy", (s * 0.30, -0.1, 0.0), (s * 0.22, top, 0.0), 0.062, n=10, tint=MID)
+        rod(b, "alloy", (s * 0.22, 0.0, -0.40), (s * 0.18, top, -0.34), 0.045, n=8, tint=DARK)
+    y = 0.25
+    while y < top - 0.3:                                            # lattice
+        for s in (-1, 1):
+            rod(b, "alloy", (s * 0.27, y, 0.0), (-s * 0.27, y + 0.40, 0.0), 0.024, n=6, tint=DARK)
+        y += 0.40
+    hose(b, [(0.75, -0.2, 0.25), (0.48, 0.9, 0.20), (-0.40, 1.9, 0.22), (0.42, 3.1, 0.20), (-0.36, 4.3, 0.18), (0.10, top, 0.1)], 0.055, clamps=(0.2, 0.4, 0.6, 0.8), steps=80)
+    turn(b, "alloy", [(0.34, -0.10), (0.38, 0.0), (0.34, 0.12), (0.12, 0.20), (0.02, 0.20)], (0, top, 0.0), (-PI / 2, 0, 0), n=24, tint=BRASS)
+    rod(b, "alloy", (0, top + 0.1, 0), (0, top + 0.62, 0), 0.03, n=8, tint=MID, r1=0.012)
+    parts = [b]
+    for i in range(FLOORS):
+        d, y = (-1) ** i, floor(i)
+        box(b, "plate", (0.86, 0.10, 0.36), (d * 0.10, y, 0.02), cut=0.03, tint=MID)
+        rod(b, "alloy", (d * 0.52, y, -0.16), (d * 0.52, y, 0.12), 0.06, n=10, tint=DARK)
+        g = Part(f"cog_{i}", (d * 0.52, y, 0.16))
+        gear(g, "alloy" if i % 2 else "plate", 14, 0.33, 0.42, 0.20, -0.05, 0.05, 0.02, tint=BRASS if i % 2 else (1.0, 0.94, 0.86))
+        for k in range(5):
+            a = TAU * k / 5
+            rod(g, "alloy", polar(0.05, a), polar(0.24, a), 0.026, n=6, tint=MID)
+        parts.append(g)
+        l = Part(f"lamp_{i}", (d * 0.52, y, 0.24))
+        l.blob("glow_signal", 0.115, (0, 0, 0), (1, 1, 0.7), amp=0.0, sub=3)
+        parts.append(l)
+    c = Part("clamp", (0, floor(0), 0.0))
+    box(c, "plate", (0.74, 0.34, 0.20), (0, 0, 0.18), cut=0.05, tint=MID)
+    gear(c, "alloy", 16, 0.20, 0.26, 0.10, 0.28, 0.36, 0.02, tint=BRASS)
+    for s in (-1, 1):
+        for h, k in ((0.10, 1.0), (-0.10, 0.92)):
+            claw(c, (s * 0.30, h, 0.22), (s * 0.86 * k, h * 2.6, 0.62), (s * 0.30, h * 3.6, 1.28), 0.060)
+    parts.append(c)
+    export("mast", *parts)
+
+
 # --- enemies ------------------------------------------------------------------
 
 def drones():
@@ -1737,9 +1791,9 @@ def logo():
     export("logo_bionic", p)
 
 
-NEAR = (splinter, halves, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, bits, gantry, logo)
+NEAR = (splinter, halves, mast, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, bits, gantry, logo)
 DEEP = (lands, props)
-ALL = (splinter, halves, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, shots, bits, walls, lands, props, barriers, gantry, logo)
+ALL = (splinter, halves, mast, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, shots, bits, walls, lands, props, barriers, gantry, logo)
 
 if __name__ == "__main__":
     for o in list(bpy.data.objects):

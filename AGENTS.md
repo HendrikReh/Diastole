@@ -56,7 +56,7 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    ```
 
    `--world bionic` flies in the other world. `--at guardian`, `--at shop` and `--at boss` skip ahead, and `--nectar 900` fills
-   the purse. `--ship burr` flies another ship.
+   the purse. `--ship burr` flies another ship, and `--over won` or `--over lost` makes FLY go straight to the screen after a flight.
    `--press 4:down,4.5:accept` walks through menus (this one opens the overview, `--god` with all regions), and a key such as
    `KeyJ` in that list is typed. The autopilot overrules it in flight, so try a bomb without `--demo`:
    `--level 4 --god --press 2:accept,11:bomb`. `--bursts`, also without `--demo`, shows all hits and explosions of a world on the
@@ -135,6 +135,9 @@ while the screen is locked. Take frame times from a run without it.
   `tools/make_voice.py`. Grafts are placed for the winged seed, and `joint` moves them on to another hull. The nature of the ship and
   the gifts multiply into `Run::nature`. What has grown follows from the finished regions (`Progress::grown`). Ask `Settings::flies` which
   ship to use, not `Settings::ship`: without god mode the chosen one may not have grown yet.
+- **The screen after a flight** is `src/ending.rs`. Its models `clod`, `regrowth` and `mast` move by the names of their nodes, which `limb`
+  reads. `STEPS` in `tools/make_models.py` has to be the number of regions in the living world, and `FLOORS` in
+  `tools/make_bionic.py` that of the bionic one.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
   the name. The ship on the bench hides everything below the shoulders.
 - **Settings** are read tolerantly: a line the game does not understand keeps its default. New ones get a line in `rows`,

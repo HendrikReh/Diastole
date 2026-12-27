@@ -18,8 +18,8 @@ use half::f16;
 
 use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, shield::Membrane, world::{self, BIONIC_LANDS, World}};
 
-const MODELS: [&str; 139] = [
-    "samara", "seed_dandelion", "seed_burr", "seed_coconut", "seed_hook", "nursery", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
+const MODELS: [&str; 141] = [
+    "samara", "seed_dandelion", "seed_burr", "seed_coconut", "seed_hook", "nursery", "clod", "regrowth", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
     "puffball", "gourd", "bloom", "gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava", "matron_jungle",
     "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_trench", "lantern", "matron_lava", "limb_vine", "limb_trap", "limb_thread",
     "frostcore", "lid_frost", "lotuscore", "limb_cap", "limb_tentacle", "limb_ribs", "limb_tail", "limb_frost", "limb_stem", "limb_vessel", "bud", "sunmaw", "mawcore", "sac", "stinger", "palecap", "capcore", "lid",
@@ -37,8 +37,8 @@ const MODELS: [&str; 139] = [
     "cradle_0", "cradle_1", "cradle_2",
 ];
 /// The bionic world, from `tools/make_bionic.py`.
-const MACHINES: [&str; 78] = [
-    "splinter", "half_dandelion", "half_burr", "half_coconut", "half_hook", "logo_bionic", "gantry", "mite", "wiremoth", "suture", "lancet", "node", "hauler", "emitter", "satellite", "plug", "shutter",
+const MACHINES: [&str; 79] = [
+    "splinter", "half_dandelion", "half_burr", "half_coconut", "half_hook", "mast", "logo_bionic", "gantry", "mite", "wiremoth", "suture", "lancet", "node", "hauler", "emitter", "satellite", "plug", "shutter",
     "gun_skin", "gun_mains", "gun_cradle", "gun_works", "gun_mind", "gun_engine",
     "warden_skin", "warden_mains", "warden_cradle", "warden_works", "warden_mind", "warden_engine",
     "unblinking", "lid_iris", "eyecore", "relay", "siphon", "needle", "siphoncore", "canister", "midwife", "forceps", "wombcore", "knuckle",

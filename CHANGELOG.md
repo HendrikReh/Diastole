@@ -46,6 +46,9 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Changed
 
+- **The end of a flight is something to look at.** Your ship lies in the moss, and out of it grows a plant, one knot for every
+  region you reached and a fruit for every boss you beat. In the bionic world the machine hoists your ship up its counting frame
+  instead. Win, and the plant flowers. Your points count up beside it, with your near misses, your gifts and your place in the high scores.
 - **The settings have grown.** A beating heart stands in the middle, and each of its four chambers feeds one group of settings.
   Volumes are drops of resin on a string, and the mouse can take hold of them and pull. The keyboard page shows a whole keyboard
   with your keys lit. The controller page has a controller that has grown and moves along with yours. And all the music comes

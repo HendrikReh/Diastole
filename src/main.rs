@@ -9,6 +9,7 @@ mod boss;
 mod burst;
 mod controls;
 mod design;
+mod ending;
 mod fx;
 mod gift;
 mod nerve;
@@ -105,6 +106,8 @@ pub struct Options {
     pub nectar: u32,
     /// Skip ahead to this cue of the first level.
     pub at: Option<design::Cue>,
+    /// Skip the flight altogether: it was won, or lost in the first level.
+    pub over: Option<bool>,
     pub size: Option<(u32, u32)>,
     pub uncapped: bool,
     /// No interface, for pictures.
@@ -147,6 +150,7 @@ const HELP: &str = "DIASTOLE
   --gifts <list>      start with these gifts, such as bark,nerves
   --nectar <n>        start with this much nectar
   --at <cue>          skip to the guardian, shop or boss
+  --over <end>        skip to the screen after a flight that was lost or won
   --size <w>x<h>      window size, instead of the display setting
   --press <list>      press these at these seconds, such as 2:down,3:accept
   --uncapped          do not wait for the display, to measure speed";
@@ -203,6 +207,13 @@ fn options() -> Result<Options, String> {
                     v => return Err(format!("unknown cue {v}")),
                 })
             }
+            "--over" => {
+                o.over = Some(match value()?.as_str() {
+                    "won" => true,
+                    "lost" => false,
+                    v => return Err(format!("unknown end {v}")),
+                })
+            }
             _ => return Err(HELP.into()),
         }
     }
@@ -244,7 +255,7 @@ fn main() -> AppExit {
         .init_state::<Screen>()
         .init_resource::<Clock>()
         .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
-        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin))
+        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()

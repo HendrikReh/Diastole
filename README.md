@@ -147,8 +147,9 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `src/art.rs` | Models and materials |
 | `src/burst.rs` | What everything is made of, and how it looks when it is struck or bursts, with tests |
 | `src/fx.rs`, `src/fx.wesl` | Hits and explosions: drawings of light, flying pieces and lamps; the shader that draws them |
-| `src/ui.rs`, `src/about.rs` | Title, menus and end screens; what the About dialog and the bug report say |
+| `src/ui.rs`, `src/about.rs` | Title and menus; what the About dialog and the bug report say |
 | `src/regions.rs`, `src/progress.rs` | The branch with all regions; which of them the player has finished |
+| `src/ending.rs` | The screen after a flight |
 | `src/setup.rs` | The settings screen with its four pages |
 | `src/gift.rs` | The three gifts after a boss |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
