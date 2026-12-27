@@ -60,7 +60,13 @@ main > .wrap:not(.text) { padding-top: 112px; }
 .cast img, .worlds img { width: 100%; border-radius: 3px; }
 .cast h3 { font-size: 1.9rem; margin-top: 16px; }
 .cast p { margin-top: 6px; max-width: 34em; }
-.worlds { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 20px; }
+/* The seventh boss is the last one, and gets the whole width. */
+.cast li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.cast li:last-child:nth-child(odd) img { aspect-ratio: 2.3; object-fit: cover; }
+/* Four regions, and three below them. */
+.worlds { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 32px 20px; }
+.worlds li { grid-column: span 3; }
+.worlds li:nth-child(n + 5) { grid-column: span 4; }
 .worlds h3 { margin-top: 10px; font-size: 1.25rem; }
 .worlds p { margin-top: 2px; font-size: 0.95rem; }
 
@@ -105,6 +111,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 28px; }
   .flip > div:first-child { order: 0; }
   main > .wrap:not(.text) { padding-top: 80px; }
   .worlds, .lines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .worlds li, .worlds li:nth-child(n + 5) { grid-column: auto; }
+  .worlds li:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .install { margin-top: 84px; padding: 68px 0; }
 }
 @media (max-width: 560px) {

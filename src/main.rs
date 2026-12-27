@@ -118,7 +118,7 @@ impl Options {
 const HELP: &str = "DIASTOLE
   --demo              let the autopilot play
   --bold              the autopilot flies close past shots and without the shield, for points
-  --level <1-6>       start on a level
+  --level <1-7>       start on a level
   --god               take no hull damage
   --mute              start silent
   --shots <dir>       save screenshots

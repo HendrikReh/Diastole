@@ -17,6 +17,23 @@ pub const COLS: usize = 11;
 /// World speed while the pilot holds its breath.
 pub const SLOW: f32 = 0.35;
 
+// --- regions ---------------------------------------------------------------
+
+/// The regions in the order they are flown. What belongs to one of them asks by name, so that another can be put in between.
+pub const JUNGLE: usize = 0;
+pub const SWAMP: usize = 1;
+pub const REEF: usize = 2;
+pub const DESERT: usize = 3;
+pub const RIDGE: usize = 4;
+pub const TRENCH: usize = 5;
+pub const LAVA: usize = 6;
+pub const REGIONS: usize = 7;
+
+/// No daylight gets there. The ship, its shield and its shots have to light the way.
+pub fn dark(region: usize) -> bool {
+    region == TRENCH
+}
+
 // --- enemies ---------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -37,6 +54,10 @@ pub enum Kind {
     Puff,
     Club,
     HeartCore,
+    /// Hangs in the dark like nectar, and bites.
+    Lure,
+    Bell,
+    ChainHead,
 }
 
 pub struct Stats {
@@ -69,6 +90,9 @@ impl Kind {
             Kind::Puff => s("puff", 44.0, 0.85, 700, 30, 25.0),
             Kind::Club => s("sac", 120.0, 1.15, 2500, 75, 35.0),
             Kind::HeartCore => s("heartcore", 320.0, 1.20, 20000, 400, 35.0),
+            Kind::Lure => s("lure", 9.0, 0.85, 250, 50, 25.0),
+            Kind::Bell => s("bell", 17.0, 0.90, 600, 20, 25.0),
+            Kind::ChainHead => s("chainhead", 290.0, 1.35, 16000, 350, 35.0),
         }
     }
 
@@ -83,26 +107,28 @@ impl Kind {
             Kind::Gourd => "armoured gourds",
             Kind::Bloom => "bloom turrets",
             Kind::Spitter => "spitters on the walls",
+            Kind::Lure => "nectar that bites",
             _ => "something large",
         }
     }
 
     /// What it throws in a region. Every kind has its own, so that a shot tells where it came from.
     pub fn ammo(self, region: usize) -> Option<Ammo> {
-        let region = region.min(5);
+        let region = region.min(REGIONS - 1);
         Some(match self {
             Kind::Moth => Ammo::Scale,
             Kind::Dangler => Ammo::Drop,
             Kind::Puffball => Ammo::Spore,
             Kind::Gourd => Ammo::Pip,
             Kind::Bloom => Ammo::Petal,
-            Kind::Spitter => [Ammo::Thorn, Ammo::Toadstool, Ammo::Jelly, Ammo::Fang, Ammo::Icicle, Ammo::Cinder][region],
+            Kind::Spitter => [Ammo::Thorn, Ammo::Toadstool, Ammo::Jelly, Ammo::Fang, Ammo::Icicle, Ammo::Fry, Ammo::Cinder][region],
             Kind::Matron => Ammo::Stamen(region),
             Kind::Bud => Ammo::Bud(region),
-            Kind::MawCore | Kind::Sac => if region == 0 { Ammo::Trap } else { Ammo::Pearl },
-            Kind::CapCore | Kind::Puff => if region == 1 { Ammo::Gill } else { Ammo::Frost },
-            Kind::HeartCore | Kind::Club => if region == 3 { Ammo::Bone } else { Ammo::Clot },
-            Kind::Spore | Kind::Dart => return None,
+            Kind::MawCore | Kind::Sac => if region == JUNGLE { Ammo::Trap } else { Ammo::Pearl },
+            Kind::CapCore | Kind::Puff => if region == SWAMP { Ammo::Gill } else { Ammo::Frost },
+            Kind::HeartCore | Kind::Club => if region == DESERT { Ammo::Bone } else { Ammo::Clot },
+            Kind::ChainHead | Kind::Bell => Ammo::Hoop,
+            Kind::Spore | Kind::Dart | Kind::Lure => return None,
         })
     }
 
@@ -137,6 +163,7 @@ pub enum Ammo {
     Jelly,
     Fang,
     Icicle,
+    Fry,
     Cinder,
     Stamen(usize),
     Bud(usize),
@@ -145,15 +172,16 @@ pub enum Ammo {
     Pearl,
     Bone,
     Frost,
+    Hoop,
     Clot,
     /// The heavy one that bursts.
     Seed,
 }
 
 impl Ammo {
-    pub const MODELS: [&str; 20] = [
-        "scale", "drop", "spore", "pip", "petal", "thorn", "toadstool", "jelly", "fang", "icicle",
-        "cinder", "stamen", "bud", "trap", "gill", "pearl", "bone", "frost", "clot", "seed",
+    pub const MODELS: [&str; 22] = [
+        "scale", "drop", "spore", "pip", "petal", "thorn", "toadstool", "jelly", "fang", "icicle", "fry",
+        "cinder", "stamen", "bud", "trap", "gill", "pearl", "bone", "frost", "hoop", "clot", "seed",
     ];
 
     pub fn model(self) -> &'static str {
@@ -168,6 +196,7 @@ impl Ammo {
             Ammo::Jelly => "jelly",
             Ammo::Fang => "fang",
             Ammo::Icicle => "icicle",
+            Ammo::Fry => "fry",
             Ammo::Cinder => "cinder",
             Ammo::Stamen(_) => "stamen",
             Ammo::Bud(_) => "bud",
@@ -176,6 +205,7 @@ impl Ammo {
             Ammo::Pearl => "pearl",
             Ammo::Bone => "bone",
             Ammo::Frost => "frost",
+            Ammo::Hoop => "hoop",
             Ammo::Clot => "clot",
             Ammo::Seed => "seed",
         }
@@ -199,6 +229,7 @@ impl Ammo {
             Ammo::Pearl => Some(-4.5),
             Ammo::Bone => Some(8.5),
             Ammo::Frost => Some(-2.5),
+            Ammo::Hoop => Some(3.2),
             Ammo::Clot => Some(1.2),
             Ammo::Seed => Some(4.0),
             _ => None,
@@ -211,6 +242,7 @@ impl Ammo {
             Ammo::Scale => (1.0, 11.0),
             Ammo::Drop => (0.25, 7.0),
             Ammo::Jelly => (0.45, 3.0),
+            Ammo::Fry => (0.75, 14.0),
             _ => (0.55, 5.0),
         }
     }
@@ -341,6 +373,24 @@ pub enum Cell {
     /// A valve that opens and closes with the heartbeat.
     Valve,
     Stash,
+    /// Open water, and something in it that looks like nectar.
+    Lure,
+}
+
+impl Cell {
+    /// Stops ships and shots, and stays.
+    pub fn blocks(self) -> bool {
+        matches!(self, Cell::Wall | Cell::Turret | Cell::Gun)
+    }
+}
+
+/// The sides on which a block ends in the open, in quarter turns from the right. The edges of the screen are no sides.
+pub fn open_sides(rows: &[Row], row: usize, col: usize) -> Vec<u8> {
+    let open = |r: Option<usize>, c: Option<usize>| {
+        r.and_then(|r| rows.get(r)).zip(c).and_then(|(r, c)| r.cells.get(c)).is_some_and(|c| !c.blocks())
+    };
+    let around = [(Some(row), Some(col + 1)), (Some(row + 1), Some(col)), (Some(row), col.checked_sub(1)), (row.checked_sub(1), Some(col))];
+    (0..4).zip(around).filter(|(_, (r, c))| open(*r, *c)).map(|(side, _)| side).collect()
 }
 
 #[derive(Clone, Debug)]
@@ -384,6 +434,7 @@ pub fn parse_level(src: &str) -> Result<Level, String> {
                 '=' => Ok(Cell::Scab),
                 's' => Ok(Cell::Valve),
                 '$' => Ok(Cell::Stash),
+                '~' => Ok(Cell::Lure),
                 _ => Err(err("unknown map symbol")),
             })
             .collect::<Result<_, _>>()?;
@@ -416,7 +467,8 @@ pub fn levels() -> Vec<Level> {
         include_str!("../assets/levels/3_water.txt"),
         include_str!("../assets/levels/4_desert.txt"),
         include_str!("../assets/levels/5_mountains.txt"),
-        include_str!("../assets/levels/6_lava.txt"),
+        include_str!("../assets/levels/6_trench.txt"),
+        include_str!("../assets/levels/7_lava.txt"),
     ]
     .iter()
     .map(|s| parse_level(s).expect("built-in levels are covered by tests"))
@@ -440,7 +492,7 @@ pub fn forecast(rows: &[Row]) -> (Vec<Kind>, bool) {
                 Cue::Guardian => {}
             }
         }
-        for (cell, kind) in [(Cell::Turret, Kind::Bloom), (Cell::Gun, Kind::Spitter)] {
+        for (cell, kind) in [(Cell::Turret, Kind::Bloom), (Cell::Gun, Kind::Spitter), (Cell::Lure, Kind::Lure)] {
             if row.cells.contains(&cell) && !kinds.contains(&kind) {
                 kinds.push(kind);
             }
@@ -473,7 +525,8 @@ pub const SPIT_TURN: f32 = 2.0;
 
 pub fn spit(level: usize) -> Spit {
     let l = level as f32;
-    Spit { wait: 3.2 - 0.2 * l, shots: 1 + level as u32 / 2, speed: 6.4 + 0.4 * l }
+    // Three in a burst is as many as leave a pause before the next.
+    Spit { wait: 3.2 - 0.2 * l, shots: (1 + level as u32 / 2).min(3), speed: 6.4 + 0.4 * l }
 }
 
 /// Spitters shoot at a ship below them, neither at point-blank range nor across the whole field.
@@ -484,6 +537,29 @@ pub fn may_spit(gun: Vec2, ship: Vec2) -> bool {
 /// How far from the middle of a block a shot has to start to be clear of it.
 pub fn clear_of_block(dir: Vec2) -> f32 {
     (CELL / 2.0 + 0.4) / dir.x.abs().max(dir.y.abs()).max(0.1)
+}
+
+// --- false nectar --------------------------------------------------------------
+
+/// How close the ship comes before what holds a lure wakes up.
+pub const LURE_NEAR: f32 = 4.6;
+/// Seconds until its jaws are open. Up to then it follows the ship with its mouth.
+pub const LURE_TELL: f32 = 0.6;
+/// How far it snaps, and how fast.
+pub const LURE_SNAP: f32 = 3.8;
+pub const LURE_SPEED: f32 = 16.0;
+/// Seconds until it hangs still again.
+pub const LURE_REST: f32 = 2.0;
+
+/// A lure that woke up `t` seconds ago: how far its jaws are open, from 0 to 1, and how far out it is.
+pub fn lure(t: f32) -> (f32, f32) {
+    let snap = t - LURE_TELL;
+    let shut = LURE_SNAP / LURE_SPEED;
+    if snap < 0.0 {
+        return (smooth(t / LURE_TELL), 0.0);
+    }
+    let back = smooth((snap - shut - 0.3) / (LURE_REST - LURE_TELL - shut - 0.3));
+    (1.0 - smooth((snap - shut * 0.6) / (shut * 0.6)), (snap * LURE_SPEED).min(LURE_SNAP) * (1.0 - back))
 }
 
 // --- the great attacks of the bosses -----------------------------------------
@@ -522,6 +598,24 @@ pub fn cage(ship: Vec2, roll: f32) -> Vec<(Vec2, Vec2)> {
         .collect()
 }
 pub const CAGE_R: f32 = 8.0;
+
+/// How far out a noose of lights is laid around the ship, and into how many places. Some of them stay empty.
+pub const NOOSE_R: f32 = 8.6;
+pub const NOOSE: usize = 20;
+const NOOSE_OPEN: usize = 6;
+/// Seconds until the last light of it is there, and it begins to tighten.
+pub const NOOSE_TELL: f32 = 1.0;
+
+/// The angles of its lights, in the order in which they appear. `roll` says where the opening is.
+pub fn noose(roll: f32) -> Vec<f32> {
+    (0..NOOSE - NOOSE_OPEN).map(|i| (roll + i as f32 / NOOSE as f32) * std::f32::consts::TAU).collect()
+}
+
+/// How far from its middle a noose is `t` seconds after it was laid, and how far it has turned. It runs together
+/// and out again on the other side.
+pub fn tighten(t: f32, pull: f32) -> (f32, f32) {
+    (NOOSE_R - pull * (t - NOOSE_TELL).max(0.0), 0.5 * t)
+}
 
 /// How far a boss's ray is from hitting: the distance between the ship and a line that starts at `from`.
 pub fn off_the_ray(from: Vec2, angle: f32, ship: Vec2) -> f32 {
@@ -1083,9 +1177,18 @@ pub fn line_crosses_box(a: Vec2, b: Vec2, center: Vec2, half: Vec2) -> bool {
 mod tests {
     use super::*;
 
-    /// Stops ships and shots.
     fn is_block(c: Cell) -> bool {
-        matches!(c, Cell::Wall | Cell::Turret | Cell::Gun)
+        c.blocks()
+    }
+
+    /// In the dark a wall is only seen where it ends.
+    #[test]
+    fn walls_know_where_they_end() {
+        let l = parse_level("...........\n.##........\n.#$........").unwrap();
+        assert_eq!(open_sides(&l.rows, 1, 1), [2, 3]);
+        assert_eq!(open_sides(&l.rows, 1, 2), [0, 1, 3]);
+        let edge = parse_level("#=........#").unwrap();
+        assert_eq!((open_sides(&edge.rows, 0, 0), open_sides(&edge.rows, 0, 10)), (vec![0], vec![2]));
     }
 
     #[test]
@@ -1281,16 +1384,16 @@ mod tests {
         use std::collections::HashMap;
         // Parts of one boss share what they throw. Everything else must be told apart.
         let shooters = |region: usize| {
-            let big = [Kind::MawCore, Kind::CapCore, Kind::MawCore, Kind::HeartCore, Kind::CapCore, Kind::HeartCore][region];
+            let big = [Kind::MawCore, Kind::CapCore, Kind::MawCore, Kind::HeartCore, Kind::CapCore, Kind::ChainHead, Kind::HeartCore][region];
             [Kind::Moth, Kind::Dangler, Kind::Puffball, Kind::Gourd, Kind::Bloom, Kind::Spitter, Kind::Matron, Kind::Bud, big]
         };
         let mut seen: HashMap<Ammo, (Kind, usize)> = HashMap::new();
-        for region in 0..6 {
+        for region in 0..REGIONS {
             for kind in shooters(region) {
                 let ammo = kind.ammo(region).unwrap_or_else(|| panic!("{kind:?} throws nothing"));
                 assert!(Ammo::MODELS.contains(&ammo.model()));
                 // The common ones come in every region, and stay the same.
-                let common = kind.ammo(0) == kind.ammo(5);
+                let common = kind.ammo(JUNGLE) == kind.ammo(LAVA);
                 let who = (kind, if common { 0 } else { region });
                 assert_eq!(*seen.entry(ammo).or_insert(who), who, "{ammo:?} is thrown by two");
             }
@@ -1319,7 +1422,7 @@ mod tests {
     /// Whoever sees a spitter swell can get out of the way, even with the slowest ship.
     #[test]
     fn spitters_leave_time_to_step_aside() {
-        for level in 0..6 {
+        for level in 0..REGIONS {
             let s = spit(level);
             let time = SPIT_TELL + (5.0 - CELL / 2.0) / s.speed;
             assert!(time * Loadout::default().speed() > 4.0 * SHIP_R, "region {level}");
@@ -1328,6 +1431,24 @@ mod tests {
         assert!(may_spit(vec2(0.0, 8.0), vec2(3.0, -5.0)));
         for (gun, ship) in [(vec2(0.0, -8.0), vec2(0.0, -5.0)), (vec2(0.0, -2.0), vec2(1.0, -5.0)), (vec2(-18.0, 5.0), vec2(10.0, -8.0)), (vec2(0.0, 14.0), vec2(0.0, 0.0))] {
             assert!(!may_spit(gun, ship), "{gun} shoots at {ship}");
+        }
+    }
+
+    /// False nectar is a trap, but one that can be seen through and escaped from.
+    #[test]
+    fn lures_can_be_escaped() {
+        let bite = LURE_SNAP + Kind::Lure.stats().radius + SHIP_R;
+        assert!(1.0 + LURE_TELL * Loadout::default().speed() > bite, "the slowest ship gets away even from close by");
+        assert!(LURE_NEAR < bite, "it only wakes up for what it can reach");
+        assert_eq!((lure(0.0), lure(LURE_REST)), ((0.0, 0.0), (0.0, 0.0)));
+        assert!(lure(LURE_TELL * 0.99).0 > 0.99 && lure(LURE_TELL + LURE_SNAP / LURE_SPEED).1 > LURE_SNAP * 0.99);
+        assert!((0..200).all(|i| (lure(i as f32 * 0.01).1 - lure((i + 1) as f32 * 0.01).1).abs() < 0.2), "it jumps");
+        for (region, level) in levels().iter().enumerate() {
+            let lures = level.rows.iter().flat_map(|r| r.cells).filter(|c| *c == Cell::Lure).count();
+            assert!(if dark(region) { lures >= 12 } else { lures == 0 }, "{}: {lures} lures", level.title);
+            for (i, row) in level.rows.iter().enumerate().filter(|(_, r)| r.cells.contains(&Cell::Lure)) {
+                assert!(row.cells.iter().any(|c| matches!(c, Cell::Open | Cell::Stash)), "{} row {i}: no way past the lure", level.title);
+            }
         }
     }
 
@@ -1357,6 +1478,15 @@ mod tests {
         let gaps = |i: usize| shots[i].0.distance(shots[(i + 1) % shots.len()].0);
         assert!((0..shots.len()).all(|i| gaps(i) > 2.0 * SHIP_R + 1.0));
         assert!((0..shots.len()).any(|i| gaps(i) > 7.0), "nowhere to run");
+        for pull in [3.2, 4.4] {
+            let lights = noose(0.3);
+            assert_eq!(lights.len(), NOOSE - NOOSE_OPEN);
+            // From the middle to the opening and through it, while it is still wide enough for the ship.
+            let wide = |r: f32| 2.0 * r * (std::f32::consts::PI * (NOOSE_OPEN + 1) as f32 / NOOSE as f32).sin();
+            let out = (0..400).map(|i| i as f32 * 0.02).take_while(|t| wide(tighten(*t, pull).0) > 2.0 * SHIP_R + 1.5).last().unwrap();
+            assert!(out * Loadout::default().speed() > 1.5 * NOOSE_R, "only {out} s to get out at {pull}");
+            assert!(tighten(6.0, pull).0 < 0.0, "it never lets go");
+        }
         assert!(off_the_ray(Vec2::ZERO, 0.0, vec2(5.0, 2.0)) == 2.0 && off_the_ray(Vec2::ZERO, 0.0, vec2(-5.0, 0.0)) == 5.0);
     }
 
@@ -1435,6 +1565,7 @@ mod tests {
     fn forecast_stops_at_the_next_shop() {
         let l = parse_level("........... spore sine 3 0\n..b........\n........... moth rise 2 0\n........... shop\n........... dart dive 2 0").unwrap();
         assert_eq!(forecast(&l.rows), (vec![Kind::Spore, Kind::Bloom, Kind::Moth], true));
+        assert_eq!(forecast(&parse_level("..~........").unwrap().rows).0, [Kind::Lure]);
     }
 
     #[test]

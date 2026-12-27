@@ -5,10 +5,10 @@
 A vertical shooter over a living world, for Apple silicon Macs. Written in Rust with [Bevy](https://bevy.org) 0.20, with
 every model grown by a script in Blender.
 
-You are a samara, a winged seed. Something is choking the heart of the world, and you fly there over six regions: jungle,
-swamp, reef, desert, mountains and lava. The field fills the whole wide picture, so there is usually more than one way
-through. Collect nectar and have the Grafter turn it into rockets, a laser, drones, bombs and a shield. When it gets too
-tight, hold your breath: the world slows down, and you do not.
+You are a samara, a winged seed. Something is choking the heart of the world, and you fly there over seven regions:
+jungle, swamp, reef, desert, mountains, a deep sea trench and lava. The field fills the whole wide picture, so there is
+usually more than one way through. Collect nectar and have the Grafter turn it into rockets, a laser, drones, bombs and a
+shield. When it gets too tight, hold your breath: the world slows down, and you do not.
 
 [![A samara fires a laser past the ribs of a dinosaur skeleton in the desert](pages/assets/desert.webp)](https://hendrikreh.github.io/Diastole/)
 
@@ -113,7 +113,7 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | Path | What |
 | --- | --- |
 | `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |
-| `assets/levels/` | The six regions as text files. [How they work](assets/levels/README.md) |
+| `assets/levels/` | The seven regions as text files. [How they work](assets/levels/README.md) |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs and drones |
 | `src/nerve.rs`, `src/nerve.wesl` | Near misses, and the corona that shows what they are worth |
 | `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |

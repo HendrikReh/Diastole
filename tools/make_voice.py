@@ -31,9 +31,9 @@ RATE = 24_000
 LOUDNESS, PEAK = 0.125, 0.92
 # Less bass, less brilliance and a very short echo. Pressed together, to be heard over a fight.
 RADIO = "aresample=48000,highpass=f=170,lowpass=f=7500,equalizer=f=2100:t=o:w=1.4:g=2,apad=pad_dur=0.25,aecho=0.95:1:17:0.2,acompressor=threshold=-26dB:ratio=4:attack=4:release=90:makeup=3.2,volume=8dB,alimiter=limit=0.9:level=false"
-NUMBERS = ["zero", "one", "two", "three", "four", "five", "six"]
-GUARDIANS = ["Canopy", "Bog", "Reef", "Dune", "Ridge", "Ember"]
-BOSSES = ["The Sunmaw", "The Pale Cap", "The Drowned Lotus", "Old Bones", "The Frost Bloom", "The Overgrown Heart"]
+NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven"]
+GUARDIANS = ["Canopy Matron", "Bog Matron", "Reef Matron", "Dune Matron", "Ridge Matron", "Lantern Jaw", "Ember Matron"]
+BOSSES = ["The Sunmaw", "The Pale Cap", "The Drowned Lotus", "Old Bones", "The Frost Bloom", "The Long Chain", "The Overgrown Heart"]
 # File name, what it is called in the shop, first and last level that can be reached by an upgrade.
 GRAFTS = [("thorns", "Gun", 2, 4), ("spines", "Spread", 1, 3), ("backthorn", "Rear gun", 1, 2), ("hornets", "Rockets", 1, 3),
           ("lance", "Laser", 1, 3), ("burrs", "Drones", 1, 2), ("husk", "Shield", 1, 3), ("sap", "Engine", 1, 3), ("breath", "Slow time", 1, 3)]
@@ -50,7 +50,7 @@ def lines():
         title = re.search(r"^title:\s*(.+)$", path.read_text(), re.M).group(1).strip()
         out[f"region_{i}"] = f"Region {NUMBERS[i]}. {title}."
     for i, name in enumerate(GUARDIANS, 1):
-        out[f"guardian_{i}"] = f"Guardian ahead. {name} Matron."
+        out[f"guardian_{i}"] = f"Guardian ahead. {name}."
     for i, name in enumerate(BOSSES, 1):
         out[f"boss_{i}"] = f"Warning. {name} is awake."
     for key, name, first, last in GRAFTS:

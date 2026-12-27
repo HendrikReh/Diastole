@@ -1178,6 +1178,10 @@ LANDS = {
     "water": ([("lotus", (0, 0, 0), 1.0), ("lotuscore", (0, 0, 0.8), 1.0)], [("bg_coral", 7, 1.0, 4.8), ("bg_weed", 5, 1.0, 4.6)], (0.02, 0.36, 0.46)),
     "desert": ([("oldbones", (0, 0, 0), 1.0), ("bonecrown", (0, 0, 0.5), 1.0)], [("bg_cactus", 5, 1.0, 4.8), ("bg_skull", 2, 1.0, 4.0)], None),
     "mountain": ([("frostbloom", (0, 0, 0), 1.0), ("frostcore", (0, 0, 0.8), 1.0)], [("bg_pines", 7, 1.0, 4.8)], None),
+    # The head, and its links behind it in a bend.
+    "trench": ([("chainhead", (1.35, 1.75, 0.6), 1.05, -0.75)] + [("bell", at, 0.98 - 0.03 * i, turn) for i, (at, turn) in enumerate((
+        ((-0.35, 0.45, 0.3), -1.05), ((-2.00, -0.75, 0.2), -0.70), ((-2.25, -2.70, 0.1), 0.35), ((-0.65, -3.55, 0.0), 1.45), ((1.25, -3.10, 0.0), 1.95)))],
+        [("bg_worms", 5, 0.8, 4.6), ("bg_smoker", 4, 0.7, 5.4)], None),
     "lava": ([("heart", (0, 0, 0), 1.0), ("heartcore", (0, 0, 1.5), 1.0)], [("bg_vent", 8, 1.0, 4.6), ("bg_lobe", 3, 0.8, 5.6)], None),
 }
 
@@ -1225,8 +1229,8 @@ def tune(name):
             r = far * (1.25 if fight else 0.62 + 0.95 * ((i * 0.618) % 1))
             place(model, (r * math.cos(a), r * math.sin(a), -5.0 + 0.3 * (i % 3)), k, a * 2.1)
     if fight:
-        for model, at, k in boss:
-            place(model, at, k)
+        for part in boss:
+            place(*part)
     molten = bpy.data.materials.get("lava")
     if molten:
         nt = molten.node_tree
@@ -1235,9 +1239,14 @@ def tune(name):
         t.image = bpy.data.images.load(os.path.join(M.ROOT, "assets", "textures", "lava_e.png"), check_existing=True)
         nt.links.new(t.outputs[0], b.inputs["Emission Color"])
         b.inputs["Emission Strength"].default_value = 5.0
-    sky((0.42, 0.52, 0.50), 0.40)
-    lamp("AREA", (-7, 9, 12), (1.0, 0.86, 0.66), 2600, 5.0)
-    lamp("AREA", (9, 1, 5), (0.35, 0.95, 0.90), 700, 4.0)
+    if region == "trench":                                          # no daylight, only what somebody brought along
+        sky((0.05, 0.16, 0.30), 0.10)
+        lamp("AREA", (-3, 4, 7), (1.0, 0.72, 0.42), 520, 2.0)
+        lamp("AREA", (5, -3, 5), (0.30, 0.75, 1.0), 420, 3.0)
+    else:
+        sky((0.42, 0.52, 0.50), 0.40)
+        lamp("AREA", (-7, 9, 12), (1.0, 0.86, 0.66), 2600, 5.0)
+        lamp("AREA", (9, 1, 5), (0.35, 0.95, 0.90), 700, 4.0)
     cam = camera((0, 0, 30), (0, 0, 0))
     cam.data.angle = math.radians(17.5 if fight else 26)
     shoot(name)

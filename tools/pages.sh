@@ -25,29 +25,30 @@ pic() { # folder/number, name on the page, width, crop
 }
 
 if [[ $1 != --encode ]]; then
-  for r in 1 2 3 4 5 6; do
+  for r in 1 2 3 4 5 6 7; do
     take region-$r 1 --demo --god --level $r --kit 2 --quit-after 32
     take boss-$r 0.5 --demo --god --level $r --at boss --kit 1 --quit-after 16
   done
   # Holding its breath: frames with a teal rim are the ones to choose.
-  take breath 0.4 --demo --god --level 6 --at boss --kit 0 --quit-after 30
+  take breath 0.4 --demo --god --level 7 --at boss --kit 0 --quit-after 30
   take shop 1 --level 4 --at shop --kit 1 --nectar 1480 --press 2:accept,4:right,4.4:right,4.8:right,7:down --quit-after 9
   take scores 1 --press 2:down,2.2:down,2.6:accept --quit-after 9
   take title 1 --size 3400x2000 --bare --press 60:down --quit-after 6
   take film-1 0 --demo --god --bare --level 1 --kit 2 --size 1280x720 --quit-after 32
   take film-4 0 --demo --god --bare --level 4 --at boss --kit 2 --size 1280x720 --quit-after 18
-  take film-6 0 --demo --god --bare --level 6 --kit 2 --size 1280x720 --quit-after 32
+  take film-7 0 --demo --god --bare --level 7 --kit 2 --size 1280x720 --quit-after 32
 fi
 
 pic region-1/27 jungle 1440; pic region-2/25 swamp 1440; pic region-3/17 reef 1440
-pic region-4/19 desert 1440; pic region-5/19 mountains 1440; pic region-6/27 lava 1440
+pic region-4/19 desert 1440; pic region-5/19 mountains 1440; pic region-6/21 trench 1440; pic region-7/27 lava 1440
 pic boss-1/29 sunmaw 900 1620x1080+150+0; pic boss-2/17 palecap 900 1620x1080+150+0; pic boss-3/19 lotus 900 1620x1080+150+0
-pic boss-4/19 oldbones 900 1620x1080+150+0; pic boss-5/19 frostbloom 900 1620x1080+150+0; pic boss-6/19 heart 900 1620x1080+150+0
+pic boss-4/19 oldbones 900 1620x1080+150+0; pic boss-5/19 frostbloom 900 1620x1080+150+0; pic boss-6/19 longchain 900 1620x1080+150+0
+pic boss-7/19 heart 1600 1920x835+0+0
 pic breath/54 breath 1440; pic shop/6 shop 1440; pic scores/7 scores 1440
 
 # Jungle, desert, lava. The last clip fades into the first, so the film can loop.
 clip() { print -- "-framerate 30 -start_number $2 -i $s/film-$1/shot-%04d.png" }
-ffmpeg -y -v error ${=$(clip 1 435)} ${=$(clip 4 230)} ${=$(clip 6 700)} ${=$(clip 1 420)} -filter_complex "
+ffmpeg -y -v error ${=$(clip 1 435)} ${=$(clip 4 230)} ${=$(clip 7 700)} ${=$(clip 1 420)} -filter_complex "
   [0]trim=end_frame=150,setpts=PTS-STARTPTS[a];[1]trim=end_frame=150,setpts=PTS-STARTPTS[b];[2]trim=end_frame=150,setpts=PTS-STARTPTS[c];[3]trim=end_frame=15,setpts=PTS-STARTPTS[d];
   [a][b]xfade=duration=0.4:offset=4.6[ab];[ab][c]xfade=duration=0.4:offset=9.2[abc];[abc][d]xfade=duration=0.4:offset=13.8,scale=1280:-2:flags=lanczos,format=yuv420p" \
   -c:v libx264 -preset slow -crf 26 -movflags +faststart -an $out/flight.mp4

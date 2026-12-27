@@ -14,7 +14,7 @@ use crate::{
     design::*,
     fx::{Boom, Fallen, Toast, What},
     nerve,
-    scene::{Shake, Theme},
+    scene::{CAM_Z, Shake, Theme},
     settings::Settings,
     shield::{self, JOLT, Veil},
     voice::Say,
@@ -23,16 +23,18 @@ use crate::{
 pub const HULL: f32 = 100.0;
 
 /// The two wall blocks of each region.
-const WALLS: [&[&str]; 6] = [
+const WALLS: [&[&str]; REGIONS] = [
     &["wall_jungle_0", "wall_jungle_1"],
     &["wall_swamp_0", "wall_swamp_1"],
     &["wall_water_0", "wall_water_1"],
     &["wall_desert_0", "wall_desert_1", "wall_desert_2", "wall_desert_3"],
     &["wall_mountain_0", "wall_mountain_1"],
+    &["wall_trench_0", "wall_trench_1"],
     &["wall_lava_0", "wall_lava_1"],
 ];
-const GUNS: [&str; 6] = ["gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_lava"];
-const NUMERALS: [&str; 6] = ["I", "II", "III", "IV", "V", "VI"];
+const GUNS: [&str; REGIONS] = ["gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava"];
+const EDGES: [&str; 3] = ["edge_trench_0", "edge_trench_1", "edge_trench_2"];
+const NUMERALS: [&str; REGIONS] = ["I", "II", "III", "IV", "V", "VI", "VII"];
 
 /// Everything belonging to the current level; cleared between levels.
 #[derive(Component)]
@@ -209,6 +211,7 @@ pub struct Player {
     /// Where the mouse has sent the ship.
     steer: Option<Vec2>,
     gun: f32,
+    volley: u8,
     chime: f32,
     tail: f32,
     hornet: f32,
@@ -254,6 +257,10 @@ impl Enemy {
 /// Which weapon a shot of the player's came from.
 #[derive(Component)]
 pub(crate) struct Fired(pub Weapon);
+
+/// The light that a swimmer carries in the dark. It goes out when the swimmer dies.
+#[derive(Component)]
+struct Wick;
 
 /// Follows a wave path.
 #[derive(Component)]
@@ -304,6 +311,24 @@ struct Spitter {
 #[derive(Component)]
 struct Charge;
 
+/// Hangs still like nectar until the ship comes close.
+#[derive(Component)]
+struct Lure {
+    /// Seconds since it woke up.
+    awake: Option<f32>,
+    /// Where it snaps, and how far out it is.
+    aim: Vec2,
+    out: f32,
+}
+
+/// One half of the jaws around it: the upper one, or the lower.
+#[derive(Component)]
+struct Jaw(f32);
+
+/// The ship's own light. Where no daylight gets, it reaches much further.
+#[derive(Component)]
+struct Lantern;
+
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Pickup {
     Cash(u32),
@@ -346,7 +371,7 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 (keep_pace, fly, spend_breath, fire, arms::laser, arms::throw_bomb, arms::blasts, arms::drones, shield::switch, shield::glow, dress_ship).chain(),
-                (scroll, valves, flyers, turrets, spitters).chain(),
+                (scroll, valves, flyers, turrets, spitters, lures).chain(),
                 (home, move_shots, whirl, shots_vs_world, nerve::near_misses, crumble, ram).chain(),
                 (take_hits, nerve::shine, bury_the_dead, pickups, respawn, outro).chain(),
             )
@@ -372,7 +397,7 @@ fn ensure_player(
     theme.set_if_neq(Theme(run.level));
     if run.next_row == 0 {
         say.write(Say::region(run.level));
-        toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(5)], run.here().title.to_uppercase())));
+        toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(REGIONS - 1)], run.here().title.to_uppercase())));
     }
     if q.is_empty() {
         spawn_player(&mut commands, &art, 1.5);
@@ -387,7 +412,7 @@ fn spawn_player(commands: &mut Commands, art: &Art, invuln: f32) {
             Transform::from_xyz(0.0, -HALF_H - 3.0, 0.0),
             Visibility::default(),
             children![
-                (PointLight { color: Color::srgb(1.0, 0.72, 0.42), intensity: 160_000.0, range: 9.0, ..default() }, Transform::from_xyz(0.0, 0.6, 2.4)),
+                (Lantern, PointLight { color: Color::srgb(1.0, 0.72, 0.42), intensity: 160_000.0, range: 9.0, ..default() }, Transform::from_xyz(0.0, 0.6, 2.4)),
                 shield::veil(art),
                 shield::shine(),
                 nerve::halo(art),
@@ -487,6 +512,9 @@ fn spend_breath(mut clock: ResMut<Clock>, input: Res<Controls>, mut run: ResMut<
     clock.want_slow = use_it;
 }
 
+/// How bright the ship's light is in the dark.
+const LANTERN: f32 = 13_000_000.0;
+
 pub(crate) fn player_shot(commands: &mut Commands, art: &Art, pos: Vec2, angle: f32, speed: f32, damage: f32, from: Weapon) -> Entity {
     let glow = match from {
         Weapon::Spine | Weapon::Burr => Glow::Teal,
@@ -528,8 +556,13 @@ fn fire(
     }
     if p.gun <= 0.0 {
         p.gun = 0.11;
-        for (o, a) in l.thorn_volley() {
-            player_shot(&mut commands, &art, at + o, a, 30.0, 1.0, Weapon::Thorn);
+        p.volley = (p.volley + 1) % 3;
+        for (i, (o, a)) in l.thorn_volley().into_iter().enumerate() {
+            let e = player_shot(&mut commands, &art, at + o, a, 30.0, 1.0, Weapon::Thorn);
+            // Every third volley carries a light into the dark. One for each shot would be too many.
+            if i == 0 && p.volley == 0 && dark(run.level) {
+                commands.entity(e).with_child((PointLight { color: Color::srgb(1.0, 0.66, 0.32), intensity: 1_600_000.0, range: 15.0, ..default() }, Transform::from_xyz(0.0, 0.0, 3.0)));
+            }
         }
         sfx.write(Sfx("shot"));
     }
@@ -568,7 +601,15 @@ fn dress_ship(
     player: Query<&Player>,
     mut mounts: Query<(&Mount, &mut Visibility), Without<Hull>>,
     mut hull: Query<&mut Visibility, With<Hull>>,
+    mut lantern: Query<(&mut PointLight, &mut Transform), With<Lantern>>,
 ) {
+    for (mut l, mut t) in &mut lantern {
+        // Held higher, it reaches the walls around and not only the ship.
+        let (power, range, high) = if dark(run.level) { (LANTERN, 36.0, 9.0) } else { (160_000.0, 9.0, 2.4) };
+        if l.range != range {
+            (l.intensity, l.range, t.translation.z) = (power, range, high);
+        }
+    }
     let mut loadout = run.loadout;
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     for (m, mut v) in &mut mounts {
@@ -620,6 +661,13 @@ fn scroll(
     run.next_row += 1;
     for (c, cell) in row.cells.iter().enumerate() {
         spawn_cell(&mut commands, &art, *cell, run.level, column_x(c), y, run.grit());
+        // Where it is dark, polyps along the open edges show how far a block reaches.
+        if dark(run.level) && cell.blocks() {
+            for side in open_sides(&run.here().rows, run.next_row - 1, c) {
+                let turned = Quat::from_rotation_z(side as f32 * std::f32::consts::FRAC_PI_2);
+                commands.spawn((LevelThing, Fixed, art.model(EDGES[fastrand::usize(..EDGES.len())]), Transform::from_xyz(column_x(c), y, 0.0).with_rotation(turned)));
+            }
+        }
     }
     for cue in row.cues {
         match cue {
@@ -631,7 +679,7 @@ fn scroll(
                     toast.write(Toast::small("BEHIND YOU"));
                 }
                 for i in 0..count {
-                    spawn_flyer(&mut commands, &art, kind, path, x, i, id, run.grit());
+                    spawn_flyer(&mut commands, &art, kind, path, x, i, id, run.grit(), dark(run.level));
                 }
             }
             Cue::Guardian | Cue::Boss => {
@@ -677,6 +725,13 @@ fn spawn_cell(commands: &mut Commands, art: &Art, cell: Cell, region: usize, x: 
             for (dx, dy) in [(-0.9, 0.0), (0.9, 0.0), (0.0, 1.0), (0.0, -1.0)] {
                 commands.spawn((LevelThing, Fixed, Pickup::Cash(25), art.model("bignectar"), Transform::from_xyz(x + dx, y + dy, 0.0)));
             }
+        }
+        Cell::Lure => {
+            commands.spawn((LevelThing, Fixed, Enemy::new(Kind::Lure, grit), Lure { awake: None, aim: Vec2::NEG_Y, out: 0.0 }, art.model(Kind::Lure.stats().model), at)).with_children(|c| {
+                for (side, model) in [(-1.0, "lurejaw_left"), (1.0, "lurejaw_right")] {
+                    c.spawn((Jaw(side), art.model(model), Transform::from_xyz(0.0, 1.15, LURE_DEEP)));
+                }
+            });
         }
     }
 }
@@ -777,17 +832,71 @@ fn spitters(
     }
 }
 
+/// How far below its light the mouth waits.
+const LURE_DEEP: f32 = -3.4;
+
+/// What looks like nectar is held by jaws. They come up out of the dark when the ship is near, follow it, and snap.
+fn lures(
+    clock: Res<Clock>,
+    player: Query<&Transform, (With<Player>, Without<Lure>, Without<Jaw>)>,
+    mut q: Query<(&mut Transform, &mut Lure, &Children), Without<Jaw>>,
+    mut jaws: Query<(&mut Transform, &Jaw), Without<Lure>>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let ship = player.single().ok().map(|t| t.translation.truncate());
+    for (mut t, mut l, children) in &mut q {
+        let home = t.translation.truncate() - l.aim * l.out;
+        let to = ship.map_or(Vec2::NEG_Y * 99.0, |s| s - home);
+        if l.awake.is_none() && to.length() < LURE_NEAR && home.y.abs() < HALF_H {
+            l.awake = Some(0.0);
+            l.aim = to.normalize_or(Vec2::NEG_Y);
+            sfx.write(Sfx("hiss"));
+        }
+        let mut open = 0.0;
+        if let Some(was) = l.awake {
+            let now = was + clock.dt;
+            if now < LURE_TELL {
+                let turn = l.aim.angle_to(to.normalize_or(Vec2::NEG_Y)).clamp(-5.0 * clock.dt, 5.0 * clock.dt);
+                l.aim = Vec2::from_angle(turn).rotate(l.aim);
+            } else if was < LURE_TELL {
+                sfx.write(Sfx("spit"));
+            }
+            (open, l.out) = lure(now);
+            l.awake = (now < LURE_REST).then_some(now);
+        }
+        // Asleep it only swings a little, as if in a current.
+        let swing = 0.14 * (clock.t * 1.1 + home.x).sin();
+        t.translation = (home + l.aim * l.out).extend(0.0);
+        t.rotation = Quat::from_rotation_z(if l.awake.is_some() { l.aim.to_angle() + std::f32::consts::FRAC_PI_2 } else { swing });
+        // What lies deeper looks closer to the middle of the picture. The jaws stay behind their light all the same.
+        let behind = t.rotation.inverse() * (t.translation / CAM_Z);
+        let up = l.awake.map_or(0.0, |a| smooth(a / (0.6 * LURE_TELL)) * (1.0 - smooth((a - 0.75 * LURE_REST) / (0.25 * LURE_REST))));
+        for c in children {
+            if let Ok((mut j, side)) = jaws.get_mut(*c) {
+                let deep = LURE_DEEP * (1.0 - up) - 0.25;
+                j.translation = vec3(0.0, 1.15, deep) - behind * deep;
+                j.rotation = Quat::from_rotation_z(side.0 * (0.16 + 0.75 * open));
+                j.scale = Vec3::splat(0.75 + 0.25 * up);
+            }
+        }
+    }
+}
+
 // --- waves -----------------------------------------------------------------------
 
-fn spawn_flyer(commands: &mut Commands, art: &Art, kind: Kind, path: Path, x0: f32, index: u32, wave: u32, grit: f32) {
+fn spawn_flyer(commands: &mut Commands, art: &Art, kind: Kind, path: Path, x0: f32, index: u32, wave: u32, grit: f32, in_the_dark: bool) {
     let x0 = path.lane(x0, index);
-    commands.spawn((
+    let e = commands.spawn((
         LevelThing,
         Enemy::new(kind, grit),
         Flyer { path, x0, index, age: -path.interval() * index as f32, cd: 1.0 + fastrand::f32() * 1.6, wave, lunge: None },
         art.model(kind.stats().model),
         Transform::from_xyz(0.0, 60.0, 0.0),
-    ));
+    )).id();
+    if in_the_dark {
+        // Whatever swims down here has brought its own light.
+        commands.entity(e).with_child((Wick, PointLight { color: Color::srgb(0.55, 0.85, 1.0), intensity: 420_000.0, range: 7.0, ..default() }, Transform::from_xyz(0.0, 0.0, 2.6)));
+    }
 }
 
 fn flyers(
@@ -1114,6 +1223,7 @@ fn bury_the_dead(
     mut run: ResMut<Run>,
     art: Res<Art>,
     q: Query<(Entity, &Transform, &Enemy, Option<&Flyer>)>,
+    wicks: Query<(Entity, &ChildOf), With<Wick>>,
     mut killed: MessageWriter<Killed>,
     mut boom: MessageWriter<Boom>,
     mut shake: ResMut<Shake>,
@@ -1147,6 +1257,7 @@ fn bury_the_dead(
         // Now and then the whole body falls out of the burst and down to the ground.
         if flyer.is_some() && fastrand::u8(..5) < 2 {
             commands.entity(e).remove::<(Enemy, Flyer)>().insert(Fallen::new(Vec2::NEG_Y * 3.0));
+            wicks.iter().filter(|(_, of)| of.parent() == e).for_each(|(w, _)| commands.entity(w).despawn());
         } else {
             commands.entity(e).despawn();
         }

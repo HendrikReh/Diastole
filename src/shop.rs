@@ -569,7 +569,7 @@ mod tests {
             }
         }
         assert!(met.windows(2).all(|w| w[0] != w[1]), "the same one twice in a row: {met:?}");
-        assert!(KEEPERS.iter().all(|k| met.iter().filter(|m| **m == k.name).count() == met.len() / KEEPERS.len()), "{met:?}");
+        assert!(KEEPERS.iter().all(|k| met.iter().filter(|m| **m == k.name).count() >= met.len() / KEEPERS.len()), "{met:?}");
     }
 
     #[test]

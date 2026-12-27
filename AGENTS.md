@@ -56,8 +56,8 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    walks through menus, and a key such as `KeyJ` in that list is typed. The autopilot overrules it in flight, so try a bomb
    without `--demo`: `--level 4 --god --press 2:accept,11:bomb`. `--bursts`, also without `--demo`, shows all hits and explosions
    on the title screen. Done means you have seen a picture of every screen or region you touched.
-3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 480`. It has to
-   get past all six bosses. The log names every guardian and boss beaten, and where ships were lost. Without `--god` and with
+3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 700`. It has to
+   get past all seven bosses. The log names every guardian and boss beaten, and where ships were lost. Without `--god` and with
    `--kit` at about half the region's number, the autopilot loses none to two ships in a region, at worst four in the last.
    `--bold` instead of `--demo` flies close past shots without the shield. It gets to x2 to x5 in a region, the careful one mostly
    to x1.2 to x3. With `--god` and no `--kit` both get to x5.
@@ -91,6 +91,10 @@ while the screen is locked. Take frame times from a run without it.
   flight and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, three spoken lines, an entry in
   each list in `src/burst.rs` (`LANDS` and those in `of`), and one in `LANDS` in `tools/make_pictures.py` for the two pictures on the
   music page.
+  Code asks for a region by its name in `src/design.rs`, such as `TRENCH`, never by number. The order may change. The high scores
+  keep a number of their own for each region (`PLACE` in `src/scores.rs`), and a new region takes the next free one.
+- **The dark**: where `dark(region)` holds, sun and sky are almost off and light comes from what lives there. The ship, its shield
+  and every third volley carry lamps, each enemy that swims has one, and `edge_` models glow where a wall ends in the open.
 - **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model. A test fails when two enemies share one.
   Those in the waves also have a `Make` of their own in `src/burst.rs`.
 - **The shield’s colour is its temperature**, on the skin, on the light it throws and on its bar. All three take it from

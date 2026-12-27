@@ -24,9 +24,10 @@ const EFFECTS: [(&str, f32, f32); 25] = [
     ("shield_on", 0.42, 0.1), ("shield_off", 0.36, 0.1), ("dare", 0.30, 0.06),
 ];
 /// What each region sounds like while it scrolls, and while its guardian or its boss is there.
-pub const REGIONS: [(&str, &str); 6] = [
+pub const REGIONS: [(&str, &str); design::REGIONS] = [
     ("music_jungle", "music_boss_jungle"), ("music_swamp", "music_boss_swamp"), ("music_water", "music_boss_water"),
-    ("music_desert", "music_boss_desert"), ("music_mountain", "music_boss_mountain"), ("music_lava", "music_boss_lava"),
+    ("music_desert", "music_boss_desert"), ("music_mountain", "music_boss_mountain"),
+    ("music_trench", "music_boss_trench"), ("music_lava", "music_boss_lava"),
 ];
 const TRACKS: [&str; 4] = ["music_title", "music_shop", "jingle_win", "jingle_over"];
 const MUSIC: f32 = 0.55;
@@ -117,7 +118,7 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Ru
         Screen::Playing => match run {
             Some(r) if r.outro.is_some() => "jingle_win",
             Some(r) => {
-                let (calm, fight) = REGIONS[r.level.min(5)];
+                let (calm, fight) = REGIONS[r.level.min(REGIONS.len() - 1)];
                 if boss.is_empty() { calm } else { fight }
             }
             None => return,

@@ -467,6 +467,34 @@ def mountain():
     s.save("music_mountain", {"stab": 0.28})
 
 
+def trench():
+    """The Midnight Trench: no daylight and a very long way down. Half-time in F minor. Something calls, and much later something
+    answers. A sweet little tune promises nectar, and is a hair out of tune."""
+    s = Song(100, 24, 0.08)
+    ch = [(53, 56, 60), (49, 53, 56), (51, 54, 58), (48, 52, 55)]
+    roots = (29, 37, 34, 36)
+    calls = [[(0, 60, 9)], [(6, 56, 8)], [(0, 58, 5), (6, 61, 8)], [(4, 55, 11)]]
+    bait = [(0, 84, 1), (1.5, 87, 1), (3, 91, 1.5), (6, 89, 1), (8, 87, 3)]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        s.drums(b, "x.....o...x.....", "........x......o" if c != 3 else "........x..o.o.x", "..x...x...x...x." if sec else "......x.......x.", "", 0.85)
+        s.line("bass", b, [(0, roots[c], 7), (7, roots[c] + 12, 1), (8, roots[c], 3), (11, roots[c] + 7, 2), (14, roots[c] - (1 if c == 2 else 0), 2)], bass, 1.05)
+        s.put("stab", b, 0, choir(ch[c], 15.5 * s.step), 0.55)
+        for i in range(7):                                  # small lights, no two bars alike
+            st = (i * 5 + b * 3) % 16
+            s.put("lead", b, st, drip(ch[c][(i * 2 + b) % 3] + 24 + 12 * (i % 3 == 1), 0.3), 0.50 if i % 3 else 0.72)
+        if sec != 1:
+            s.line("stab", b, calls[c], conch, 0.75)
+        if sec == 1 or c == 3:
+            s.line("lead", b, bait, lambda n, d: chime(n, d * 3) + 0.6 * chime(n + 0.22, d * 3), 0.62)
+        if sec == 2 and c % 2:
+            s.put("stab", b, 4, throat(41, 10 * s.step, "oh"), 0.55)
+    heartbeat(s, range(12, 16), 0.6)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.4)
+    s.save("music_trench", {"stab": 0.36, "lead": 0.34, "bass": 0.48}, ("lead", 3, 0.46))
+
+
 # --- the fights -----------------------------------------------------------------
 # One for each region, for its guardian and its boss. Each stays in the key of its region and is
 # faster than it, so that the change is heard as the same place getting dangerous.
@@ -619,6 +647,40 @@ def boss_mountain():
     for b in (0, 8, 16, 24):
         s.put("drums", b, 0, crash(), 0.65)
     s.save("music_boss_mountain", {"lead": 0.36, "stab": 0.30}, ("lead", 3, 0.34))
+
+
+def boss_trench():
+    """The Long Chain: twelve links, and a light that runs up them. A run of twelve against bars of sixteen, so that it starts
+    somewhere else each time. F minor, and at the end of every fourth bar it bites into G flat."""
+    s = Song(134, 24, 0.0)
+    links = (53, 56, 60, 61, 65, 68, 72, 73, 77, 80, 84, 85)
+    ch = [(65, 68, 72), (61, 65, 68), (63, 66, 70), (66, 70, 73)]
+    roots = (29, 37, 34, 30)
+    theme = [[(0, 72, 3), (3, 73, 1), (4, 72, 2), (6, 68, 2), (8, 65, 6), (14, 68, 2)], [(0, 73, 6), (6, 72, 2), (8, 68, 7)],
+             [(0, 70, 3), (3, 73, 3), (6, 75, 2), (8, 77, 6), (14, 75, 2)], [(0, 78, 6), (6, 77, 2), (8, 73, 3), (11, 72, 5)]]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        s.drums(b, *(FILL if b % 8 == 7 else BREAKS[(0, 2, 3, 1)[(b + sec) % 4]]))
+        for st, f in ((0, 96), (3, 96), (6, 128), (10, 96), (13, 160))[: 5 if b % 2 else 3]:
+            s.put("drums", b, st, tom(f), 0.45)
+        r = roots[c]
+        s.line("bass", b, [(0, r, 1.6, 1.3), (2, r, 0.8), (3, r + 12, 1.2), (5, r, 0.8), (6, r, 1.6), (8, r, 1.2, 1.3), (10, r + 12, 0.8), (11, r + 13 if c == 3 else r + 7, 1.6), (13, r, 0.8), (14, r + 12, 1.6)], growl, 1.0)
+        for i in range(16):                                 # the light
+            j = (b * 16 + i) % 12
+            s.put("lead", b, i, chime(links[j] + (0 if sec != 1 else 12), 0.32), 0.30 + 0.036 * j)
+            if j == 11:                                     # it has reached the head
+                s.put("stab", b, i, stab(ch[c], 0.30, 4800), 0.95)
+        s.put("stab", b, 0, pad(ch[c], 15 * s.step), 0.45)
+        if sec != 1 and b >= 2 or b >= 12:
+            s.line("lead", b, theme[c], thick, 1.05)
+        if sec == 1:
+            for st, v in ((2, "ah"), (6, "oh"), (10, "ah"), (12, "eh"))[: 4 if b % 2 else 2]:
+                s.put("stab", b, st, throat(53 + (1 if c == 3 else 0), 1.6 * s.step, v), 0.7)
+        if b % 8 == 6:
+            s.put("lead", b, 8, scratch([0, 1, .3, .8, .1, .6, 0], 8 * s.step), 0.7)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_trench", {"stab": 0.34, "lead": 0.36, "bass": 0.42}, ("lead", 3, 0.24))
 
 
 def boss_lava():
@@ -789,7 +851,7 @@ def sfx():
     fx("dare", fade(noise(0.24, 900, 5200) * sweep_by + 0.55 * np.sin(sweep(520 + 620 * t / 0.24)) * np.exp(-((t - 0.10) * 17) ** 2) * (0.8 + 0.2 * np.sin(2 * np.pi * 38 * t)), 0.004, 0.05), peak=0.7)
 
 
-ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_lava, shop)
+ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, trench, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_trench, boss_lava, shop)
 asked = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 for make in ALL:
     if not asked or make.__name__ in asked:

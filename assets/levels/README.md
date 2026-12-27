@@ -19,6 +19,7 @@ speed: 3.2            // scroll speed, units per second
 | `=` | smashable panel hiding nectar |
 | `s` | valve that opens and closes with the heartbeat |
 | `$` | stash of nectar |
+| `~` | false nectar: a lure held by jaws, which snap when the ship comes close. Only where it is dark, and never as the only way through |
 
 Cues: `guardian`, `shop`, `boss`, or a wave `<enemy> <path> <count> <x>`.
 

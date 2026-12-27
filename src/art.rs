@@ -16,20 +16,21 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, burst::Tint, design::Ammo, fx::Paint, nerve::Corona, shield::Membrane};
+use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, shield::Membrane};
 
-const MODELS: [&str; 111] = [
+const MODELS: [&str; 130] = [
     "samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
-    "puffball", "gourd", "bloom", "gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_lava", "matron_jungle",
-    "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_lava", "limb_vine", "limb_trap", "limb_thread",
-    "frostcore", "lid_frost", "lotuscore", "limb_cap", "limb_tentacle", "limb_ribs", "limb_tail", "limb_frost", "limb_vessel", "bud", "sunmaw", "mawcore", "sac", "stinger", "palecap", "capcore", "lid",
-    "puff", "heart", "heartcore", "club", "lotus", "oldbones", "bonecore", "bonecrown", "bonewrist", "bonearm", "boneclaw", "frostbloom", "nectar", "bignectar",
+    "puffball", "gourd", "bloom", "gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava", "matron_jungle",
+    "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_trench", "lantern", "matron_lava", "limb_vine", "limb_trap", "limb_thread",
+    "frostcore", "lid_frost", "lotuscore", "limb_cap", "limb_tentacle", "limb_ribs", "limb_tail", "limb_frost", "limb_stem", "limb_vessel", "bud", "sunmaw", "mawcore", "sac", "stinger", "palecap", "capcore", "lid",
+    "puff", "heart", "heartcore", "club", "lotus", "oldbones", "bonecore", "bonecrown", "bonewrist", "bonearm", "boneclaw", "frostbloom", "chainhead", "chainlight", "bell",
+    "lure", "lurejaw_left", "lurejaw_right", "nectar", "bignectar",
     "capsule", "pod", "salve", "scab", "valve", "wall_jungle_0", "wall_jungle_1", "wall_swamp_0", "wall_swamp_1",
     "wall_water_0", "wall_water_1", "wall_desert_0", "wall_desert_1", "wall_desert_2", "wall_desert_3", "wall_mountain_0", "wall_mountain_1",
-    "wall_lava_0", "wall_lava_1", "land_jungle", "land_swamp", "land_water", "land_desert", "land_mountain",
+    "wall_trench_0", "wall_trench_1", "edge_trench_0", "edge_trench_1", "edge_trench_2", "wall_lava_0", "wall_lava_1", "land_jungle", "land_swamp", "land_water", "land_desert", "land_mountain", "land_trench",
     "land_lava", "bones_hunter", "bones_longneck", "bones_horned", "bones_plated", "bones_flyer", "bones_swimmer",
     "bg_frill", "bg_ribs", "bg_nest", "bg_shell", "bg_root", "bg_fern", "bg_palm", "bg_vine", "bg_lily", "bg_caps", "bg_coral", "bg_weed",
-    "bg_cactus", "bg_skull", "bg_pines", "bg_lobe", "bg_vent", "logo",
+    "bg_cactus", "bg_skull", "bg_pines", "bg_smoker", "bg_worms", "bg_sunken", "bg_lobe", "bg_vent", "logo",
     // The settings: the heart, the controller and what plays the music.
     "chambers", "handful", "trumpet",
 ];
@@ -42,14 +43,14 @@ pub const BITS: [(&str, &str); 31] = [
     ("amber", "resin"), ("flint", "rock"), ("snow", "snow"), ("clod", "sand"), ("coal", "lava"), ("gob", "flesh"), ("vessel", "flesh"),
 ];
 /// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, the hollow with each of its keepers, and the settings.
-const PICTURES: [&str; 68] = [
+const PICTURES: [&str; 70] = [
     "sign_heart", "sign_hurt", "sign_wing", "sign_thorn", "sign_volley", "sign_lungs", "sign_again", "sign_frost", "sign_flame", "sign_comet", "sign_flower", "sign_drop", "sign_seed", "sign_spike", "sign_star",
     "sign_eye", "sign_fern", "sign_note", "sign_call", "sign_record", "sign_shell", "sign_mouse", "sign_keys", "sign_pad", "sign_go",
     "bark", "bitter", "lungs", "blood", "nerves", "tooth", "bones", "snail", "spores",
     "thorns", "spines", "backthorn", "hornets", "lance", "burrs", "bomb", "husk", "sap", "breath", "repair", "life", "nectar", "rings",
     "hollow_grafter", "hollow_widow", "hollow_bonesetter", "hollow_leech",
-    "hollow_roots", "cap", "bead", "way", "tune_jungle", "tune_swamp", "tune_water", "tune_desert", "tune_mountain", "tune_lava",
-    "tune_boss_jungle", "tune_boss_swamp", "tune_boss_water", "tune_boss_desert", "tune_boss_mountain", "tune_boss_lava",
+    "hollow_roots", "cap", "bead", "way", "tune_jungle", "tune_swamp", "tune_water", "tune_desert", "tune_mountain", "tune_trench", "tune_lava",
+    "tune_boss_jungle", "tune_boss_swamp", "tune_boss_water", "tune_boss_desert", "tune_boss_mountain", "tune_boss_trench", "tune_boss_lava",
 ];
 /// Surface name, wetness and how much light bleeds through from behind.
 const SURFACES: [(&str, f32, f32); 13] = [
@@ -110,7 +111,7 @@ pub struct Art {
     pub orb: Handle<Mesh>,
     /// What enemies throw, and the light it is made of: plain, then one for each region.
     foes: HashMap<&'static str, Handle<Mesh>>,
-    embers: [Handle<StandardMaterial>; 7],
+    embers: [Handle<StandardMaterial>; REGIONS + 1],
     pub sphere: Handle<Mesh>,
     /// The shield's skin.
     pub membrane: Handle<Membrane>,
@@ -131,7 +132,7 @@ impl Art {
 
     /// The body of an enemy's shot.
     pub fn foe(&self, a: Ammo) -> (Mesh3d, MeshMaterial3d<StandardMaterial>) {
-        (Mesh3d(self.foes[a.model()].clone()), MeshMaterial3d(self.embers[a.tinted().map_or(0, |r| r.min(5) + 1)].clone()))
+        (Mesh3d(self.foes[a.model()].clone()), MeshMaterial3d(self.embers[a.tinted().map_or(0, |r| r.min(REGIONS - 1) + 1)].clone()))
     }
 
     /// A piece of something, by its name in [`BITS`].
@@ -291,7 +292,7 @@ fn load(
         ray: meshes.add(Cylinder::new(1.0, 1.0)),
         orb: meshes.add(Sphere::new(0.24).mesh().ico(3).expect("valid subdivision")),
         foes: Ammo::MODELS.into_iter().map(|name| (name, only_mesh(&server, &format!("shot_{name}")))).collect(),
-        embers: [(1.0, 1.0, 1.0), (1.0, 0.22, 0.42), (1.0, 0.36, 0.06), (0.62, 0.24, 1.0), (1.0, 0.15, 0.08), (0.30, 0.66, 1.0), (1.0, 0.52, 0.06)]
+        embers: [(1.0, 1.0, 1.0), (1.0, 0.22, 0.42), (1.0, 0.36, 0.06), (0.62, 0.24, 1.0), (1.0, 0.15, 0.08), (0.30, 0.66, 1.0), (0.74, 1.0, 0.10), (1.0, 0.52, 0.06)]
             .map(|(r, g, b)| mats.add(StandardMaterial { base_color: (LinearRgba::rgb(r, g, b) * 3.4).into(), unlit: true, fog_enabled: false, ..default() })),
         sphere: meshes.add(Sphere::new(1.0).mesh().ico(5).expect("valid subdivision")),
         membrane: skins.add(Membrane::default()),

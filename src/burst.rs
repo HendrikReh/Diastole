@@ -4,7 +4,7 @@
 
 use bevy::math::{Vec3, vec3};
 
-use crate::design::{Kind, SHIELD_TINTS};
+use crate::design::{Kind, REGIONS, SHIELD_TINTS};
 
 /// Flat drawings of light, each a function in `fx.wesl`, in the same order as the cases there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -173,21 +173,28 @@ static TOADSTOOL: Make = make("toadstool", [Orange, Cream, Sky], &["cap", "cap",
 static ANEMONE: Make = make("anemone", [Violet, Sky, Rose], &["feeler", "feeler", "drop"], 2.5, &[Look(Bubbles, Splash, Drift), Look(Burr, Bubbles, Twirl), Look(Splash, Bubbles, Spray), Look(Bloom, Bubbles, Drift)]);
 static MARROW: Make = make("marrow", [Cream, Blood, Rose], &["bone", "sliver", "sliver", "tooth"], 12.0, &[Look(Crack, Puff, Spray), Look(Burr, Crack, Gush), Look(Puff, Crack, Spray), Look(Crack, Splash, Twirl)]);
 static RIME: Make = make("rime", [Sky, Frost, Teal], &["ice", "ice", "frost"], 8.0, &[Look(Crystal, Crack, Spray), Look(Crack, Crystal, Gush), Look(Crystal, Puff, Twirl), Look(Burr, Crystal, Spray)]);
+static TUBEWORM: Make = make("tubeworm", [Blood, Rose, Cream], &["feeler", "feeler", "sliver"], 3.0, &[Look(Burr, Splash, Spray), Look(Splash, Burr, Gush), Look(Bloom, Roots, Drift)]);
+static LANTERN: Make = make("lantern", [Violet, Frost, Rose], &["tooth", "ice", "feeler"], 7.0, &[Look(Crack, Bubbles, Spray), Look(Burr, Crack, Gush), Look(Splash, Crack, Spray)]);
+/// The false nectar: gold on the outside, teeth within.
+static LURE: Make = make("lure", [Gold, Teal, Blood], &["tooth", "sliver", "drop"], 6.0, &[Look(Bubbles, Burr, Spray), Look(Splash, Crack, Gush), Look(Burr, Splash, Spray)]);
 static CINDER: Make = make("cinder", [Fire, Orange, Blood], &["coal", "coal", "ember"], 8.0, &[Look(Burn, Burr, Spray), Look(Roots, Burn, Gush), Look(Burn, Puff, Twirl), Look(Splash, Burn, Spray)]);
 
 static SUNFLOWER: Make = make("sunflower", [Orange, Gold, Rose], &["sunpetal", "sunpetal", "leaf", "gob"], 3.0, &[Look(Bloom, Seeds, Twirl), Look(Seeds, Splash, Spray), Look(Splash, Bloom, Spray)]);
 // Neither violet nor blue, as its shots are: its arms burst above them.
 static PALECAP: Make = make("palecap", [Cream, Teal, Dust], &["gill", "gill", "crumb"], 3.5, &[Look(Gills, Puff, Drift), Look(Puff, Gills, Spray), Look(Seeds, Gills, Twirl)]);
 static LOTUS: Make = make("lotus", [Sky, Rose, Teal], &["bluepetal", "bluepetal", "drop"], 2.0, &[Look(Bloom, Bubbles, Twirl), Look(Bubbles, Bloom, Drift), Look(Splash, Bloom, Spray)]);
+// Not in blue, the colour of its shots.
+static BELL: Make = make("bell", [Violet, Rose, Cream], &["bluepetal", "drop", "feeler"], 2.0, &[Look(Bubbles, Bloom, Drift), Look(Bloom, Bubbles, Twirl), Look(Gills, Bubbles, Drift), Look(Splash, Bubbles, Spray)]);
 static HEART: Make = make("heart", [Blood, Rose, Fire], &["gob", "gob", "vessel", "ember"], 9.0, &[Look(Splash, Roots, Gush), Look(Roots, Splash, Spray), Look(Bloom, Splash, Spray), Look(Roots, Burn, Twirl)]);
 
 // Walls, and what a boss throws up when it breaks through the ground.
-static LANDS: [Make; 6] = [
+static LANDS: [Make; REGIONS] = [
     make("canopy", [Leaf, Dust, Lime], &["splinter", "twig", "leaf"], 8.0, &[Look(Puff, Crack, Spray), Look(Crack, Puff, Gush), Look(Burr, Puff, Spray)]),
     make("bog", [Leaf, Orange, Cream], &["splinter", "crumb", "cap"], 8.0, &[Look(Puff, Splash, Spray), Look(Splash, Puff, Gush), Look(Crack, Puff, Spray)]),
     make("reef", [Teal, Rose, Sky], &["coral", "coral", "drop"], 6.0, &[Look(Bubbles, Puff, Drift), Look(Crack, Bubbles, Spray), Look(Puff, Bubbles, Drift)]),
     make("dunes", [Dust, Cream, Dust], &["clod", "clod", "sliver"], 11.0, &[Look(Puff, Crack, Spray), Look(Crack, Puff, Gush), Look(Puff, Burr, Drift)]),
     make("ridge", [Sky, Frost, Moon], &["snow", "snow", "flint", "ice"], 8.0, &[Look(Puff, Crystal, Drift), Look(Crystal, Puff, Spray), Look(Crack, Puff, Spray)]),
+    make("abyss", [Sky, Moon, Violet], &["flint", "flint", "sliver"], 6.0, &[Look(Puff, Bubbles, Drift), Look(Crack, Puff, Gush), Look(Bubbles, Crack, Spray)]),
     make("crust", [Fire, Dust, Orange], &["coal", "flint"], 10.0, &[Look(Burn, Puff, Spray), Look(Crack, Burn, Gush), Look(Puff, Burn, Spray)]),
 ];
 
@@ -209,9 +216,10 @@ pub fn of(kind: Kind, region: usize) -> &'static Make {
         Kind::Puffball => &PUFFBALL,
         Kind::Gourd => &GOURD,
         Kind::Bloom => &BLOSSOM,
-        Kind::Spitter => [&PITCHER, &TOADSTOOL, &ANEMONE, &MARROW, &RIME, &CINDER][region],
-        Kind::Matron | Kind::Bud => [&BLOSSOM, &TOADSTOOL, &ANEMONE, &MARROW, &RIME, &CINDER][region],
-        _ => [&SUNFLOWER, &PALECAP, &LOTUS, &MARROW, &RIME, &HEART][region],
+        Kind::Lure => &LURE,
+        Kind::Spitter => [&PITCHER, &TOADSTOOL, &ANEMONE, &MARROW, &RIME, &TUBEWORM, &CINDER][region],
+        Kind::Matron | Kind::Bud => [&BLOSSOM, &TOADSTOOL, &ANEMONE, &MARROW, &RIME, &LANTERN, &CINDER][region],
+        _ => [&SUNFLOWER, &PALECAP, &LOTUS, &MARROW, &RIME, &BELL, &HEART][region],
     }
 }
 
@@ -318,11 +326,11 @@ impl Deck {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{art::BITS, design::levels};
+    use crate::{art::BITS, design::{TRENCH, levels}};
 
-    const KINDS: [Kind; 16] = [
+    const KINDS: [Kind; 19] = [
         Kind::Spore, Kind::Moth, Kind::Dangler, Kind::Dart, Kind::Puffball, Kind::Gourd, Kind::Bloom, Kind::Spitter, Kind::Matron, Kind::Bud, Kind::Sac,
-        Kind::MawCore, Kind::CapCore, Kind::Puff, Kind::Club, Kind::HeartCore,
+        Kind::MawCore, Kind::CapCore, Kind::Puff, Kind::Club, Kind::HeartCore, Kind::Lure, Kind::Bell, Kind::ChainHead,
     ];
 
     fn everything() -> Vec<&'static Make> {
@@ -388,6 +396,13 @@ mod tests {
         assert!(GUARDIAN_END.1 < BOSS_END.1);
         // Small ones are gone before the next shots arrive.
         assert!(lasts(size(Kind::Gourd)) < 0.8);
+    }
+
+    /// Its shots are pale blue.
+    #[test]
+    fn the_long_chain_does_not_burst_in_the_colour_of_its_shots() {
+        let m = of(Kind::Bell, TRENCH);
+        assert!(m.name == of(Kind::ChainHead, TRENCH).name && !m.tints.iter().any(|t| matches!(t, Sky | Frost | Moon | Teal)), "{:?}", m.tints);
     }
 
     #[test]

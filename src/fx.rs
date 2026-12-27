@@ -11,7 +11,7 @@ use crate::{
     art::{Art, Flap, Glow, Pulse, Spin, Sway},
     audio::Sfx,
     burst::{self, BOSS_END, Deck, Flight, GUARDIAN_END, Make, Shape, TINTS, Tint, Weapon, force, lasts, pieces, reach},
-    design::{BOMB_REACH, HALF_H, HALF_W, Kind},
+    design::{BOMB_REACH, HALF_H, HALF_W, Kind, REGIONS},
     play::{LevelThing, Player, Run},
 };
 
@@ -635,22 +635,22 @@ fn sampler(opts: Res<Options>, clock: Res<Clock>, mut boom: MessageWriter<Boom>,
         return;
     }
     *due = 1.5;
-    let at = |i: usize| vec2((i % 6) as f32 * 7.2 - 18.0, 8.5 - (i / 6) as f32 * 5.7);
+    let at = |i: usize| vec2((i % REGIONS) as f32 * 6.2 - 18.6, 8.5 - (i / REGIONS) as f32 * 5.7);
     use Kind::*;
     match *round % 3 {
-        0 => for (i, k) in [Spore, Moth, Dangler, Dart, Puffball, Gourd, Bloom].into_iter().enumerate() {
+        0 => for (i, k) in [Spore, Moth, Dangler, Dart, Puffball, Gourd, Bloom, Lure].into_iter().enumerate() {
             boom.write(Boom::dead(at(i).extend(0.0), k, 0));
         },
-        1 => for r in 0..6 {
+        1 => for r in 0..REGIONS {
             for (row, k) in [Spitter, Bud, Sac].into_iter().enumerate() {
-                boom.write(Boom::dead(at(r + 6 * row).extend(0.0), k, r));
+                boom.write(Boom::dead(at(r + REGIONS * row).extend(0.0), k, r));
             }
-            boom.write(Boom { at: at(r + 18).extend(UNDER), size: 1.0, what: What::Made(burst::land(r)) });
+            boom.write(Boom { at: at(r + 3 * REGIONS).extend(UNDER), size: 1.0, what: What::Made(burst::land(r)) });
         },
-        _ => for r in 0..6 {
+        _ => for r in 0..REGIONS {
             let hits = [(Weapon::Thorn, 1.0), (Weapon::Spine, 0.9), (Weapon::Hornet, 2.2), (Weapon::Lance, 1.0)];
             for (row, (by, damage)) in hits.into_iter().enumerate() {
-                boom.write(Boom::hit(at(r + 6 * row), by, Vec2::Y, damage, Some(burst::of(Spitter, r))));
+                boom.write(Boom::hit(at(r + REGIONS * row), by, Vec2::Y, damage, Some(burst::of(Spitter, r))));
             }
         },
     }

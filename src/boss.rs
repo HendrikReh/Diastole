@@ -40,6 +40,7 @@ enum Form {
     Wheel,
     Lidded,
     Striker,
+    Chain,
 }
 
 #[derive(Component)]
@@ -66,6 +67,10 @@ pub struct Boss {
     course: f32,
     /// The time its arms live by. It runs faster when things go badly.
     writhe: f32,
+    /// How bright it is, from 0 to 1. Only what lives in the dark can put its light out.
+    lit: f32,
+    /// Where on its body the light of the Long Chain is, in units behind the head.
+    spark: f32,
     pos: Vec2,
 }
 
@@ -81,6 +86,7 @@ impl Boss {
             Form::Wheel => Kind::MawCore,
             Form::Lidded => Kind::CapCore,
             Form::Striker => Kind::HeartCore,
+            Form::Chain => Kind::ChainHead,
         };
         core.ammo(self.level).unwrap_or(Ammo::Spore)
     }
@@ -108,17 +114,20 @@ enum Great {
     Lunge,
     /// Frost gathers round the ship and closes in.
     Cage,
+    /// Lights are laid around the ship one by one, turn, and draw together.
+    Noose,
 }
 
 /// The heart has had all the others growing on it, and remembers what they did.
 fn great(level: usize, n: usize) -> Great {
     match level {
-        0 => Great::Rays,
-        1 => Great::Seeds,
-        2 => Great::Tide,
-        3 => Great::Lunge,
-        4 => Great::Cage,
-        _ => [Great::Rays, Great::Tide, Great::Cage, Great::Seeds][n % 4],
+        JUNGLE => Great::Rays,
+        SWAMP => Great::Seeds,
+        REEF => Great::Tide,
+        DESERT => Great::Lunge,
+        RIDGE => Great::Cage,
+        TRENCH => Great::Noose,
+        _ => [Great::Rays, Great::Tide, Great::Cage, Great::Noose, Great::Seeds][n % 5],
     }
 }
 
@@ -130,6 +139,7 @@ fn great_lasts(g: Great) -> f32 {
         Great::Tide => 2.2,
         Great::Lunge => 2.9,
         Great::Cage => 1.2,
+        Great::Noose => 2.0,
     }
 }
 
@@ -187,6 +197,17 @@ struct Waiting {
     vel: Vec2,
 }
 
+/// One light of a noose: how long it has been there, around what, and where on the circle.
+#[derive(Component)]
+struct Strung {
+    age: f32,
+    /// Seconds until it lights up.
+    wait: f32,
+    middle: Vec2,
+    angle: f32,
+    pull: f32,
+}
+
 /// What is left of a boss sinks back into the land.
 #[derive(Component)]
 struct Falling {
@@ -211,12 +232,13 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Names of guardian and boss, and what the land says about the boss.
-const CAST: [(&str, &str, &str); 6] = [
+const CAST: [(&str, &str, &str); REGIONS] = [
     ("CANOPY MATRON", "THE SUNMAW", "IT ATE THE LIGHT"),
     ("BOG MATRON", "THE PALE CAP", "IT GROWS WHERE THE WOOD GAVE UP"),
     ("REEF MATRON", "THE DROWNED LOTUS", "THE REEF IS ITS GARDEN NOW"),
     ("DUNE MATRON", "OLD BONES", "IT NEVER LEARNED TO STAY DEAD"),
     ("RIDGE MATRON", "THE FROST BLOOM", "IT ONLY FLOWERS IN THE COLD"),
+    ("LANTERN JAW", "THE LONG CHAIN", "EVERY LINK OF IT IS ALIVE"),
     ("EMBER MATRON", "THE OVERGROWN HEART", "IT IS CHOKING ON ITSELF"),
 ];
 
@@ -232,34 +254,39 @@ struct Arms {
     boss: (usize, usize),
 }
 
-const ARMS: [Arms; 6] = [
+const ARMS: [Arms; REGIONS] = [
     Arms { link: "limb_vine", tip: Some("limb_trap"), guardian: (5, 4), boss: (8, 8) },
     Arms { link: "limb_thread", tip: Some("limb_cap"), guardian: (7, 4), boss: (11, 8) },
     Arms { link: "limb_tentacle", tip: None, guardian: (6, 5), boss: (8, 15) },
     Arms { link: "limb_tail", tip: None, guardian: (3, 7), boss: (1, 46) },
     Arms { link: "limb_frost", tip: None, guardian: (1, 9), boss: (2, 14) },
+    // The first arm of the Long Chain is its own stem, and the others are threads that hang from it.
+    Arms { link: "limb_stem", tip: None, guardian: (6, 6), boss: (9, 19) },
     Arms { link: "limb_vessel", tip: None, guardian: (5, 5), boss: (9, 12) },
 ];
 
 fn spawn(mut commands: Commands, art: Res<Art>, mut msgs: MessageReader<SpawnBoss>, mut sfx: MessageWriter<Sfx>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>) {
     for m in msgs.read() {
-        let level = m.level.min(5);
+        let level = m.level.min(REGIONS - 1);
         say.write(if m.guardian { Say::guardian(m.level) } else { Say::boss(m.level) });
         let (mother, boss, about) = CAST[level];
-        let form = if m.guardian { Form::Matron } else { [Form::Wheel, Form::Lidded, Form::Wheel, Form::Striker, Form::Lidded, Form::Striker][level] };
+        let form = if m.guardian { Form::Matron } else { [Form::Wheel, Form::Lidded, Form::Wheel, Form::Striker, Form::Lidded, Form::Chain, Form::Striker][level] };
         let (core, outer, count): (Kind, Kind, usize) = match form {
             Form::Matron => (Kind::Matron, Kind::Bud, buds(level)),
             Form::Wheel => (Kind::MawCore, Kind::Sac, 6),
             Form::Lidded => (Kind::CapCore, Kind::Puff, 4),
             Form::Striker => (Kind::HeartCore, Kind::Club, 2),
+            Form::Chain => (Kind::ChainHead, Kind::Bell, BELLS),
         };
         let props: &[&str] = match (form, level) {
+            (Form::Matron, TRENCH) => &["lantern"],
             (Form::Matron, _) => &[],
-            (Form::Wheel, 0) => &["sunmaw", "stinger"],
+            (Form::Chain, _) => &["chainlight"],
+            (Form::Wheel, JUNGLE) => &["sunmaw", "stinger"],
             (Form::Wheel, _) => &["lotus", "stinger"],
-            (Form::Lidded, 1) => &["palecap", "lid", "lid"],
+            (Form::Lidded, SWAMP) => &["palecap", "lid", "lid"],
             (Form::Lidded, _) => &["frostbloom", "lid_frost", "lid_frost"],
-            (Form::Striker, 3) => &["oldbones", "boneclaw", "boneclaw", "bonecrown", "bonearm", "bonearm"],
+            (Form::Striker, DESERT) => &["oldbones", "boneclaw", "boneclaw", "bonecrown", "bonearm", "bonearm"],
             (Form::Striker, _) => &["heart", "club", "club"],
         };
         let away = Transform::from_xyz(0.0, 40.0, 0.0);
@@ -274,10 +301,10 @@ fn spawn(mut commands: Commands, art: Res<Art>, mut msgs: MessageReader<SpawnBos
             }
             let model = match (kind, level) {
                 (Kind::Matron, _) => MATRONS[level],
-                (Kind::MawCore, 2) => "lotuscore",
-                (Kind::CapCore, 4) => "frostcore",
-                (Kind::HeartCore, 3) => "bonecore",
-                (Kind::Club, 3) => "bonewrist",
+                (Kind::MawCore, REEF) => "lotuscore",
+                (Kind::CapCore, RIDGE) => "frostcore",
+                (Kind::HeartCore, DESERT) => "bonecore",
+                (Kind::Club, DESERT) => "bonewrist",
                 _ => kind.stats().model,
             };
             commands.spawn((LevelThing, e, Piece { index, core: is_core }, art.model(model), away));
@@ -295,7 +322,7 @@ fn spawn(mut commands: Commands, art: Res<Art>, mut msgs: MessageReader<SpawnBos
             for k in 0..links {
                 let tip = k + 1 == links && arms.tip.is_some();
                 // The ribs of Old Bones sit where a chest would be.
-                let link = if level == 3 && !m.guardian && (3..19).contains(&k) { "limb_ribs" } else { arms.link };
+                let link = if level == DESERT && !m.guardian && (3..19).contains(&k) { "limb_ribs" } else { arms.link };
                 let model = arms.tip.filter(|_| tip).unwrap_or(link);
                 commands.spawn((LevelThing, Link { arm, k, tip }, art.model(model), away));
             }
@@ -305,7 +332,7 @@ fn spawn(mut commands: Commands, art: Res<Art>, mut msgs: MessageReader<SpawnBos
             LevelThing,
             Boss {
                 form, name: if m.guardian { mother } else { boss }, hp0, level, age: 0.0, cd: 0.0, beat: 0, bare: None, fury: None,
-                mark: if m.guardian { 0.0 } else { FURY * core_hp / hp0 }, great: 2.5, greats: 0, lunge: None, course: 0.0, writhe: 0.0, pos: vec2(0.0, 20.0),
+                mark: if m.guardian { 0.0 } else { FURY * core_hp / hp0 }, great: 2.5, greats: 0, lunge: None, course: 0.0, writhe: 0.0, lit: 1.0, spark: 0.0, pos: vec2(0.0, 20.0),
             },
         ));
         sfx.write(Sfx("warning"));
@@ -317,17 +344,55 @@ fn spawn(mut commands: Commands, art: Res<Art>, mut msgs: MessageReader<SpawnBos
     }
 }
 
-const MATRONS: [&str; 6] = ["matron_jungle", "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_lava"];
-const LAMPS: [Color; 6] = [
+const MATRONS: [&str; REGIONS] = ["matron_jungle", "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_trench", "matron_lava"];
+const LAMPS: [Color; REGIONS] = [
     Color::srgb(1.0, 0.72, 0.30), Color::srgb(0.55, 0.65, 1.0), Color::srgb(0.45, 0.80, 1.0),
-    Color::srgb(1.0, 0.55, 0.30), Color::srgb(0.70, 0.88, 1.0), Color::srgb(1.0, 0.35, 0.22),
+    Color::srgb(1.0, 0.55, 0.30), Color::srgb(0.70, 0.88, 1.0), Color::srgb(0.62, 0.95, 0.80), Color::srgb(1.0, 0.35, 0.22),
 ];
 
 /// Evens out boss health from region to region on top of the general growth.
-const BOSS_HP: [f32; 6] = [1.0, 0.72, 1.25, 0.85, 1.05, 0.95];
+const BOSS_HP: [f32; REGIONS] = [1.0, 0.72, 1.25, 0.85, 1.05, 0.95, 0.90];
 
 fn buds(level: usize) -> usize {
-    3 + level / 2
+    (3 + level / 2).min(5)
+}
+
+/// Lantern Jaw puts its light out again and again, and is somewhere else when it comes back: how bright it is, from 0 to 1.
+fn lantern(age: f32) -> f32 {
+    let t = age % 6.5;
+    1.0 - smooth((t - 4.2) / 0.35) + smooth((t - 6.0) / 0.2)
+}
+
+/// Links of the Long Chain, how far apart they are, and how long its body is.
+const BELLS: usize = 12;
+const LINK: f32 = 2.3;
+const LONG: f32 = BELLS as f32 * LINK;
+
+/// The way the Long Chain swims: a figure of eight across the whole field.
+fn trail(at: f32) -> Vec2 {
+    vec2(16.5 * at.sin(), 5.4 + 3.5 * (2.0 * at + 0.5).sin())
+}
+
+/// Lays `count` points along that way, `step` apart and beginning at the head: where each one is, and the way ahead.
+fn chain(head: f32, count: usize, step: f32) -> Vec<(Vec2, Vec2)> {
+    let mut out = Vec::with_capacity(count);
+    let (mut p, mut at, mut way, mut next) = (head, trail(head), 0.0, 0.0);
+    while out.len() < count {
+        p -= 0.02;
+        let behind = trail(p);
+        let d = behind.distance(at);
+        while way + d >= next && out.len() < count {
+            out.push((at.lerp(behind, (next - way) / d), (at - behind) / d));
+            next += step;
+        }
+        (at, way) = (behind, way + d);
+    }
+    out
+}
+
+/// How far behind the head the light is that runs up the chain. It starts at the tail, and rests a while in the head.
+fn spark(age: f32, round: f32) -> f32 {
+    LONG * (1.0 - (age / round).fract() / 0.86).max(0.0)
 }
 
 /// Where the limbs of a striker are held, how far out its fist is, and the crown of Old Bones, before scaling.
@@ -399,7 +464,10 @@ fn direct(
     }
     // Everything large uses the whole width, and hurries once its guard is down.
     let (reach, rate) = match b.form {
-        Form::Matron => (15.0, 0.38),
+        // In the dark it hurries, and leaves by another way than it came.
+        Form::Matron => (15.0, 0.38 + 0.75 * (1.0 - b.lit)),
+        // At one speed along its whole way, however that bends.
+        Form::Chain => (0.0, if b.fury.is_some() { 7.6 } else if b.bare.is_some() { 6.4 } else { 4.8 } * 0.02 / trail(b.course + 0.02).distance(trail(b.course))),
         Form::Wheel => (13.0, if b.bare.is_some() { 0.6 } else { 0.34 }),
         Form::Lidded => (12.0, if b.bare.is_some() { 0.42 } else { 0.32 }),
         Form::Striker => (10.0, if b.bare.is_some() { 0.55 } else { 0.3 }),
@@ -457,6 +525,8 @@ fn direct(
     match b.form {
         // Buds circle the matron on tethers that lengthen and shorten.
         Form::Matron => {
+            let before = b.lit;
+            b.lit = if b.level == TRENCH && live { lantern(age) } else { 1.0 };
             let c = vec2(across, up(19.0, 6.5) + 1.2 * (age * 0.9).sin());
             b.pos = c;
             let reach = big * (3.2 + 1.5 * (age * 0.8).sin());
@@ -477,7 +547,22 @@ fn direct(
                     shoot(at, Vec2::from_angle(a + 0.35) * v * 0.8, Ammo::Bud(b.level));
                 }
             }
-            if ready {
+            for (_, mut t) in &mut props {
+                // The lantern hangs in front of its teeth.
+                t.translation = (c + vec2(0.35 * (age * 1.3).sin(), -0.25)).extend(1.35 * big);
+                t.scale = scale * (0.25 + 0.75 * b.lit) * (1.0 + 0.06 * (age * 7.0).sin());
+            }
+            if b.lit > 0.5 && before <= 0.5 {
+                // It is here now.
+                for i in (0..18).filter(|i| i % 6 != 0) {
+                    let a = age + i as f32 / 18.0 * TAU;
+                    shoot(c + Vec2::from_angle(a) * 1.8, Vec2::from_angle(a) * 5.2, own);
+                }
+                sfx.write(Sfx("heart"));
+                b.cd = b.cd.max(0.7);
+            } else if ready && b.lit < 0.5 {
+                b.cd = 0.1;
+            } else if ready {
                 for i in -1..=1 {
                     shoot(c, Vec2::from_angle(i as f32 * 0.26).rotate(aim(c)) * v, own);
                 }
@@ -593,11 +678,72 @@ fn direct(
             }
         }
 
+        // It swims across the field, and a light runs along it from tail to head. Whatever the light reaches, fires.
+        Form::Chain => {
+            let rage = b.bare.is_some();
+            let round = if b.fury.is_some() { 1.5 } else if rage { 1.9 } else { 3.0 };
+            let (from, to) = (b.spark, spark(age, round));
+            b.spark = to;
+            let quiet = !live || b.cd > 0.0;
+            let reached = |s: f32| !quiet && from > s && to <= s;
+            let body = chain(b.course, BELLS + 1, LINK);
+            // It swells where the light is, and never lies quite still.
+            let pose = |i: usize| {
+                let (at, way) = body[i];
+                let s = i as f32 * LINK;
+                (at + way.perp() * 0.35 * (age * 2.2 - s * 0.35).sin(), way, (-((s - to) / 1.6).powi(2)).exp())
+            };
+            b.pos = body[0].0;
+            let mut alive = [false; BELLS];
+            for (p, mut e, mut t) in &mut pieces {
+                let i = if p.core { 0 } else { p.index + 1 };
+                let (at, way, glow) = pose(i);
+                t.translation = at.extend(deep + if p.core { 0.35 } else { 0.15 });
+                t.rotation = Quat::from_rotation_z(way.to_angle() - PI / 2.0 + if p.core { 0.10 * (age * 3.0).sin() } else { 0.0 });
+                t.scale = scale * (1.0 + if p.core { 0.10 } else { 0.24 } * glow) * if p.core { 1.0 } else { 1.0 - 0.022 * i as f32 };
+                e.armored = !live || (p.core && !rage);
+                if !p.core {
+                    alive[p.index] = true;
+                }
+            }
+            let (head, way, _) = pose(0);
+            for (_, mut t) in &mut props {
+                let near = chain(b.course, 2, to.max(0.01))[1].0;
+                t.translation = near.extend(deep + 1.0);
+                t.scale = scale * if to > 0.0 { 1.0 } else { 1.5 };
+            }
+            for i in 1..=BELLS {
+                if !reached(i as f32 * LINK) {
+                    continue;
+                }
+                let (at, way, _) = pose(i);
+                if alive[i - 1] {
+                    if i % 2 == 0 {
+                        shoot(at, aim(at) * v, own);
+                    } else {
+                        for side in [-1.0, 1.0] {
+                            shoot(at, way.perp() * side * 4.4, own);
+                        }
+                    }
+                } else if rage && i % 3 == 0 {
+                    // Of the links that are gone, a few sparks still fall.
+                    shoot(at, vec2(0.0, -4.2), own);
+                }
+            }
+            if !quiet && from > 0.0 && to == 0.0 {
+                let n = if rage { 3 } else { 2 };
+                for i in -n..=n {
+                    shoot(head + way * 1.2, Vec2::from_angle(i as f32 * 0.24).rotate(aim(head)) * v, own);
+                }
+                sfx.write(Sfx("heart"));
+            }
+        }
+
         // Two great limbs strike in turn; each blow rings out as a wave of shots.
         Form::Striker => {
             let rage = b.bare.is_some();
             // The skull is long: held lower, its crown stays clear of the health bar.
-            let rest = if b.level == 3 { 5.7 } else { 6.8 };
+            let rest = if b.level == DESERT { 5.7 } else { 6.8 };
             let mut c = vec2(across, rest);
             if let Some((t, to)) = &mut b.lunge {
                 *t += dt;
@@ -639,7 +785,7 @@ fn direct(
             let pivot = |i: usize| c + limb_pivot(i) * scale.x;
             let head = |i: usize| pivot(i) + Vec2::from_angle(angle(i)).rotate(vec2(0.0, -FIST * scale.x));
             // Old Bones carries its core in the crown of its skull. The skull lies low, so that the core is level with the fight.
-            let bones = b.level == 3;
+            let bones = b.level == DESERT;
             let (heart, low) = if bones { (c + CROWN * scale.x, -1.35 * big) } else { (c, 0.0) };
             let mut alive = [false; 2];
             for (p, mut e, mut t) in &mut pieces {
@@ -735,6 +881,21 @@ fn unleash(commands: &mut Commands, art: &Art, g: Great, b: &mut Boss, ship: Vec
             commands.spawn((LevelThing, Tide { left: if mad { 4 } else { 3 }, next: 0.5, gap: next_gap(ship.x, roll) }));
         }
         Great::Lunge => b.lunge = Some((0.0, ship.x)),
+        Great::Noose => {
+            let (ammo, lights) = (Kind::ChainHead.ammo(TRENCH).unwrap_or(Ammo::Hoop), noose(roll));
+            for (i, angle) in lights.iter().enumerate() {
+                let wait = i as f32 / lights.len() as f32 * 0.8 * NOOSE_TELL;
+                commands.spawn((
+                    LevelThing,
+                    NotShadowCaster,
+                    Shot { vel: Vec2::ZERO, damage: 12.0, radius: 0.22, foe: true, homing: false, splash: 0.0, life: 9.0 },
+                    Strung { age: 0.0, wait, middle: ship, angle: *angle, pull: if mad { 4.4 } else { 3.2 } },
+                    Whirl(ammo),
+                    art.foe(ammo),
+                    Transform::from_translation((ship + Vec2::from_angle(*angle) * NOOSE_R).extend(0.3)).with_scale(Vec3::ZERO),
+                ));
+            }
+        }
         Great::Cage => {
             for (at, dir) in cage(ship, roll) {
                 commands.spawn((
@@ -790,7 +951,8 @@ fn hazards(
     boss: Query<&Boss>,
     mut tides: Query<(Entity, &mut Tide)>,
     mut seeds: Query<(Entity, &mut Transform, &mut Fuse), Without<Waiting>>,
-    mut frost: Query<(Entity, &mut Transform, &mut Shot, &mut Waiting), Without<Fuse>>,
+    mut frost: Query<(Entity, &mut Transform, &mut Shot, &mut Waiting), (Without<Fuse>, Without<Strung>)>,
+    mut strung: Query<(&mut Transform, &mut Shot, &mut Strung), Without<Fuse>>,
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
 ) {
@@ -830,6 +992,14 @@ fn hazards(
             commands.entity(e).remove::<Waiting>();
         }
     }
+    for (mut t, mut s, mut l) in &mut strung {
+        l.age += dt;
+        t.scale = Vec3::splat(1.25 * smooth((l.age - l.wait) / 0.2));
+        // It is moved like any other shot, so it is told where to be with the next picture.
+        let (r, turned) = tighten(l.age + dt, l.pull);
+        let to = l.middle + Vec2::from_angle(l.angle + turned) * r;
+        s.vel = (to - t.translation.truncate()) / dt.max(1e-4);
+    }
 }
 
 /// Where an arm is at `s` units from the body, relative to the boss and before its size. `t` is the time it lives by.
@@ -842,11 +1012,11 @@ fn along(level: usize, guardian: bool, arm: usize, arms: usize, s: f32, t: f32) 
     }
     let (a, r, z) = match level {
         // Vines feel their way outwards.
-        0 => (root + 0.32 * (t * 0.8 - s * 0.35 + i * 1.7).sin() * (s / 6.0).min(1.3), 3.0 + s * 0.90, -0.9 - 5.0 * smooth(s / 13.0)),
+        JUNGLE => (root + 0.32 * (t * 0.8 - s * 0.35 + i * 1.7).sin() * (s / 6.0).min(1.3), 3.0 + s * 0.90, -0.9 - 5.0 * smooth(s / 13.0)),
         // Threads barely stir.
-        1 => (root + t * 0.05 + 0.40 * (t * 0.5 + i * 1.3 - s * 0.25).sin() * (s / 9.0), 3.2 + s * 0.85, -1.0 - 6.0 * smooth(s / 13.0)),
+        SWAMP => (root + t * 0.05 + 0.40 * (t * 0.5 + i * 1.3 - s * 0.25).sin() * (s / 9.0), 3.2 + s * 0.85, -1.0 - 6.0 * smooth(s / 13.0)),
         // Tentacles curl and uncurl.
-        2 => (root + 0.095 * s * (t * 0.55 + i * 0.9).sin() + 0.22 * (t * 1.2 - s * 0.45 + i * 2.0).sin(), 2.6 + s * (0.92 - 0.018 * s), -1.0 - 4.5 * smooth(s / 16.0)),
+        REEF => (root + 0.095 * s * (t * 0.55 + i * 0.9).sin() + 0.22 * (t * 1.2 - s * 0.45 + i * 2.0).sin(), 2.6 + s * (0.92 - 0.018 * s), -1.0 - 4.5 * smooth(s / 16.0)),
         // Vessels run into the ground.
         _ => (root + 0.14 * (s * 0.5 + i * 2.0 + t * 0.5).sin(), 2.4 + s * 0.98, -0.8 - 12.0 * smooth(s / 19.0)),
     };
@@ -907,10 +1077,35 @@ fn reach(
     let grown = if guardian { 1.0 } else { 0.25 + 0.75 * smooth((b.age - 1.4) / 2.6) };
     let arms = &ARMS[b.level];
     let (n, count) = if guardian { arms.guardian } else { arms.boss };
-    let bones = if b.level == 3 && !guardian { spine(b.pos, big, deep, grown, count, t) } else { vec![] };
+    let bones = if b.level == DESERT && !guardian { spine(b.pos, big, deep, grown, count, t) } else { vec![] };
+    // The stem of the Long Chain, and in between the places its threads hang from.
+    let stem = if b.form == Form::Chain { chain(b.course, count.max(n), LONG / (count - 1) as f32) } else { vec![] };
     for (l, mut tf) in &mut links {
         let part = l.k as f32 / (count - 1).max(1) as f32;
-        if b.level == 4 {
+        if b.form == Form::Chain {
+            let sway = |s: f32| 0.35 * (b.age * 2.2 - s * 0.35).sin();
+            if l.arm == 0 {
+                let (at, way) = stem[l.k];
+                tf.translation = (at + way.perp() * sway(l.k as f32 * LONG / (count - 1) as f32)).extend(deep - 0.75);
+                tf.rotation = facing(way.extend(0.0));
+                tf.scale = vec3(1.1, LONG / (count - 1) as f32 / 1.7 * 1.15, 1.1) * (0.5 + 0.5 * grown);
+                continue;
+            }
+            // Threads trail behind and below, to one side and the other.
+            let (at, way) = stem[(l.arm - 1) * (count - 1) / (n - 2)];
+            let side = if l.arm % 2 == 0 { 1.0 } else { -1.0 };
+            let point = |s: f32| {
+                let out = way.perp() * side * (0.5 * s + 0.5 * (t * 1.1 - s * 0.7 + l.arm as f32).sin() * (s / 3.0).min(1.0)) - way * 0.35 * s;
+                (at + out * grown).extend(deep - 0.9 - 0.75 * s * grown)
+            };
+            let s = l.k as f32 * 0.75;
+            let (near, far) = (point(s), point(s + 0.75));
+            tf.translation = (near + far) / 2.0;
+            tf.rotation = facing(near - far);
+            tf.scale = vec3(0.42 * (1.0 - 0.7 * part), near.distance(far) / 1.7 * 1.15, 0.42 * (1.0 - 0.7 * part));
+            continue;
+        }
+        if b.level == RIDGE {
             // Frozen petals circle the bloom, spread wide when it is angry.
             let side = if l.arm == 0 { 1.0 } else { -1.0 };
             let open = if b.fury.is_some() { 1.0 } else { 0.0 };
@@ -921,17 +1116,17 @@ fn reach(
             tf.scale = Vec3::splat(if guardian { 0.55 } else { 1.0 + 0.25 * l.arm as f32 });
             continue;
         }
-        if b.level == 3 && !guardian {
+        if b.level == DESERT && !guardian {
             // The head end of a link points back towards the skull.
             let (at, back) = bones[l.k];
             (tf.translation, tf.rotation, tf.scale) = (at, facing(back), Vec3::splat(vertebra(l.k)));
             continue;
         }
-        let step = if guardian { 1.05 } else if b.level == 2 { 1.1 } else { 1.55 };
+        let step = if guardian { 1.05 } else if b.level == REEF { 1.1 } else { 1.55 };
         let place = |s: f32| {
             let p = along(b.level, guardian, l.arm, n, s * grown, t);
             // Vessels stay where they are rooted, however far the heart swings.
-            let hold = if b.level == 5 && !guardian { smooth(s / 17.0) } else { 0.0 };
+            let hold = if b.level == LAVA && !guardian { smooth(s / 17.0) } else { 0.0 };
             vec3(b.pos.x * (1.0 - hold) + p.x * big, b.pos.y + p.y * big, deep * (1.0 - hold) + p.z)
         };
         let s = l.k as f32 * step;
@@ -941,7 +1136,7 @@ fn reach(
         tf.translation = if l.tip { near - way * 0.15 } else { (near + far) / 2.0 };
         tf.rotation = facing(way);
         let mut thick = big * if guardian { 0.55 } else { 1.1 } * (1.0 - 0.55 * part);
-        if b.level == 5 {
+        if b.level == LAVA {
             // Each beat sends a swelling down the vessels.
             thick *= 1.0 + 0.32 * (t * 4.2 - s * 0.55).sin().max(0.0).powi(4);
         }
@@ -949,10 +1144,15 @@ fn reach(
         tf.scale = if l.tip { Vec3::splat(big * if guardian { 0.45 } else { 0.95 } * (1.0 + 0.10 * (t * 3.0 + l.arm as f32).sin())) } else { vec3(thick, long, thick) };
     }
     for (mut tf, mut lamp) in &mut lamp {
-        tf.translation = b.pos.extend(deep + 5.5);
+        // The light of the Long Chain is where it runs. All others give off theirs from the middle.
+        tf.translation = if b.form == Form::Chain { chain(b.course, 2, b.spark.max(0.01))[1].0.extend(deep + 3.5) } else { b.pos.extend(deep + 5.5) };
         let beat = (clock.t * if b.fury.is_some() { 9.0 } else { 5.0 }).sin().max(0.0).powi(3);
         let glow = if guardian { 0.35 } else if b.fury.is_some() { 1.5 } else { 0.8 };
         lamp.intensity = 900_000.0 * glow * arrive * (0.45 + 0.75 * beat);
+        if dark(b.level) {
+            // There it is the brightest thing for a long way, and does not flicker.
+            lamp.intensity = 5_000_000.0 * arrive * b.lit * if b.fury.is_some() { 0.7 + 0.5 * beat } else { 1.0 };
+        }
         lamp.color = if b.fury.is_some() { Color::srgb(1.0, 0.16, 0.10) } else { LAMPS[b.level] };
     }
 }
@@ -970,7 +1170,7 @@ fn fall(
     mut sfx: MessageWriter<Sfx>,
     mut toast: MessageWriter<Toast>,
 ) {
-    let core = |k: Kind| matches!(k, Kind::Matron | Kind::MawCore | Kind::CapCore | Kind::HeartCore);
+    let core = |k: Kind| matches!(k, Kind::Matron | Kind::MawCore | Kind::CapCore | Kind::HeartCore | Kind::ChainHead);
     for k in killed.read().filter(|k| core(k.kind)) {
         let Ok((e, b)) = bosses.single() else { continue };
         commands.entity(e).despawn();
@@ -1033,14 +1233,13 @@ mod tests {
     /// Arms are scenery, however large: nothing that cannot hurt may cross the plane of the fight.
     #[test]
     fn arms_stay_below_the_fight() {
-        for level in [0, 1, 2, 5] {
-            for (guardian, (arms, links)) in [(true, ARMS[level].guardian), (false, ARMS[level].boss)] {
-                for i in 0..arms * 40 {
-                    let (arm, t) = (i % arms, i as f32 * 0.37);
-                    for k in 0..links {
-                        let p = along(level, guardian, arm, arms, k as f32 * 1.55, t);
-                        assert!(p.is_finite() && p.z < -0.4, "region {level}, arm {arm}, link {k}: {p}");
-                    }
+        for (level, guardian) in [JUNGLE, SWAMP, REEF, LAVA].into_iter().flat_map(|l| [(l, true), (l, false)]).chain([(TRENCH, true)]) {
+            let (arms, links) = if guardian { ARMS[level].guardian } else { ARMS[level].boss };
+            for i in 0..arms * 40 {
+                let (arm, t) = (i % arms, i as f32 * 0.37);
+                for k in 0..links {
+                    let p = along(level, guardian, arm, arms, k as f32 * 1.55, t);
+                    assert!(p.is_finite() && p.z < -0.4, "region {level}, arm {arm}, link {k}: {p}");
                 }
             }
         }
@@ -1064,11 +1263,37 @@ mod tests {
         }
     }
 
+    /// It must stay out of the lower half, where the ship has to be able to go, and hold together in every bend.
+    #[test]
+    fn the_long_chain_swims_in_one_piece() {
+        for i in 0..500 {
+            let body = chain(i as f32 * 0.05, BELLS + 1, LINK);
+            assert_eq!(body.len(), BELLS + 1);
+            assert!(body.iter().all(|(at, way)| at.x.abs() < HALF_W - 3.0 && (1.0..9.5).contains(&at.y) && (way.length() - 1.0).abs() < 1e-3), "{body:?}");
+            assert!(body.windows(2).all(|w| (LINK * 0.8..LINK * 1.01).contains(&w[0].0.distance(w[1].0))), "torn apart: {body:?}");
+        }
+    }
+
+    #[test]
+    fn a_light_runs_up_the_chain() {
+        let at: Vec<f32> = (0..300).map(|i| spark(i as f32 * 0.01, 3.0)).collect();
+        assert!(at[0] == LONG && *at.last().unwrap() == 0.0 && at.windows(2).all(|w| w[1] <= w[0]));
+        assert!(at.windows(2).all(|w| w[0] - w[1] < LINK), "it passes every link");
+    }
+
+    #[test]
+    fn lantern_jaw_is_seen_most_of_the_time() {
+        let lit: Vec<f32> = (0..1300).map(|i| lantern(i as f32 * 0.01)).collect();
+        assert!(lit.iter().all(|l| (0.0..=1.0).contains(l)));
+        let gone = lit.iter().filter(|l| **l < 0.5).count();
+        assert!((200..450).contains(&gone), "{gone} of {}", lit.len());
+    }
+
     #[test]
     fn every_boss_has_a_great_attack_of_its_own() {
-        let own: Vec<Great> = (0..5).map(|l| great(l, 0)).collect();
-        assert!((0..5).all(|i| !own[i + 1..].contains(&own[i])));
-        assert!((0..4).all(|n| own.contains(&great(5, n))) && great(5, 0) != great(5, 1));
+        let own: Vec<Great> = (0..LAVA).map(|l| great(l, 0)).collect();
+        assert!((0..LAVA).all(|i| !own[i + 1..].contains(&own[i])));
+        assert!((0..5).all(|n| own.contains(&great(LAVA, n))) && great(LAVA, 0) != great(LAVA, 1));
         assert!(own.iter().all(|g| great_lasts(*g) < 5.0), "no time to shoot back");
     }
 }
