@@ -1,6 +1,6 @@
 # Diastole
 
-**[Project page](https://hendrikreh.github.io/Diastole/)** · **[Controls and help](https://hendrikreh.github.io/Diastole/help.html)** · **[Changelog](CHANGELOG.md)**
+**[Controls and help](pages/help.html)** · **[Changelog](CHANGELOG.md)**
 
 A vertical shooter over two worlds, one alive and one taken over by a machine, for Apple silicon Macs. Written in Rust with [Bevy](https://bevy.org) 0.20, with
 every model grown by a script in Blender.
@@ -13,7 +13,7 @@ shield. When it gets too tight, hold your breath: the world slows down, and you 
 Or fly over the bionic world. There a machine has grown through everything alive and makes it beat as one. Left and right on
 the title screen choose between the two.
 
-[![A samara fires a laser past the ribs of a dinosaur skeleton in the desert](pages/assets/desert.webp)](https://hendrikreh.github.io/Diastole/)
+![A samara fires a laser past the ribs of a dinosaur skeleton in the desert](pages/assets/desert.webp)
 
 | The Canopy | The Drowned Wood |
 | --- | --- |
@@ -151,7 +151,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |
 | `AGENTS.md` | Rules and facts for coding agents. `CLAUDE.md` only imports it |
-| `pages/` | Project page and help. GitHub publishes it after a push to `main` that changes it |
+| `pages/` | Project page and help. Not online, open `pages/index.html` in a browser |
 
 `cargo run --release` starts the game from the source. The scripts for models, textures and audio run inside Blender 5.3:
 

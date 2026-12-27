@@ -18,7 +18,8 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 - **Test with a scratch `HOME`.** `~/Library/Application Support/Diastole` holds the player's high scores and settings. `--demo`
   reads and writes neither. Every other run needs `HOME` set to a scratch folder.
 - **Lay out code by hand.** Lines are long on purpose and `cargo fmt` would rewrite most files. Match the lines around you.
-- **A push to `main` that changes `pages/` publishes the website.**
+- **Do not use GitHub CI.** Tests run on this Mac, and the website is offline because GitHub Pages needs CI to publish it.
+  Leave the workflow in `.github/` switched off and look at `pages/` in a local browser.
 
 ## Commands
 
