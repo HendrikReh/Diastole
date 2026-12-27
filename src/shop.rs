@@ -211,10 +211,10 @@ fn trade(
         bench.at = at;
     }
     bench.at = walk(bench.at, &act);
-    if opts.demo {
-        // The autopilot buys the cheapest graft it can afford, then leaves.
+    if run.watching(&opts) {
+        // The autopilot buys the cheapest graft it can afford, then leaves. Whoever watches wants to see what it buys.
         bench.wait += time.delta_secs();
-        if bench.wait > 0.5 {
+        if bench.wait > if run.demo { 1.3 } else { 0.5 } {
             bench.wait = 0.0;
             let pick = (0..ITEMS.len())
                 .filter(|i| ITEMS[*i] != Item::Life && !stock(&run, ITEMS[*i]).1 && cost(&run, ITEMS[*i], false) <= run.cash)

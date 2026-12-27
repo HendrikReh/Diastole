@@ -32,7 +32,7 @@ if [[ $1 != --encode ]]; then
   # Holding its breath: frames with a teal rim are the ones to choose.
   take breath 0.4 --demo --god --level 6 --at boss --kit 0 --quit-after 30
   take shop 1 --level 4 --at shop --kit 1 --nectar 1480 --press 2:accept,4:right,4.4:right,4.8:right,7:down --quit-after 9
-  take scores 1 --press 2:down,2.4:accept --quit-after 9
+  take scores 1 --press 2:down,2.2:down,2.6:accept --quit-after 9
   take title 1 --size 3400x2000 --bare --press 60:down --quit-after 6
   take film-1 0 --demo --god --bare --level 1 --kit 2 --size 1280x720 --quit-after 32
   take film-4 0 --demo --god --bare --level 4 --at boss --kit 2 --size 1280x720 --quit-after 18

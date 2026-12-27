@@ -11,6 +11,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   shield is off. A hit ends it, and without near misses it fades. A violet corona around the ship shows how bold you are.
 - **Six new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
   one short loop.
+- **A demo.** Choose it on the title screen, and the computer plays the complete game: all six regions, the shop and every boss.
 - **All the music, whenever you like.** Settings has a page that plays every piece in the game: the regions, the fights, the
   title, the Grafter’s Hollow and the two short ones.
 

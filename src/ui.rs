@@ -185,12 +185,14 @@ fn loading_text(mut commands: Commands) {
 
 // --- title ------------------------------------------------------------------
 
+const TITLE: [&str; 6] = ["FLY", "DEMO", "HIGH SCORES", "SETTINGS", "ABOUT", "QUIT"];
+
 fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, scores: Res<Scores>, mut theme: ResMut<crate::scene::Theme>) {
     theme.set_if_neq(crate::scene::Theme(0));
     commands.remove_resource::<Run>();
     commands.spawn((Panel, art.model("logo"), Transform::from_xyz(0.0, 6.2, 1.0).with_scale(Vec3::splat(0.98))));
     commands.spawn((Panel, art.model("samara"), Transform::from_xyz(0.0, 0.1, 3.0).with_scale(Vec3::splat(2.35)), Showpiece));
-    commands.insert_resource(Menu { row: 0, rows: 5 });
+    commands.insert_resource(Menu { row: 0, rows: TITLE.len() });
     if opts.bare {
         return;
     }
@@ -199,9 +201,9 @@ fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, scores: Res<
         overlay(JustifyContent::FlexEnd),
         BackgroundGradient::from(LinearGradient::to_bottom(vec![ColorStop::percent(Color::BLACK.with_alpha(0.0), 60.0), ColorStop::percent(Color::BLACK.with_alpha(0.82), 100.0)])),
         children![
-            menu(&["FLY", "HIGH SCORES", "SETTINGS", "ABOUT", "QUIT"], 20.0),
-            (text(scores.table.first().map_or(String::new(), |e| format!("{}   {}", e.name, group(e.score))), 14.0, HONEY, 4.0), Node { margin: UiRect::vertical(px(14)), ..default() }),
-            (Help, text("", 14.0, IVORY, 0.0), TextLayout::justify(Justify::Center), Node { margin: UiRect::bottom(px(30)), ..default() }),
+            menu(&TITLE, 20.0),
+            (text(scores.table.first().map_or(String::new(), |e| format!("{}   {}", e.name, group(e.score))), 14.0, HONEY, 4.0), Node { margin: UiRect::vertical(px(8)), ..default() }),
+            (Help, text("", 14.0, IVORY, 0.0), TextLayout::justify(Justify::Center), Node { margin: UiRect::bottom(px(18)), ..default() }),
         ],
     ));
 }
@@ -223,8 +225,9 @@ fn title_help(settings: Res<Settings>, pads: Query<&Gamepad>, mut q: Query<&mut 
     t.set_if_neq(Text(format!("{fly} fly    {fire} fire, hold it for rapid fire\n{bomb} bomb    {breath} hold breath    {shield} shield on and off    {pause} pause")));
 }
 
-fn pause_when_away(window: Single<&Window>, opts: Res<Options>, screen: Res<State<Screen>>, mut next: ResMut<NextState<Screen>>) {
-    if !window.focused && *screen.get() == Screen::Playing && !opts.unattended() {
+fn pause_when_away(window: Single<&Window>, opts: Res<Options>, run: Option<Res<Run>>, screen: Res<State<Screen>>, mut next: ResMut<NextState<Screen>>) {
+    // Whoever watches the demo may do something else meanwhile.
+    if !window.focused && *screen.get() == Screen::Playing && !opts.unattended() && !run.is_some_and(|r| r.demo) {
         next.set(Screen::Paused);
     }
 }
@@ -245,20 +248,23 @@ fn title_input(
     let t = time.elapsed_secs();
     for mut s in &mut ship {
         s.rotation = Quat::from_euler(EulerRot::XYZ, -0.35 + 0.08 * (t * 0.7).sin(), 0.55 * (t * 0.5).sin(), 0.06 * (t * 0.9).sin());
-        s.translation.y = -0.6 + 0.25 * (t * 1.1).sin();
+        // Clear of the menu. Without one it stays where the icon is cut out.
+        s.translation.y = if opts.bare { -0.6 } else { -0.2 } + 0.25 * (t * 1.1).sin();
     }
     *since += time.delta_secs();
     let auto = opts.demo && *since > 3.0;
     match menu.choose(&input, &mut mouse, &mut sfx).or(auto.then_some(0)) {
-        Some(0) => {
+        Some(row @ 0..=1) => {
             *since = 0.0;
             sfx.write(Sfx("buy"));
-            commands.insert_resource(Run::with_options(&opts));
+            let mut run = Run::with_options(&opts);
+            run.demo = row == 1;
+            commands.insert_resource(run);
             next.set(Screen::Playing);
         }
-        Some(1) => next.set(Screen::Scores),
-        Some(2) => next.set(Screen::Settings),
-        Some(3) => next.set(Screen::About),
+        Some(2) => next.set(Screen::Scores),
+        Some(3) => next.set(Screen::Settings),
+        Some(4) => next.set(Screen::About),
         Some(_) => {
             exit.write(AppExit::Success);
         }
@@ -712,7 +718,7 @@ fn readouts(run: Res<Run>, settings: Res<Settings>, boss: Query<&Boss>, mut q: Q
             Readout::Score => {
                 let pace = if run.pace == 1.0 { String::new() } else { format!("   SPEED x{}", run.pace) };
                 // The setting, so that `--god` stays out of the project page's pictures.
-                format!("{}{pace}{}", group(run.score), if settings.god { "   GOD MODE" } else { "" })
+                format!("{}{pace}{}", group(run.score), if run.demo { "   DEMO" } else if settings.god { "   GOD MODE" } else { "" })
             }
             Readout::Nerve => if run.nerve.worth > 1.05 { format!("x{:.1}", run.nerve.worth) } else { String::new() },
             Readout::Cash => format!("{} NECTAR", group(run.cash)),
@@ -825,19 +831,21 @@ fn pause(input: Res<Controls>, screen: Res<State<Screen>>, run: Option<Res<Run>>
     }
 }
 
-fn pause_panel(mut commands: Commands) {
+fn pause_panel(mut commands: Commands, run: Option<Res<Run>>) {
+    let leave = if run.as_ref().is_some_and(|r| r.demo) { "END THE DEMO" } else { "GIVE UP" };
     commands.insert_resource(Menu { row: 0, rows: 3 });
     commands.spawn((
         Panel,
         overlay(JustifyContent::Center),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        children![(card(340.0), children![(text("PAUSED", 26.0, IVORY, 8.0), Node { align_self: AlignSelf::Center, margin: UiRect::bottom(px(10)), ..default() }), menu(&["RESUME", "SETTINGS", "GIVE UP"], 16.0)])],
+        children![(card(340.0), children![(text("PAUSED", 26.0, IVORY, 8.0), Node { align_self: AlignSelf::Center, margin: UiRect::bottom(px(10)), ..default() }), menu(&["RESUME", "SETTINGS", leave], 16.0)])],
     ));
 }
 
 fn ending(mut commands: Commands, run: Res<Run>, screen: Res<State<Screen>>, scores: Res<Scores>) {
     let won = *screen.get() == Screen::Victory;
     let place = match scores.place(run.score) {
+        _ if run.demo => "The computer flew, so this flight is not entered in the high scores.".into(),
         _ if !run.counts() => "This flight had god mode, so it is not entered in the high scores.".into(),
         Some(i) => format!("PLACE {} IN THE HIGH SCORES", i + 1),
         None => format!("{} growths cleared", run.kills),
@@ -866,7 +874,7 @@ fn ending(mut commands: Commands, run: Res<Run>, screen: Res<State<Screen>>, sco
 
 fn ending_input(input: Res<Controls>, clicks: Res<ButtonInput<MouseButton>>, opts: Res<Options>, time: Res<Time>, run: Res<Run>, screen: Res<State<Screen>>, mut scores: ResMut<Scores>, mut since: Local<f32>, mut next: ResMut<NextState<Screen>>) {
     *since += time.delta_secs();
-    if ((input.accept || clicks.just_pressed(MouseButton::Left)) && *since > 0.8) || (opts.demo && *since > 6.0) {
+    if ((input.accept || clicks.just_pressed(MouseButton::Left)) && *since > 0.8) || (run.watching(&opts) && *since > 6.0) {
         *since = 0.0;
         let (score, region, speed) = scores::flight(&run, *screen.get() == Screen::Victory);
         next.set(if run.counts() && scores.enter(score, region, speed) { Screen::Scores } else { Screen::Title });

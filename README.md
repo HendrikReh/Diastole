@@ -97,6 +97,9 @@ Flights from before near misses counted are marked as flown under old rules.
 - god mode: nothing harms the ship and every upgrade is free, but the flight does not count for the high scores
 - the sensitivity of the mouse, the layout of the controller, and which key or button does what
 
+**Demo** on the title screen lets the computer play the complete game while you watch. Nothing hurts its ship, and it does not
+enter the high scores. Esc pauses it, and from there you can end it.
+
 **About** on the title screen has the version, and a button that copies what a bug report needs.
 
 Your high scores and your settings are in `~/Library/Application Support/Diastole`.

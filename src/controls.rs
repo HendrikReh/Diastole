@@ -43,7 +43,7 @@ pub struct Controls {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Controls>()
         .add_systems(Update, (hold_cursor, announce))
-        .add_systems(PreUpdate, (read.after(bevy::input::InputSystems), autopilot.run_if(in_state(Screen::Playing).and_then(|o: Res<Options>| o.demo))).chain());
+        .add_systems(PreUpdate, (read.after(bevy::input::InputSystems), autopilot.run_if(in_state(Screen::Playing).and_then(|o: Res<Options>, run: Option<Res<Run>>| run.is_some_and(|r| r.watching(&o))))).chain());
 }
 
 /// World units per point the mouse moves, at sensitivity 5.
@@ -56,6 +56,7 @@ fn read(
     motion: Res<AccumulatedMouseMotion>,
     settings: Res<Settings>,
     screen: Res<State<Screen>>,
+    run: Option<Res<Run>>,
     time: Res<Time<Real>>,
     mut opts: ResMut<Options>,
     mut out: ResMut<Controls>,
@@ -84,7 +85,7 @@ fn read(
         back: hit(&[Tab]),
         pause: hit(&[Escape]),
     };
-    if settings.mouse > 0 && *screen.get() == Screen::Playing && !opts.unattended() {
+    if settings.mouse > 0 && !run.is_some_and(|r| r.demo) && *screen.get() == Screen::Playing && !opts.unattended() {
         c.mouse = motion.delta * vec2(1.0, -1.0) * MOUSE_REACH * settings.mouse as f32 / 5.0;
         c.fire |= clicks.pressed(MouseButton::Left);
         c.slow |= clicks.pressed(MouseButton::Right);
@@ -152,7 +153,7 @@ fn read(
     *out = c;
 }
 
-/// Plays the game for the attract mode and for unattended test runs: scores a
+/// Plays the game for the demo and for unattended test runs: scores a
 /// handful of nearby positions by danger, line of fire and loot.
 fn autopilot(
     mut out: ResMut<Controls>,
@@ -235,9 +236,9 @@ fn autopilot(
 }
 
 /// In flight the mouse belongs to the ship. In menus it is a pointer again.
-fn hold_cursor(settings: Res<Settings>, screen: Res<State<Screen>>, opts: Res<Options>, window: Single<(&Window, &mut CursorOptions)>) {
+fn hold_cursor(settings: Res<Settings>, screen: Res<State<Screen>>, run: Option<Res<Run>>, opts: Res<Options>, window: Single<(&Window, &mut CursorOptions)>) {
     let (window, mut cursor) = window.into_inner();
-    let hold = settings.mouse > 0 && window.focused && *screen.get() == Screen::Playing && !opts.unattended();
+    let hold = settings.mouse > 0 && !run.is_some_and(|r| r.demo) && window.focused && *screen.get() == Screen::Playing && !opts.unattended();
     let mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if cursor.grab_mode != mode {
         cursor.grab_mode = mode;

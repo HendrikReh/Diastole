@@ -70,6 +70,8 @@ pub struct Run {
     pub god: bool,
     /// It was so at some time during this flight.
     blessed: bool,
+    /// The computer flies this one, for whoever watches. Nothing hurts it, so that it gets to the end.
+    pub demo: bool,
 }
 
 impl Run {
@@ -101,6 +103,7 @@ impl Run {
             respawn: None,
             god: false,
             blessed: false,
+            demo: false,
         }
     }
 
@@ -129,9 +132,14 @@ impl Run {
         self.dared = (self.dared.0.max(self.nerve.worth), self.dared.1 + 1);
     }
 
+    /// Whether the computer flies: in the demo, or for a test run.
+    pub fn watching(&self, opts: &crate::Options) -> bool {
+        self.demo || opts.demo
+    }
+
     /// Whether this flight may enter the high scores.
     pub fn counts(&self) -> bool {
-        !self.blessed
+        !self.blessed && !self.demo
     }
 
     pub fn here(&self) -> &Level {
@@ -368,7 +376,7 @@ fn spawn_player(commands: &mut Commands, art: &Art, invuln: f32) {
 
 fn keep_pace(settings: Res<Settings>, opts: Res<crate::Options>, mut run: ResMut<Run>) {
     run.pace = settings.pace();
-    run.god = settings.god || opts.god;
+    run.god = settings.god || opts.god || run.demo;
     run.blessed |= run.god;
 }
 
@@ -1284,6 +1292,15 @@ mod tests {
         run.nerve.worth = 3.0;
         run.earn(100);
         assert_eq!(run.score, 450);
+    }
+
+    #[test]
+    fn only_a_flight_of_your_own_counts() {
+        let opts = crate::Options::default();
+        let (own, demo) = (Run::new(0), Run { demo: true, ..Run::new(0) });
+        assert!(own.counts() && !own.watching(&opts));
+        assert!(!demo.counts() && demo.watching(&opts));
+        assert!(!Run { blessed: true, ..Run::new(0) }.counts());
     }
 
     #[test]
