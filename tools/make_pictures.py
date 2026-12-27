@@ -1,9 +1,9 @@
-"""Renders the pictures of the Grafter's Hollow, of the high score table, and of the two worlds on the title screen.
+"""Renders the pictures of the Grafter's Hollow, of the high score table, of the settings, and of the two worlds on the title screen.
 
 Run:  Blender -b --factory-startup --python-exit-code 1 -P tools/make_pictures.py [-- [--draft] name ...]
 
-Names are the upgrades (thorns, spines, ...), the gifts (bark, bitter, ...), nectar, rings, the worlds (living, bionic), and who minds the hollow (grafter, widow, bonesetter, leech);
-without a name all are made.
+Names are the upgrades (thorns, spines, ...), the gifts (bark, bitter, ...), nectar, rings, the worlds (living, bionic), and who minds the hollow (grafter, widow, bonesetter, leech).
+For the settings: roots, cap, bead, way, and what each piece of music is about (tune_jungle, tune_boss_jungle, tune_skin, ...). Without a name all are made.
 --draft renders small and rough, to look at the composition. Everything is built with the helpers
 of make_models.py and wears the same surfaces as the game, so a picture shows what grows on the ship.
 """
@@ -18,7 +18,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_bionic as B
 import make_models as M
-from make_models import BONE, CREAM, DUSK, GOLD, ICE, LEAF, LIME, MAGENTA, PI, PLUM, ROSE, RUST, TAU, Part, fbm, lerp, mushroom, polar, spines, spline, whorl
+from make_models import BONE, CREAM, DUSK, GOLD, ICE, LEAF, LIME, MAGENTA, PI, PLUM, ROSE, RUST, TAU, Part, fbm, graft, lerp, mushroom, polar, spines, spline, whorl
 
 OUT = os.path.join(M.ROOT, "assets", "pictures")
 os.makedirs(OUT, exist_ok=True)
@@ -36,6 +36,9 @@ def surface(name):
         return m
     color, rough, emit = M.MATS[name]
     m = bpy.data.materials.new(name)
+    # In the bionic world what flies is brighter than the land below it. Both wear the same textures.
+    shade = 1.6 if name.startswith("near_") else 0.7 if name.startswith("deep_") else 1.0
+    name = name.removeprefix("near_").removeprefix("deep_")
     m.use_nodes = True
     nt = m.node_tree
     b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
@@ -50,7 +53,7 @@ def surface(name):
         facing = nt.nodes.new("ShaderNodeLayerWeight")
         facing.inputs[0].default_value = 0.35
         glow = nt.nodes.new("ShaderNodeMapRange")
-        glow.inputs["To Min"].default_value, glow.inputs["To Max"].default_value = 1.5, 0.35
+        glow.inputs["To Min"].default_value, glow.inputs["To Max"].default_value = 1.5 * shade, 0.35 * shade
         link(facing.outputs["Facing"], glow.inputs["Value"])
         link(glow.outputs[0], b.inputs["Emission Strength"])
         return m
@@ -66,6 +69,12 @@ def surface(name):
     mul.operation = "MULTIPLY"
     link(vc.outputs[0], mul.inputs[0])
     link(texture("c", False), mul.inputs[1])
+    if shade != 1.0:
+        lift = nt.nodes.new("ShaderNodeVectorMath")
+        lift.operation = "SCALE"
+        lift.inputs["Scale"].default_value = shade
+        link(mul.outputs[0], lift.inputs[0])
+        mul = lift
     link(mul.outputs[0], b.inputs["Base Color"])
     split = nt.nodes.new("ShaderNodeSeparateColor")
     link(texture("orm", True), split.inputs[0])
@@ -203,22 +212,6 @@ def hornet(p, at, k, a, up=0.3):
         q.petal("petal", 0.7, 0.17, (s * 0.12, 0.18, 0.20), (0.30, 0, -s * 2.15), cup=0.05, vein=0.05, tint=(0.9, 0.95, 1.0), nu=12, nv=6)
         q.tube("chitin", [(s * 0.07, 0.80, 0.04), (s * 0.20, 1.02, 0.12), (s * 0.34, 1.08, 0.10)], [0.025, 0.02, 0.012], n=6, tint=(0.5, 0.4, 0.4))
     graft(p, q, m)
-
-
-def graft(p, q, m):
-    """Copies everything in part `q`, moved by `m`, into part `p`."""
-    for s in q.slots:
-        if s not in p.slots:
-            p.slots.append(s)
-    p.bm.verts.ensure_lookup_table()
-    verts = [p.bm.verts.new(m @ v.co) for v in q.bm.verts]
-    q.bm.verts.index_update()
-    for f in q.bm.faces:
-        g = p.bm.faces.new([verts[v.index] for v in f.verts])
-        g.material_index, g.smooth = p.slots.index(q.slots[f.material_index]), True
-        for a, b in zip(g.loops, f.loops):
-            a[p.col], a[p.uv].uv = b[q.col], b[q.uv].uv
-    q.bm.free()
 
 
 def hornets():
@@ -605,7 +598,7 @@ def shoot(name):
 
 def item(name):
     scene(416, 416, 256, True)
-    parts, look = {**ITEMS, **GIFTS}[name]()
+    parts, look = {**ITEMS, **GIFTS, "way": way}[name]()
     objs = []
     for p in parts:
         if isinstance(p, tuple):
@@ -1054,6 +1047,7 @@ def rings():
 def world(name):
     """The same heart in the same place twice: once as it grew, once as the machine keeps it."""
     s = scene(960, 480, 320, False)
+    shine("skin")
     living = name == "living"
     rnd = random.Random(12)
     p, bed = Part(), Part()
@@ -1133,14 +1127,255 @@ def world(name):
     shoot("world_" + name)
 
 
+# --- the settings ----------------------------------------------------------------------
+
+def roots():
+    """Under the oldest tree: roots come together round a place in the middle, where something stands or beats. The sides stay calm."""
+    s = scene(1920, 1080, 320, False)
+    p = Part()
+    verts, cols, faces = [], [], []
+    nu, nv = 280, 100
+    for i in range(nu + 1):                                                # an earthen tunnel that narrows towards a light
+        a = TAU * i / nu
+        for j in range(nv + 1):
+            t = j / nv
+            z = 9 - 30 * t
+            fold = 0.7 * math.sin(a * 7 + 1.3 * math.sin(z * 0.4)) + 0.4 * math.sin(a * 19 + z * 0.6)
+            r = 1.0 - 0.62 * max(0, t - 0.30) * 1.25
+            q = Vector((12.2 * r * math.cos(a), 7.2 * r * math.sin(a), z))
+            k = 1 + 0.05 * fold + 0.20 * fbm(q, 0.24, 4) + 0.06 * fbm(q, 1.0, 5)
+            verts.append(Vector((q.x * k, q.y * k, z)))
+            shade = 0.62 + 0.30 * fbm(q, 0.5, 9)
+            cols.append((0.74 * shade, 0.68 * shade, 0.60 * shade))
+    for i in range(nu):
+        for j in range(nv):
+            a, b = i * (nv + 1) + j, (i + 1) * (nv + 1) + j
+            faces.append((a, b, b + 1, a + 1))
+    p.add("bark", verts, faces, cols)
+    # Great roots from all sides. They end in a ring round the middle and leave it open.
+    for i in range(30):
+        a = TAU * i / 30 + 0.20 * math.sin(i * 2.7)
+        z = -1.0 - 7.5 * ((i * 0.618) % 1)
+        r1 = 0.30 + 0.34 * ((i * 0.377) % 1)
+        far, near = 1.35, 0.42 + 0.10 * math.sin(i * 1.9)
+        way = [(11.8 * k * math.cos(a + w), 7.2 * k * math.sin(a + w), z + d) for k, w, d in ((far, 0, 1.5), (1.0, 0.05, 0.6), (0.78, 0.16 * math.sin(i), 0.0), (near + 0.08, 0.30 * math.sin(i), -0.8), (near, 0.55 * math.sin(i), -2.2))]
+        p.tube("bark", way, [r1 * 2.2, r1 * 1.7, r1 * 1.2, r1 * 0.7, r1 * 0.12], n=20, amp=0.16, seed=i, steps=64, tint=(0.86, 0.74, 0.56), tip=(1.0, 0.86, 0.60))
+        # Threads of light in them, brighter towards the middle.
+        glow = ("glow_teal", "glow_amber", "glow_teal", "glow_moon")[i % 4]
+        thread = [Vector(q) + Vector((0.2 * math.sin(k * 3 + i), 0.2 * math.cos(k * 2 + i), r1 * (1.55, 1.12, 0.66, 0.2)[k])) for k, q in enumerate(way[1:])]
+        p.tube(glow, thread, [0.004, 0.012, 0.022, 0.006], n=6, amp=0.2, steps=50)
+        for k in range(5):
+            q = spline(way, 40)[12 + 5 * k]
+            p.blob(glow, 0.035 + 0.02 * ((i * 0.7 + k * 0.4) % 1), Vector(q) + Vector((0.25 * math.sin(k * 5 + i), 0.25 * math.cos(k * 4 + i), r1 * 0.9)), amp=0, sub=2)
+    for i in range(40):                                                    # rootlets that hang from above
+        x, z, l = -11 + 22 * ((i * 0.618) % 1), -9 + 11 * ((i * 0.377) % 1), 0.8 + 2.4 * ((i * 0.731) % 1) * (0.35 + abs(-11 + 22 * ((i * 0.618) % 1)) / 11)
+        p.tube("bark", [(x, 7.2, z), (x + 0.2 * math.sin(i), 6.4 - l * 0.6, z + 0.1), (x + 0.4 * math.sin(i * 2), 5.6 - l, z)], [0.07, 0.045, 0.008], n=6, tint=(1.0, 0.85, 0.6))
+    for i in range(60):                                                    # moss and small mushrooms below
+        x, z = -12 + 24 * ((i * 0.618 + 0.3) % 1), -8 + 12 * ((i * 0.443) % 1)
+        y = -5.9 + 0.016 * x * x + 0.12 * z
+        p.blob("moss", 0.9 + 0.5 * math.sin(i * 1.7), (x, y, z), (1.6, 0.55, 1.2), amp=0.32, freq=2.4, seed=i, sub=4, tint=(0.75, 1.05, 0.5))
+        if i % 5 == 0 and abs(x) > 2.5:
+            q = Part("tmp")
+            h, r = 0.7 + 0.5 * math.sin(i) ** 2, 0.34 + 0.2 * math.cos(i) ** 2
+            mushroom(q, 0, 0, 0, h, r, (0, 0, 0), i, (0.25, 0.75, 0.70) if i % 2 else (0.95, 0.34, 0.16), CREAM)
+            q.blob("glow_teal" if i % 2 else "glow_amber", r * 0.22, (0, 0, h - 0.20 * r), (1.6, 1.6, 0.5), amp=0, sub=2)
+            graft(p, q, Matrix.Translation((x, y + 0.4, z + 0.6)) @ Matrix.Rotation(-PI / 2, 4, "X"))
+            lamp("POINT", (x, y + 0.4 + h * 0.75, z + 1.0), TEAL if i % 2 else AMBER, 7, 0.15)
+    p.build()
+    sky((0.08, 0.13, 0.12), 0.22)
+    end = lamp("POINT", (0, 0.2, -11.5), (0.40, 0.92, 0.66), 1700, 1.6)        # the light at the end, behind whatever stands there
+    end.visible_camera = False
+    lamp("AREA", (-3, 6.4, -3), (1.0, 0.72, 0.36), 520, 3.0, (0, -4, -4))
+    lamp("AREA", (-8.5, 4.5, 6), (1.0, 0.66, 0.36), 420, 2.5, (-7, -1, -3))
+    lamp("AREA", (8.5, 4.5, 6), (0.62, 0.80, 1.0), 330, 2.5, (7, -1, -3))
+    haze = s.world.node_tree
+    v = haze.nodes.new("ShaderNodeVolumeScatter")
+    v.inputs["Color"].default_value, v.inputs["Density"].default_value, v.inputs["Anisotropy"].default_value = (0.85, 0.95, 0.88, 1), 0.0075, 0.5
+    haze.links.new(v.outputs[0], next(n for n in haze.nodes if n.type == "OUTPUT_WORLD").inputs["Volume"])
+    cam = camera((0, 0, 14.5), (0, 0, 0))
+    cam.data.sensor_fit, cam.data.angle = "VERTICAL", math.radians(44)
+    cam.data.dof.use_dof, cam.data.dof.focus_distance, cam.data.dof.aperture_fstop = True, 15.0, 0.22
+    shoot("hollow_roots")
+
+
+def clear_resin(name, rough=0.10):
+    """A drop without a colour of its own, which the game tints. Light gathers at its foot, and its rim is dark."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value = (0.10, 0.10, 0.10, 1), rough
+    b.inputs["Coat Weight"].default_value, b.inputs["Coat Roughness"].default_value = 1.0, 0.04
+    b.inputs["Emission Color"].default_value = (1, 1, 1, 1)
+    where, axis, foot, facing, rim, both = (nt.nodes.new("ShaderNode" + kind) for kind in ("TexCoord", "SeparateXYZ", "MapRange", "LayerWeight", "MapRange", "Math"))
+    foot.inputs["From Min"].default_value, foot.inputs["From Max"].default_value = -1.0, 1.0
+    foot.inputs["To Min"].default_value, foot.inputs["To Max"].default_value = 0.95, 0.10
+    facing.inputs["Blend"].default_value = 0.42
+    rim.inputs["To Min"].default_value, rim.inputs["To Max"].default_value = 1.0, 0.07
+    both.operation = "MULTIPLY"
+    for a, z in ((where.outputs["Object"], axis.inputs[0]), (axis.outputs["Y"], foot.inputs["Value"]), (facing.outputs["Facing"], rim.inputs["Value"]), (foot.outputs[0], both.inputs[0]), (rim.outputs[0], both.inputs[1]), (both.outputs[0], b.inputs["Emission Strength"])):
+        nt.links.new(a, z)
+    return m
+
+
+def small(name, objs, size, half):
+    """A small picture on nothing, seen from straight ahead."""
+    cam = camera((0, 0, 12), (0, 0, 0))
+    cam.data.type, cam.data.ortho_scale = "ORTHO", 2 * half
+    sky((0.50, 0.52, 0.52), 0.22)
+    lamp("AREA", (-2.2, 4.2, 5.0), (1.0, 0.97, 0.92), 420, 1.6)
+    lamp("AREA", (3.0, -3.0, 0.6), (0.9, 0.96, 1.0), 110, 1.8)
+    shoot(name)
+
+
+def cap():
+    """A key: a drop of resin with a flat top. Grey, so that the game can tint it, and with corners that stay as they are when it is made wider."""
+    scene(160, 160, 256, True)
+    verts, cols, faces = [], [], []
+    n, rings_ = 200, [(1.0, -0.30), (0.995, -0.08), (0.965, 0.09), (0.91, 0.20), (0.83, 0.265), (0.74, 0.27), (0.66, 0.245), (0.40, 0.225), (0.0, 0.22)]
+    for k, (r, z) in enumerate(rings_):
+        for i in range(n):
+            a = TAU * i / n
+            c, s = math.cos(a), math.sin(a)
+            soft = 1 / (abs(c) ** 4.2 + abs(s) ** 4.2) ** (1 / 4.2)          # between a circle and a square
+            q = Vector((r * soft * c, r * soft * s, z))
+            verts.append(q * (1 + 0.012 * fbm(q, 1.3, 4)))
+            cols.append((1, 1, 1))
+    for k in range(len(rings_) - 1):
+        for i in range(n):
+            a, b = k * n + i, k * n + (i + 1) % n
+            faces.append((a, b, b + n, a + n))
+    p = Part()
+    p.add("resin", verts, faces, cols)
+    o = p.build()
+    o.data.materials.clear()
+    o.data.materials.append(clear_resin("cap"))
+    small("cap", [o], 160, 1.06)
+
+
+def bead():
+    """A drop of resin on a string, for whatever goes from 0 to 10."""
+    scene(128, 128, 256, True)
+    p = Part()
+    p.blob("resin", 1.0, amp=0.03, freq=1.2, sub=5)
+    o = p.build()
+    o.data.materials.clear()
+    o.data.materials.append(clear_resin("bead", 0.05))
+    small("bead", [o], 128, 1.08)
+
+
+def way():
+    """A leaf that points up the screen. The game turns it for the other three ways."""
+    p = Part()
+    for s in (-1, 1):
+        p.petal("petal", 1.25, 0.42, (0, 0.05, 0.06), (0.10, 0, s * 2.25), curl=0.12, cup=0.30, tint=LEAF, tip=LIME, seed=s)
+    p.petal("petal", 1.85, 0.50, (0, -0.55, 0.12), (0.12, 0, 0), curl=0.05, cup=0.25, belly=0.52, tint=LEAF, tip=GOLD, seed=5, vein=0.05)
+    p.tube("bark", [(0.02, -1.25, 0.0), (-0.02, -0.7, 0.12), (0, -0.3, 0.14)], [0.05, 0.07, 0.05], n=9, tint=(1.0, 1.1, 0.5))
+    p.blob("glow_amber", 0.10, (0, 0.05, 0.26), amp=0, sub=3)
+    return [p], (0.0, -0.25, 1)
+
+
+# What a piece of music is about, seen from above as in flight: a region, or the boss that waits there.
+# The boss's models with their places, then what lies around: model, how many, how large, and how far from the middle.
+LANDS = {
+    "jungle": ([("sunmaw", (0, 0, 0), 1.0), ("mawcore", (0, 0, 0.6), 1.0)], [("bg_palm", 5, 1.0, 4.6), ("bg_fern", 6, 1.0, 5.2)], None),
+    "swamp": ([("palecap", (0, 0, 0), 1.0), ("capcore", (0, 0, 1.2), 1.0)], [("bg_lily", 6, 1.0, 4.4), ("bg_caps", 5, 1.0, 5.0)], (0.10, 0.13, 0.05)),
+    "water": ([("lotus", (0, 0, 0), 1.0), ("lotuscore", (0, 0, 0.8), 1.0)], [("bg_coral", 7, 1.0, 4.8), ("bg_weed", 5, 1.0, 4.6)], (0.02, 0.36, 0.46)),
+    "desert": ([("oldbones", (0, 0, 0), 1.0), ("bonecrown", (0, 0, 0.5), 1.0)], [("bg_cactus", 5, 1.0, 4.8), ("bg_skull", 2, 1.0, 4.0)], None),
+    "mountain": ([("frostbloom", (0, 0, 0), 1.0), ("frostcore", (0, 0, 0.8), 1.0)], [("bg_pines", 7, 1.0, 4.8)], None),
+    "lava": ([("heart", (0, 0, 0), 1.0), ("heartcore", (0, 0, 1.5), 1.0)], [("bg_vent", 8, 1.0, 4.6), ("bg_lobe", 3, 0.8, 5.6)], None),
+    # The bionic world.
+    "skin": ([("unblinking", (0, 0, 0), 0.72), ("eyecore", (0, 0, 0.4), 0.9)], [("bg_graft", 4, 0.9, 5.0), ("bg_vents", 6, 0.9, 4.8)], None),
+    "mains": ([("siphon", (0, 0, 0), 1.0), ("siphoncore", (0, 0, 0.8), 1.0)], [("bg_pipes", 5, 1.0, 4.8), ("bg_sluice", 5, 0.9, 5.0)], (0.30, 0.02, 0.02)),
+    "cradle": ([("midwife", (0, -0.3, 0), 0.92), ("wombcore", (0, -0.3, 1.7), 1.0)], [("bg_vat", 7, 1.0, 4.8), ("bg_racks", 4, 0.8, 5.4)], (0.02, 0.20, 0.20)),
+    "works": ([("millwheel", (0, 0, 0), 0.88), ("millcore", (0, 0, 0.7), 1.0)], [("bg_crucible", 6, 1.0, 4.8), ("bg_press", 4, 0.9, 5.0)], None),
+    "mind": ([("choir", (0, 0, 0), 0.74), ("choircore", (0, 0, 0.6), 0.9)], [("bg_ganglion", 4, 1.0, 5.2), ("bg_spire", 5, 0.9, 4.6)], None),
+    "engine": ([("metronome", (0, -0.5, 0), 0.90), ("enginecore", (0, -0.5, 1.6), 1.1)], [("bg_gears", 7, 1.0, 4.6), ("bg_pistons", 4, 0.9, 5.2)], None),
+}
+# The light of its regions, as in `accent` in src/world.rs.
+ACCENTS = {"skin": (0.22, 1.0, 0.10), "mains": (1.0, 0.07, 0.05), "cradle": (0.04, 0.86, 0.74), "works": (1.0, 0.30, 0.03), "mind": (0.38, 0.22, 1.0), "engine": (0.72, 0.88, 1.0)}
+
+
+def place(model, at, k, turn=0.0):
+    """Puts one of the game's own models into the picture, in the surfaces of the game."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(M.OUT, model + ".glb"))
+    new = [o for o in bpy.data.objects if o not in before]
+    # The importer stands models up, but these are made lying down.
+    m = Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Scale(k, 4) @ Matrix.Rotation(-PI / 2, 4, "X")
+    for o in new:
+        if o.parent is None:
+            o.matrix_world = m @ o.matrix_world
+        if o.type != "MESH":
+            continue
+        if len(o.data.color_attributes):
+            o.data.color_attributes[0].name = "Col"
+        for slot in o.material_slots:
+            name = slot.material.name.split(".")[0].removeprefix("raw_")
+            slot.material.name = "raw_" + name
+            slot.material = surface(name)
+    return new
+
+
+def shine(region):
+    """Everything that glows in the bionic world takes the light of its region."""
+    for depth in ("", "near_", "deep_"):
+        M.MATS[depth + "glow_signal"] = (ACCENTS.get(region, ACCENTS["skin"]), 0.4, 5)
+
+
+def tune(name):
+    region = name.split("_")[-1]
+    boss, around, pool = LANDS[region]
+    s = scene(320, 320, 192, False)
+    shine(region)
+    place("land_" + region, (0, 0, -6.0), 1.0)
+    if pool:
+        m = bpy.data.materials.new("pool")
+        m.use_nodes = True
+        b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value, b.inputs["Alpha"].default_value = (*pool, 1), 0.12, 0.62
+        bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, -5.6))
+        bpy.context.object.data.materials.append(m)
+    fight = "boss" in name
+    for model, count, k, far in around:
+        for i in range(count):
+            a = TAU * i / count + 0.7 * math.sin(i * 2.3 + len(model))
+            # Without a boss the land itself has to be seen.
+            if not fight and i % 2:
+                continue
+            r = far * (1.25 if fight else 0.62 + 0.95 * ((i * 0.618) % 1))
+            place(model, (r * math.cos(a), r * math.sin(a), -5.0 + 0.3 * (i % 3)), k, a * 2.1)
+    if fight:
+        for model, at, k in boss:
+            place(model, at, k)
+    molten = bpy.data.materials.get("lava")
+    if molten:
+        nt = molten.node_tree
+        b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = bpy.data.images.load(os.path.join(M.ROOT, "assets", "textures", "lava_e.png"), check_existing=True)
+        nt.links.new(t.outputs[0], b.inputs["Emission Color"])
+        b.inputs["Emission Strength"].default_value = 5.0
+    sky((0.42, 0.52, 0.50), 0.40)
+    lamp("AREA", (-7, 9, 12), (1.0, 0.86, 0.66), 2600, 5.0)
+    lamp("AREA", (9, 1, 5), (0.35, 0.95, 0.90), 700, 4.0)
+    cam = camera((0, 0, 30), (0, 0, 0))
+    cam.data.angle = math.radians(17.5 if fight else 26)
+    shoot(name)
+
+
 WORLDS = ("living", "bionic")
-asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *GIFTS, *KEEPERS, "rings", *WORLDS]
+PLAIN = {"rings": rings, "roots": roots, "cap": cap, "bead": bead}
+TUNES = [f"tune_{kind}{region}" for region in LANDS for kind in ("", "boss_")]
+asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *GIFTS, *KEEPERS, *PLAIN, "way", *TUNES, *WORLDS]
 for name in asked:
-    if name in ITEMS or name in GIFTS:
-        item(name)
+    if name in PLAIN:
+        PLAIN[name]()
     elif name in KEEPERS:
         hollow(name)
     elif name in WORLDS:
         world(name)
+    elif name in TUNES:
+        tune(name)
     else:
-        rings()
+        item(name)

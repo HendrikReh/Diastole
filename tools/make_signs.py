@@ -1,8 +1,8 @@
-"""Draws the small signs that say what a gift changes: a heart for life, a wing for speed, a thorn for weapons.
+"""Draws the small signs that say what a gift changes or what a setting is about: a heart for life, a wing for speed, an eye for the screen.
 
 Run:  Blender -b --factory-startup --python-exit-code 1 -P tools/make_signs.py [-- --sheet file.png]
 
-They are plain white shapes, because the game gives them their colour: teal for a gain, ruby for a price.
+They are plain white shapes, because the game gives them their colour: teal for a gain, ruby for a price, and one for each group of settings.
 Every shape is a formula, negative inside. --sheet also saves all of them side by side.
 """
 import os
@@ -152,8 +152,77 @@ def star():
     return (r - (0.40 + 0.52 * k ** 1.25)) * 0.72 - 0.02
 
 
+def eye():
+    lid = np.maximum(ball(X, Y, 1.02, (0, -0.52)), ball(X, Y, 1.02, (0, 0.52)))
+    return any_of(without(lid, ball(X, Y, 0.40)), without(ball(X, Y, 0.29), ball(X, Y, 0.10, (0.09, 0.10))), *(stroke(X, Y, (0.98 * np.cos(a), 0.86 * np.sin(a)), (0.76 * np.cos(a), 0.66 * np.sin(a)), 0.05) for a in (PI / 2 - 0.62, PI / 2, PI / 2 + 0.62)))
+
+
+def fern():
+    """All its small leaves are what costs time to draw."""
+    blades = [leaf(X, Y, (0.05 * np.sin(i), -0.62 + 0.22 * i), PI / 2 - s * (1.12 - 0.05 * i), 0.78 - 0.095 * i, 0.105, 0.55) for i in range(7) for s in (-1, 1)]
+    return any_of(stroke(X, Y, (0, -0.95), (0, 0.72), 0.06, 0.025), leaf(X, Y, (0, 0.62), PI / 2, 0.36, 0.08), *blades)
+
+
+def note():
+    """Two seeds on a stalk, and the stalk has leaves."""
+    seeds = [ball((X - x) * 0.82, (Y - y) * 1.15, 0.23) for x, y in ((-0.60, -0.66), (0.32, -0.48))]
+    return any_of(*seeds, stroke(X, Y, (-0.37, -0.62), (-0.37, 0.42), 0.065), stroke(X, Y, (0.55, -0.44), (0.55, 0.62), 0.065), stroke(X, Y, (-0.37, 0.42), (0.55, 0.62), 0.125), leaf(X, Y, (0.50, 0.58), 0.70, 0.46, 0.13))
+
+
+def call():
+    """A seed that speaks."""
+    waves = [arc(X + 0.50, Y, r, 0.075, -0.80 + 0.06 * i, 0.80 - 0.06 * i) for i, r in enumerate((0.62, 0.94, 1.26))]
+    return any_of(leaf(X, Y, (-0.74, -0.50), PI / 2 + 0.05, 1.0, 0.24, 0.5), *waves)
+
+
+def record():
+    """The rings of a tree."""
+    r = np.hypot(X, Y) * (1 + 0.025 * np.sin(3 * np.arctan2(Y, X) + 0.6))
+    return any_of(np.abs(r - 0.86) - 0.065, np.abs(r - 0.60) - 0.05, np.abs(r - 0.37) - 0.045, r - 0.15)
+
+
+def shell():
+    """A seed that nothing can reach."""
+    return any_of(without(ball(X, Y, 0.94), ball(X, Y, 0.80)), leaf(X, Y, (0, -0.56), PI / 2, 1.12, 0.24, 0.42), *(leaf(X, Y, (s * 0.10, -0.02), PI / 2 - s * 1.75, 0.52, 0.13, 0.6) for s in (-1, 1)))
+
+
+def mouse():
+    """The animal."""
+    body = np.hypot((X + 0.02) * 0.92, (Y + 0.26) * 1.34) - 0.56
+    head = leaf(X, Y, (0.10, -0.12), -0.16, 0.86, 0.33, 0.36)
+    tail = [stroke(X, Y, a, b, 0.05, 0.045) for a, b in (((-0.48, -0.52), (-0.78, -0.50)), ((-0.78, -0.50), (-0.93, -0.28)), ((-0.93, -0.28), (-0.82, -0.02)))]
+    return without(any_of(np.maximum(body, -Y - 0.66), head, ball(X, Y, 0.25, (0.20, 0.24)), stroke(X, Y, (0.18, -0.64), (0.40, -0.64), 0.055), stroke(X, Y, (-0.30, -0.64), (-0.08, -0.64), 0.055), *tail), ball(X, Y, 0.13, (0.20, 0.25)), ball(X, Y, 0.055, (0.62, -0.12)))
+
+
+def pebble(x0, y0, x1, y1, r):
+    """A flat stone between two corners."""
+    dx, dy = np.abs(X - (x0 + x1) / 2) - (x1 - x0) / 2 + r, np.abs(Y - (y0 + y1) / 2) - (y1 - y0) / 2 + r
+    return np.hypot(np.maximum(dx, 0), np.maximum(dy, 0)) + np.minimum(np.maximum(dx, dy), 0) - r
+
+
+def keys():
+    """Pebbles in three rows."""
+    top = [pebble(-0.96 + 0.48 * i, 0.20, -0.58 + 0.48 * i, 0.58, 0.13) for i in range(4)]
+    middle = [pebble(-0.90 + 0.48 * i, -0.24, -0.52 + 0.48 * i, 0.12, 0.13) for i in range(4)]
+    return any_of(*top, *middle, pebble(-0.60, -0.68, 0.52, -0.32, 0.15))
+
+
+def pad():
+    """A gourd with two handles."""
+    grips = [stroke(X, Y, (s * 0.52, 0.14), (s * 0.76, -0.50), 0.32, 0.17) for s in (-1, 1)]
+    body = any_of(pebble(-0.62, -0.14, 0.62, 0.50, 0.28), *grips)
+    cross = any_of(stroke(X, Y, (-0.60, 0.16), (-0.32, 0.16), 0.05), stroke(X, Y, (-0.46, 0.02), (-0.46, 0.30), 0.05))
+    return without(body, cross, *(ball(X, Y, 0.065, (0.46 + 0.15 * np.cos(a), 0.16 + 0.15 * np.sin(a))) for a in (0, PI / 2, PI, 1.5 * PI)))
+
+
+def go():
+    """Two leaves that meet in a tip: there is more behind this."""
+    return any_of(*(leaf(X, Y, (0.62, 0), PI - s * 0.80, 1.18, 0.21, 0.42) for s in (-1, 1)), ball(X, Y, 0.10, (0.58, 0)))
+
+
 SIGNS = {"heart": heart, "hurt": hurt, "wing": wing, "thorn": thorn, "volley": volley, "lungs": lungs, "again": again, "frost": frost, "flame": flame,
-         "comet": comet, "flower": flower, "drop": drop, "seed": seed, "spike": spike, "star": star}
+         "comet": comet, "flower": flower, "drop": drop, "seed": seed, "spike": spike, "star": star,
+         "eye": eye, "fern": fern, "note": note, "call": call, "record": record, "shell": shell, "mouse": mouse, "keys": keys, "pad": pad, "go": go}
 
 
 def save(path, alpha):

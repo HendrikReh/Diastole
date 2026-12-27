@@ -15,6 +15,7 @@ mod play;
 mod scene;
 mod scores;
 mod settings;
+mod setup;
 mod shield;
 mod shop;
 mod ui;
@@ -221,7 +222,7 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .init_state::<Screen>()
         .init_resource::<Clock>()
-        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, gift::plugin, shop::plugin, scores::plugin, settings::plugin))
+        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin)))
         .add_plugins((shield::plugin, voice::plugin, unison::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))

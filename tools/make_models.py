@@ -36,6 +36,7 @@ MATS = {
     "resin": ((0.85, 0.40, 0.06), 0.12, 0), "sand": ((0.80, 0.58, 0.35), 0.85, 0), "rock": ((0.38, 0.37, 0.36), 0.8, 0),
     "snow": ((0.92, 0.95, 1.0), 0.6, 0), "bone": ((0.90, 0.84, 0.70), 0.6, 0), "lava": ((0.9, 0.16, 0.02), 0.6, 1.5), "glow_amber": ((1.0, 0.50, 0.10), 0.4, 5), "glow_teal": ((0.10, 0.90, 0.80), 0.4, 5),
     "glow_ruby": ((1.0, 0.07, 0.10), 0.4, 5), "glow_moon": ((0.60, 0.75, 1.0), 0.4, 5),
+    "glow_violet": ((0.72, 0.20, 1.0), 0.4, 5),
 }
 
 
@@ -290,6 +291,22 @@ class Part:
         bpy.context.scene.collection.objects.link(o)
         o.location = self.at
         return o
+
+
+def graft(p, q, m):
+    """Copies everything in part `q`, moved by `m`, into part `p`."""
+    for s in q.slots:
+        if s not in p.slots:
+            p.slots.append(s)
+    p.bm.verts.ensure_lookup_table()
+    verts = [p.bm.verts.new(m @ v.co) for v in q.bm.verts]
+    q.bm.verts.index_update()
+    for f in q.bm.faces:
+        g = p.bm.faces.new([verts[v.index] for v in f.verts])
+        g.material_index, g.smooth = p.slots.index(q.slots[f.material_index]), True
+        for a, b in zip(g.loops, f.loops):
+            a[p.col], a[p.uv].uv = b[q.col], b[q.uv].uv
+    q.bm.free()
 
 
 SHEET = []
@@ -1848,6 +1865,212 @@ def logo():
     export("logo", p)
 
 
+# --- the settings ---------------------------------------------------------------
+
+def on(c, r, x, y, lift=1.02):
+    """A point on the front of a ball stretched to the radii `r`, `x` and `y` from -1 to 1 across it."""
+    z = math.sqrt(max(0.0, 1 - x * x - y * y))
+    return Vector((c[0] + x * r[0] * lift, c[1] + y * r[1] * lift, c[2] + z * r[2] * lift))
+
+
+def chambers():
+    """A heart that is a fruit. Each of its four chambers beats by itself, has veins that light up, and feeds one group of settings."""
+    # Centre, radii, turn and where the vessel ends that leads to the group beside it.
+    rooms = [((-0.80, 0.80, 0.05), (0.78, 0.66, 0.66), 0.35, (-4.6, 1.75), "glow_teal"), ((-0.52, -0.62, 0.0), (0.96, 1.42, 0.92), 0.26, (-4.6, -1.05), "glow_violet"),
+             ((0.84, 0.76, 0.0), (0.82, 0.62, 0.64), -0.35, (4.6, 1.75), "glow_ruby"), ((0.58, -0.56, -0.12), (0.92, 1.34, 0.86), -0.30, (4.6, -1.05), "glow_amber")]
+    parts = []
+    b = Part()
+    for i, (c, r, turn, end, glow) in enumerate(rooms):
+        s = -1 if c[0] < 0 else 1
+        low = i % 2
+        p = Part(f"chamber_{i}", c)
+        p.blob("flesh", 1.0, (0, 0, 0), r, amp=0.10, freq=1.7, seed=i * 3.1, ribs=9 if low else 6, rib=0.035 if low else 0.07, rot=(0, 0, turn), sub=5,
+               tint=(0.62, 0.20, 0.30) if low else (0.80, 0.34, 0.36), tip=(1.0, 0.62, 0.52) if low else (1.0, 0.74, 0.58))
+        parts.append(p)
+        # Veins that fork over the front of the chamber, on a node of their own.
+        v = Part(f"light_{i}", c)
+        turned = lambda x, y: euler((0, 0, turn)) @ on((0, 0, 0), [k * (1.065 if low else 1.045) for k in r], x, y)
+        trunk = [(-s * 0.10, 0.86), (-s * 0.04, 0.52), (s * 0.05, 0.16), (-s * 0.02, -0.22), (s * 0.04, -0.60)] if low else [(-s * 0.55, -0.38), (-s * 0.20, -0.10), (s * 0.18, 0.10), (s * 0.55, 0.16)]
+        v.tube(glow, [turned(*q) for q in trunk], [0.052, 0.044, 0.034, 0.012], n=8, amp=0.12, steps=26)
+        for k, q in enumerate(trunk[1:]):
+            for side in (-1, 1):
+                a = (side * 0.95 - PI / 2) if low else (side * 1.0 + (0 if s > 0 else PI))
+                l = (0.52 - 0.08 * k) if low else 0.34
+                w = [q, (q[0] + l * 0.45 * math.cos(a), q[1] + l * 0.40 * math.sin(a)), (q[0] + l * math.cos(a + side * 0.25), q[1] + l * 0.70 * math.sin(a + side * 0.25))]
+                v.tube(glow, [turned(*x) for x in w], [0.030, 0.022, 0.006], n=6, amp=0.1, steps=12)
+                v.blob(glow, 0.034, turned(*w[-1]), amp=0, sub=2)
+        parts.append(v)
+        # The vessel to the group beside it, half root and half artery, with lights that run along it.
+        y1 = end[1]
+        way = [(c[0] + s * r[0] * 0.45, c[1] + 0.05, -0.20), (s * 1.75, c[1] * 0.65 + y1 * 0.35 + 0.10, -0.12), (s * 2.6, y1 + (0.20 if low else -0.10), -0.30), (s * 3.6, y1 - 0.06, -0.42), (end[0], y1, -0.55)]
+        b.tube("flesh", way, [0.34, 0.24, 0.17, 0.15, 0.15], n=16, amp=0.10, seed=i, steps=44, tint=(0.72, 0.28, 0.30), tip=(0.62, 0.34, 0.24))
+        twine = [Vector(q) + Vector((0, 0.24 * math.sin(k * 2.2 + i), 0.24 * math.cos(k * 2.2 + i))) * (1 - 0.12 * k) for k, q in enumerate(spline(way, 9))]
+        b.tube("bark", twine, [0.075, 0.07, 0.05, 0.05], n=8, seed=i + 4, steps=60, tint=(1.0, 0.95, 0.6))
+        for k, q in enumerate(twine[2:9]):
+            b.petal("petal", 0.42 - 0.02 * k, 0.13, q, (0.55, 0, -s * (1.0 + 0.9 * (-1) ** k)), curl=0.20, tint=LEAF, tip=LIME, nu=10, nv=6, seed=k + i)
+        path = spline([Vector(q) + Vector((0, 0.02, r)) for q, r in zip(way, (0.36, 0.27, 0.19, 0.16, 0.16))], 40)
+        for k in range(12):
+            q = path[7 + int(k * 2.75)]
+            d = Part(f"vein_{i}_{k}", q)
+            d.blob(glow, 0.070 - 0.002 * k, (0, 0, 0), (1.35, 0.85, 0.8), amp=0.05, sub=2)
+            parts.append(d)
+    # The groove between the chambers: a root with leaves and buds holds the fruit together.
+    seam = [(-0.10, 1.05, 0.62), (0.04, 0.55, 0.80), (0.10, 0.02, 0.92), (0.05, -0.60, 0.90), (0.02, -1.25, 0.66), (-0.02, -1.90, 0.18)]
+    b.tube("bark", seam, [0.12, 0.11, 0.09, 0.08, 0.06, 0.03], n=10, amp=0.16, steps=40, tint=(1.05, 0.90, 0.58))
+    for s in (-1, 1):
+        b.tube("bark", [(0.02, 0.42, 0.84), (s * 0.45, 0.24, 0.88), (s * 0.95, 0.16, 0.66), (s * 1.42, 0.22, 0.18)], [0.09, 0.075, 0.06, 0.03], n=9, amp=0.16, seed=s, steps=26, tint=(1.05, 0.90, 0.58))
+    for k, (x, y, z, a) in enumerate(((0.06, 0.40, 0.92, 0.9), (0.06, 0.42, 0.92, -0.9), (0.08, -0.50, 0.98, 1.9), (0.06, -0.52, 0.98, -2.1), (-0.05, 1.0, 0.72, 0.5), (-0.05, 1.0, 0.72, -0.6), (0.0, -1.30, 0.70, 2.4), (0.0, -1.30, 0.70, -2.4))):
+        b.petal("petal", 0.50 - 0.03 * k, 0.17, (x, y, z), (0.35, 0, a), curl=0.10, cup=0.35, tint=LEAF, tip=LIME, nu=12, nv=8, seed=k)
+    b.blob("petal", 0.11, (0.04, 0.42, 0.98), amp=0.10, sub=3, tint=GOLD, tip=CREAM)
+    b.blob("flesh", 0.95, (0, 0.05, -0.35), (1.25, 1.35, 0.7), amp=0.10, tint=(0.40, 0.13, 0.18))
+    # Great vessels: cut stems that have sprouted again.
+    for k, (q, r) in enumerate((([(-0.30, 0.95, 0.0), (-0.42, 1.55, 0.10), (-0.95, 2.05, 0.05), (-1.45, 2.02, -0.15)], [0.34, 0.31, 0.27, 0.25]),
+                                ([(0.16, 0.95, 0.15), (0.20, 1.65, 0.22), (0.02, 2.30, 0.08)], [0.36, 0.33, 0.29]),
+                                ([(0.62, 0.90, -0.10), (0.78, 1.55, -0.05), (1.22, 1.98, -0.12)], [0.29, 0.26, 0.23]))):
+        b.tube("flesh", q, r, n=22, amp=0.09, seed=k + 9, steps=26, tint=(0.80, 0.34, 0.34), tip=(1.0, 0.66, 0.50))
+        end, d = Vector(q[-1]), (Vector(q[-1]) - Vector(q[-2])).normalized()
+        side = d.cross(Vector((0, 0, 1))).normalized()
+        b.blob("pith", r[-1] * 1.04, end, (1, 1, 1), amp=0.08, sub=3, tint=(1.0, 0.72, 0.50))
+        for i in range(7):
+            t = (i - 3) / 3
+            a = math.atan2(d.y, d.x) - PI / 2 + t * 1.15
+            b.petal("petal", 0.62 - 0.14 * abs(t), 0.17, end + side * t * r[-1] * 0.6 + Vector((0, 0, 0.10 - 0.06 * abs(t))), (0.30, 0, a), curl=0.16, cup=0.3, tint=LEAF, tip=LIME if i % 2 else GOLD, nu=12, nv=8, seed=i + k * 5)
+    # Fine roots at the tip.
+    for i in range(7):
+        a = -PI / 2 + (i - 3) * 0.24
+        b.tube("bark", [(0.02 * i - 0.06, -1.78, 0.05), (0.40 * math.cos(a), -1.95 + 0.42 * math.sin(a), 0.08), (0.85 * math.cos(a) + 0.08 * math.sin(i * 2), -1.95 + (0.75 + 0.2 * (i % 2)) * math.sin(a), 0.0)], [0.075, 0.045, 0.008], n=7, seed=i, tint=(1.0, 0.88, 0.62))
+    export("chambers", b, *parts)
+
+
+def handful():
+    """A controller that has grown: a gourd with two handles, mushrooms for sticks, berries for buttons and pods for triggers.
+    Every button is a node called key_<name>, with the name it has in the settings file."""
+    b = Part()
+    b.mass("petal", [(-1.75, 0.35, 0, 0.95), (1.75, 0.35, 0, 0.95), (0, 0.55, -0.05, 0.80), (-0.9, 0.5, -0.02, 0.86), (0.9, 0.5, -0.02, 0.86), (0, -0.05, -0.05, 0.62), (-0.85, -0.30, 0.02, 0.66), (0.85, -0.30, 0.02, 0.66),
+                     ([(-1.95, 0.2, 0), (-2.35, -0.8, 0.02), (-2.42, -1.75, 0.0), (-2.15, -2.25, -0.05)], [0.86, 0.70, 0.52, 0.40]),
+                     ([(1.95, 0.2, 0), (2.35, -0.8, 0.02), (2.42, -1.75, 0.0), (2.15, -2.25, -0.05)], [0.86, 0.70, 0.52, 0.40])],
+           voxel=0.075, amp=0.045, freq=1.5, tint=(0.40, 0.46, 0.20), tip=(0.86, 0.86, 0.50), smooth=12)
+    # Stripes of a gourd: thin roots that run over the handles.
+    for s in (-1, 1):
+        for k in range(3):
+            x = 2.02 + 0.30 * (k - 1)
+            b.tube("bark", [(s * (x - 0.35), 0.10 - 0.1 * k, 0.86 - 0.10 * abs(k - 1)), (s * (x + 0.12), -0.85, 0.72 - 0.12 * abs(k - 1)), (s * (x * 0.55 + 1.08), -1.75, 0.52 - 0.08 * abs(k - 1)), (s * 2.14, -2.36, 0.05)], [0.012, 0.05, 0.045, 0.02], n=7, amp=0.2, steps=26, seed=k, tint=(0.75, 0.85, 0.35))
+        b.tube("bark", [(s * 2.12, -2.30, -0.02), (s * 2.02, -2.62, 0.04), (s * 2.25, -2.95, 0.02)], [0.13, 0.08, 0.02], n=9, tint=(1.0, 0.9, 0.55))
+        for k in range(3):
+            b.petal("petal", 0.62, 0.20, (s * 2.10, -2.40, 0.06), (0.35, 0, PI + s * (0.2 + 0.75 * (k - 1))), curl=0.2, tint=LEAF, tip=LIME, nu=12, nv=8, seed=k)
+        # A mossy bed for the buttons and one for the cross.
+        b.dish("moss", [(0.02, 0.10), (0.55, 0.08), (0.84, -0.04), (0.92, -0.22)], (s * 1.72, 0.42, 0.84), (0, s * 0.10, 0), n=44, amp=0.10, freq=2.2, seed=s, tint=(0.95, 1.2, 0.6))
+        b.dish("bark", [(0.40, -0.10), (0.44, 0.06), (0.52, 0.12), (0.62, 0.02), (0.66, -0.16)], (s * 0.86, -0.42, 0.62), (0.05, s * 0.05, 0), n=40, amp=0.07, freq=2.5, seed=s + 3, tint=(1.0, 0.85, 0.6))
+    # A leaf in the middle, where others have a touch pad, and the heart of the thing.
+    b.petal("petal", 1.10, 0.56, (0, 0.20, 0.90), (-0.10, 0, 0), curl=-0.02, cup=-0.05, belly=0.5, tint=LEAF, tip=LIME, seed=3, vein=0.05)
+    h = Part("key_heart", (0, 0.02, 0.74))
+    h.blob("glow_amber", 0.15, (0, 0, 0), (1.1, 1, 0.6), amp=0.06, sub=3)
+    parts = [h]
+    x, y, z = 1.72, 0.42, 1.02
+    for name, dx, dy in (("north", 0, 0.46), ("south", 0, -0.46), ("east", 0.46, 0), ("west", -0.46, 0)):
+        k = Part("key_" + name, (x + dx, y + dy, z - 0.03 + 0.02 * dx))
+        k.blob("glow_amber", 0.225, (0, 0, 0), (1, 1, 0.78), amp=0.03, sub=4)
+        parts.append(k)
+        b.dish("chitin", [(0.31, -0.14), (0.30, 0.02), (0.255, 0.05), (0.22, -0.04)], (x + dx, y + dy, z - 0.06), n=28, amp=0.05, tint=(0.7, 0.6, 0.5))
+    # The cross: four leaves round a bud. It always flies, so it is no key.
+    for k in range(4):
+        b.petal("petal", 0.60, 0.24, (-1.72, 0.42, 0.98), (0.16, 0, k * PI / 2), curl=0.12, cup=0.35, belly=0.66, tint=(0.36, 0.62, 0.16), tip=(0.95, 0.95, 0.45), nu=14, nv=8, seed=k)
+    b.blob("petal", 0.13, (-1.72, 0.42, 1.04), (1, 1, 0.7), amp=0.05, sub=3, tint=GOLD)
+    for s, name in ((-1, "l3"), (1, "r3")):
+        k = Part("key_" + name, (s * 0.86, -0.42, 0.60))
+        k.tube("pith", [(0, 0, -0.1), (0, 0, 0.28)], [0.16, 0.13], n=14, steps=6, tint=BONE)
+        k.dish("pith", [(0.02, 0.44), (0.16, 0.40), (0.26, 0.44), (0.36, 0.38), (0.42, 0.24), (0.34, 0.20), (0.10, 0.24)], n=40, amp=0.05, freq=2.5, seed=s, tint=(0.95, 0.62, 0.34), tip=(0.80, 0.30, 0.16))
+        for i in range(7):
+            q = polar(0.33, TAU * i / 7, 0.415)
+            k.blob("pith", 0.045, q, (1, 1, 0.5), amp=0.1, sub=2, tint=CREAM)
+        parts.append(k)
+        # Lit when it is a button: a ring of light round the stalk.
+        k = Part(f"key_{name}_ring", (s * 0.86, -0.42, 0.72))
+        k.dish("glow_amber", [(0.44, -0.02), (0.47, 0.03), (0.51, 0.0), (0.47, -0.04)], n=40, amp=0.02)
+        parts.append(k)
+    for s, near, far in ((-1, "l1", "l2"), (1, "r1", "r2")):
+        k = Part("key_" + near, (s * 1.72, 1.30, 0.28))
+        k.tube("glow_amber", [(-0.55, -0.04 + s * 0.10, 0), (-0.2, 0.06, 0.08), (0.2, 0.06, 0.08), (0.55, -0.04 - s * 0.10, 0)], [0.13, 0.19, 0.19, 0.13], n=18, amp=0.05, steps=22)
+        parts.append(k)
+        k = Part("key_" + far, (s * 1.78, 1.72, -0.10))
+        k.tube("glow_amber", [(-0.44, -0.06 + s * 0.14, 0), (-0.18, 0.14, 0.06), (0.18, 0.14, 0.06), (0.44, -0.06 - s * 0.14, 0)], [0.15, 0.25, 0.25, 0.15], n=18, amp=0.05, steps=22)
+        parts.append(k)
+        for q, r in (((s * 1.72, 1.24, 0.10), 0.34), ((s * 1.78, 1.58, -0.24), 0.32)):
+            b.tube("bark", [(q[0] - 0.72, q[1] - 0.08 + s * 0.12, q[2]), (q[0], q[1] + 0.02, q[2] - 0.05), (q[0] + 0.72, q[1] - 0.08 - s * 0.12, q[2])], [r * 0.5, r, r * 0.5], n=14, amp=0.10, steps=18, tint=(1.0, 0.86, 0.56))
+    k = Part("key_select", (-0.74, 0.92, 0.72))
+    k.blob("glow_amber", 0.085, (0, 0, 0), (0.8, 1.5, 0.7), amp=0.03, sub=3, rot=(0, 0, 0.25))
+    parts.append(k)
+    b.blob("pith", 0.085, (0.74, 0.92, 0.72), (0.8, 1.5, 0.7), amp=0.03, sub=3, rot=(0, 0, -0.25), tint=(0.8, 0.6, 0.4))
+    export("handful", b, *parts)
+
+
+def trumpet():
+    """What plays the music: a slice of wood turns on a stump, a thorn reads it, and a flower sings."""
+    b = Part()
+    b.tube("bark", [(0, -2.3, 0), (0, -1.7, 0), (0, -1.05, 0)], [2.15, 1.68, 1.58], n=44, amp=0.10, freq=2.4, steps=18, tint=(1.0, 0.86, 0.62))
+    b.dish("pith", [(0.0, 0.0), (0.7, 0.02), (1.3, 0.0), (1.55, -0.08), (1.60, -0.22)], (0, -1.02, 0), (-PI / 2, 0, 0), n=60, amp=0.03, tint=(0.86, 0.60, 0.36), tip=(0.55, 0.34, 0.20))
+    for i in range(13):
+        a = i * 2.399963
+        r = 1.62 + 0.18 * math.sin(i * 1.7)
+        b.blob("moss", 0.30 + 0.12 * math.sin(i * 2.3), (r * math.cos(a), -1.55 - 0.25 * math.sin(i * 1.3), r * math.sin(a)), (1.2, 0.9, 1.0), amp=0.35, freq=2.4, seed=i, tint=(1.0, 1.3, 0.6))
+    for x, z, h, r, tint in ((-1.75, 0.9, 0.5, 0.34, (0.25, 0.75, 0.70)), (-2.05, 0.5, 0.35, 0.22, (0.25, 0.75, 0.70)), (1.5, 1.35, 0.4, 0.26, (0.95, 0.34, 0.16))):
+        q = Part("tmp")
+        mushroom(q, 0, 0, 0, h, r, (0, 0, 0), x, tint, CREAM)
+        m = Matrix.Translation((x, -1.95, z)) @ Matrix.Rotation(-PI / 2, 4, "X")
+        graft(b, q, m)
+    # The record: rings of a tree, as grooves.
+    d = Part("disc", (0, -0.86, 0))
+    n, radii = 180, 150
+    verts, cols, faces = [], [], []
+    for j in range(radii + 1):
+        t = j / radii
+        for i in range(n):
+            a = TAU * i / n
+            r = 1.40 * t * (1 + 0.012 * math.sin(3 * a + 1) * t + 0.008 * math.sin(7 * a) * t)
+            wob = t + 0.010 * math.sin(3 * a + 1) + 0.006 * math.sin(5 * a + 2)
+            groove = abs(math.sin(wob * 60)) ** 0.5
+            crack = max(0.0, 1 - abs(math.sin((a - 0.9) * 0.5)) * 30 / (0.25 + t)) * (t > 0.32)
+            verts.append(Vector((r * math.cos(a), 0.035 * groove - 0.05 * crack + (0.03 if t < 0.3 else 0), r * math.sin(a))))
+            c = (1.0, 0.76, 0.40) if t < 0.30 else lerp((0.22, 0.10, 0.05), lerp((0.86, 0.46, 0.20), (0.62, 0.28, 0.12), t), groove)
+            cols.append(tuple(x * (1 - 0.8 * crack) for x in c))
+    for j in range(radii):
+        for i in range(n):
+            q, w = j * n + i, j * n + (i + 1) % n
+            faces.append((q, q + n, w + n, w))
+    d.add("pith", verts, faces, cols)
+    d.tube("bark", [(1.41 * math.cos(TAU * i / 40), -0.03, 1.41 * math.sin(TAU * i / 40)) for i in range(41)], [0.075, 0.08, 0.07, 0.08, 0.075], n=9, amp=0.18, steps=120, tint=(0.9, 0.75, 0.55))
+    d.blob("glow_amber", 0.13, (0, 0.06, 0), (1, 0.7, 1), amp=0.05, sub=3)
+    for i in range(5):                                              # a flower for a label, so that one sees it turn
+        a = TAU * i / 5
+        d.blob("petal", 0.13, (0.24 * math.cos(a), 0.06, 0.24 * math.sin(a)), (1, 0.35, 1), amp=0.08, sub=3, tint=ROSE if i else CREAM)
+    # The arm: a tendril with a thorn. It swings about its foot.
+    a = Part("arm", (1.45, -0.95, -0.95))
+    a.tube("bark", [(0, 0, 0), (0.02, 0.35, 0), (-0.05, 0.56, 0.10), (-0.30, 0.52, 0.65), (-0.52, 0.34, 1.20), (-0.60, 0.20, 1.36)], [0.13, 0.10, 0.08, 0.065, 0.06, 0.05], n=10, steps=34, tint=(0.8, 1.15, 0.5), tip=(1.1, 1.0, 0.6))
+    a.tube("bone", [(-0.60, 0.26, 1.34), (-0.62, 0.16, 1.44), (-0.63, 0.06, 1.48)], [0.085, 0.05, 0.008], n=9, tint=(0.6, 0.3, 0.16), tip=(1.2, 1.0, 0.6))
+    a.blob("glow_teal", 0.075, (-0.60, 0.30, 1.38), amp=0, sub=3)
+    a.petal("petal", 0.50, 0.15, (0.0, 0.42, 0.02), (1.0, 0, -0.9), curl=0.2, tint=LEAF, tip=LIME, nu=12, nv=8)
+    # The flower on its stem, out of the back of the stump.
+    b.tube("bark", [(0.95, -1.3, -1.15), (1.35, -0.3, -1.50), (1.24, 0.90, -1.50), (0.66, 1.62, -1.15), (0.30, 1.78, -0.78)], [0.24, 0.20, 0.17, 0.17, 0.20], n=14, amp=0.10, steps=40, tint=(0.62, 1.0, 0.40), tip=(0.8, 1.2, 0.5))
+    for k, (q, t) in enumerate((((1.32, -0.35, -1.48), -1.2), ((1.32, 0.35, -1.50), -0.5), ((0.95, 1.10, -1.30), 0.3), ((1.36, 0.0, -1.50), -2.0))):
+        b.petal("petal", 0.95 - 0.08 * k, 0.32, q, (0.4, 0, t), curl=0.22, cup=0.3, tint=LEAF, tip=LIME, seed=k)
+    f = Part("horn", (0.30, 1.78, -0.78))
+    lie = (0.24, -0.50, 0.0)                                        # it leans to the left and looks over the record at you
+    f.dish("petal", [(0.20, -0.05), (0.23, 0.30), (0.30, 0.65), (0.44, 0.98), (0.72, 1.24), (1.12, 1.40), (1.55, 1.44), (1.86, 1.34), (1.80, 1.29), (1.50, 1.38), (1.10, 1.33), (0.68, 1.16), (0.38, 0.92), (0.24, 0.60), (0.16, 0.2), (0.02, 0.1)],
+           (0, 0, 0), lie, n=110, amp=0.035, freq=1.6, lobes=5, lobe=0.075, tint=(1.0, 0.84, 0.46), tip=(0.60, 0.13, 0.62))
+    m = euler(lie)
+    for i in range(5):
+        a0 = TAU * i / 5
+        # Pale stripes lead into the throat, and sepals hold it from behind.
+        f.tube("petal", [m @ polar(r, a0, z) for r, z in ((0.24, 0.72), (0.42, 1.03), (0.72, 1.275), (1.12, 1.43), (1.62, 1.47))], [0.02, 0.04, 0.055, 0.05, 0.012], n=7, amp=0.05, steps=24, tint=CREAM, tip=(1.0, 0.60, 0.86))
+        q = Part("tmp")
+        q.petal("petal", 0.95, 0.24, (0, 0, 0), (1.18, 0, a0 - PI / 2), curl=0.25, cup=0.2, tint=LEAF, tip=LIME, seed=i)
+        graft(f, q, m)
+        f.tube("petal", [m @ polar(0.05, a0, 0.35), m @ polar(0.12, a0 + 0.2, 0.95), m @ polar(0.20, a0 + 0.3, 1.36)], [0.03, 0.025, 0.02], n=7, tint=CREAM)
+        f.blob("glow_amber", 0.075, m @ polar(0.21, a0 + 0.3, 1.40), amp=0, sub=3)
+    f.blob("glow_teal", 0.15, m @ Vector((0, 0, 0.62)), amp=0.05, sub=3)
+    export("trumpet", b, d, a, f)
+
+
 def contact_sheet(path):
     """Renders every model on one page so the art can be checked by eye."""
     scn = bpy.context.scene
@@ -1881,7 +2104,7 @@ def contact_sheet(path):
     bpy.ops.render.render(write_still=True)
 
 
-ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, pickups, plugs, walls, landscapes, skeletons, remains, props, logo)
+ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, pickups, plugs, walls, landscapes, skeletons, remains, props, logo, chambers, handful, trumpet)
 
 if __name__ == "__main__":             # make_pictures.py borrows the tools above
     for o in list(bpy.data.objects):

@@ -18,7 +18,7 @@ use half::f16;
 
 use crate::{Screen, design::Ammo, nerve::Corona, shield::Membrane, world::{self, World}};
 
-const MODELS: [&str; 108] = [
+const MODELS: [&str; 111] = [
     "samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
     "puffball", "gourd", "bloom", "gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_lava", "matron_jungle",
     "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_lava", "limb_vine", "limb_trap", "limb_thread",
@@ -30,6 +30,8 @@ const MODELS: [&str; 108] = [
     "land_lava", "bones_hunter", "bones_longneck", "bones_horned", "bones_plated", "bones_flyer", "bones_swimmer",
     "bg_frill", "bg_ribs", "bg_nest", "bg_shell", "bg_root", "bg_fern", "bg_palm", "bg_vine", "bg_lily", "bg_caps", "bg_coral", "bg_weed",
     "bg_cactus", "bg_skull", "bg_pines", "bg_lobe", "bg_vent", "logo",
+    // The settings: the heart, the controller and what plays the music.
+    "chambers", "handful", "trumpet",
 ];
 /// The bionic world, from `tools/make_bionic.py`.
 const MACHINES: [&str; 73] = [
@@ -48,12 +50,17 @@ const MACHINE_LANDS: [&str; 15] = [
     "land_mind", "land_engine", "bg_trunk", "bg_vents", "bg_graft", "bg_pipes", "bg_sluice", "bg_vat", "bg_racks", "bg_crucible",
     "bg_press", "bg_ganglion", "bg_spire", "bg_gears", "bg_pistons",
 ];
-/// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, and the hollow with each of its keepers.
-const PICTURES: [&str; 42] = [
+/// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, the hollow with each of its keepers, and the settings.
+const PICTURES: [&str; 80] = [
     "sign_heart", "sign_hurt", "sign_wing", "sign_thorn", "sign_volley", "sign_lungs", "sign_again", "sign_frost", "sign_flame", "sign_comet", "sign_flower", "sign_drop", "sign_seed", "sign_spike", "sign_star",
+    "sign_eye", "sign_fern", "sign_note", "sign_call", "sign_record", "sign_shell", "sign_mouse", "sign_keys", "sign_pad", "sign_go",
     "bark", "bitter", "lungs", "blood", "nerves", "tooth", "bones", "snail", "spores",
     "thorns", "spines", "backthorn", "hornets", "lance", "burrs", "bomb", "husk", "sap", "breath", "repair", "life", "nectar", "rings",
     "hollow_grafter", "hollow_widow", "hollow_bonesetter", "hollow_leech",
+    "hollow_roots", "cap", "bead", "way", "tune_jungle", "tune_swamp", "tune_water", "tune_desert", "tune_mountain", "tune_lava",
+    "tune_boss_jungle", "tune_boss_swamp", "tune_boss_water", "tune_boss_desert", "tune_boss_mountain", "tune_boss_lava",
+    "tune_skin", "tune_mains", "tune_cradle", "tune_works", "tune_mind", "tune_engine",
+    "tune_boss_skin", "tune_boss_mains", "tune_boss_cradle", "tune_boss_works", "tune_boss_mind", "tune_boss_engine",
 ];
 /// One for each world, on the title screen.
 const WORLDS: [&str; 2] = ["world_living", "world_bionic"];
@@ -266,7 +273,7 @@ fn load(
         let strength = if g == Glow::Ruby || g == Glow::Violet { 13.0 } else { 9.0 };
         glows.insert(g, mats.add(StandardMaterial { base_color: Color::BLACK, emissive: g.rgb() * strength, perceptual_roughness: 0.4, ..default() }));
     }
-    for (name, g) in [("glow_amber", Glow::Amber), ("glow_teal", Glow::Teal), ("glow_ruby", Glow::Ruby), ("glow_moon", Glow::Moon), ("glow_signal", Glow::Signal), ("near_glow_signal", Glow::Signal), ("deep_glow_signal", Glow::Signal)] {
+    for (name, g) in [("glow_amber", Glow::Amber), ("glow_teal", Glow::Teal), ("glow_ruby", Glow::Ruby), ("glow_moon", Glow::Moon), ("glow_violet", Glow::Violet), ("glow_signal", Glow::Signal), ("near_glow_signal", Glow::Signal), ("deep_glow_signal", Glow::Signal)] {
         // Glands keep their form: lit and glossy, with an inner light rather than a flat glare.
         let c = g.rgb();
         let gland = StandardMaterial {

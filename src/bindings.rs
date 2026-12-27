@@ -40,7 +40,7 @@ pub type Pad = [GamepadButton; PAD_ACTIONS];
 /// Keys that may be assigned. Arrows, Enter, Escape, Tab, Backspace, M and F2 always keep
 /// their meaning, so nobody can lock themselves out.
 #[rustfmt::skip]
-const KEYS: [KeyCode; 65] = {
+pub const KEYS: [KeyCode; 65] = {
     use KeyCode::*;
     [
         KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU,
