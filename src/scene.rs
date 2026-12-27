@@ -681,6 +681,14 @@ impl Painter<'_, '_> {
         self.commands.spawn((Stage, NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at), ChildOf(*self.cam))).id()
     }
 
+    /// Shade over the world, for a stage that leaves it in sight.
+    pub fn shade(&mut self, dark: f32, distance: f32) {
+        let mat = self.mats.add(StandardMaterial { base_color: Color::BLACK.with_alpha(dark), unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Blend, ..default() });
+        let size = self.view(distance) * 2.4;
+        let mesh = self.meshes.add(Rectangle::from_size(size));
+        self.commands.spawn((Stage, NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_xyz(0.0, 0.0, -distance), ChildOf(*self.cam)));
+    }
+
     /// Something that stands in the room.
     pub fn prop(&mut self, bundle: impl Bundle) -> Entity {
         self.commands.spawn((Stage, bundle, ChildOf(*self.cam))).id()

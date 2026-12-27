@@ -2281,6 +2281,55 @@ def chambers():
     export("chambers", b, *parts)
 
 
+def cradles():
+    """Three flowers of the healed land, each with a gift inside. They face the camera on a stem that comes up from below the picture.
+    The game folds the petals up around the gift, so they are made wide open: `fold_<ring>_<number>`. `wick_` are the stamens, `kernel` the light."""
+    kinds = (
+        # rings: how many petals, how far out they start, length, width, how much they stand up, colour at the base and at the tip
+        dict(rings=((13, 0.52, 1.42, 0.30, 0.16, (0.92, 0.20, 0.08), GOLD), (11, 0.44, 1.05, 0.25, 0.52, (0.98, 0.42, 0.08), CREAM)), glow="glow_amber", wicks=16, reach=0.62, belly=0.52, cup=0.40, heart=(0.55, 0.22, 0.10), stem=(0.85, 1.05, 0.45)),
+        dict(rings=((8, 0.50, 1.50, 0.62, 0.10, MAGENTA, ROSE), (8, 0.46, 1.22, 0.50, 0.40, (0.86, 0.22, 0.46), CREAM), (5, 0.40, 0.72, 0.32, 0.86, ROSE, CREAM)), glow="glow_violet", wicks=9, reach=0.74, belly=0.66, cup=0.34, heart=PLUM, stem=(0.70, 0.85, 0.50)),
+        dict(rings=((10, 0.52, 1.48, 0.40, 0.12, (0.05, 0.42, 0.44), (0.70, 1.0, 0.92)), (5, 0.42, 0.92, 0.34, 0.58, DUSK, ICE)), glow="glow_teal", wicks=34, reach=1.02, belly=0.56, cup=0.28, heart=DUSK, stem=(0.55, 0.95, 0.70)),
+    )
+    for k, f in enumerate(kinds):
+        s = (-1, 1, 1)[k]
+        b = Part()
+        # Stem, leaves and calyx.
+        stem = [(0, 0, -0.42), (s * 0.10, -1.10, -0.62), (s * 0.42, -2.70, -0.72), (s * 0.16, -4.60, -0.90), (s * 0.30, -8.2, -1.10)]
+        b.tube("bark", stem, [0.24, 0.17, 0.16, 0.20, 0.26], n=14, amp=0.12, seed=k, steps=50, tint=f["stem"], tip=(1.0, 0.95, 0.6))
+        way = spline(stem, 12)
+        b.tube("bark", [Vector(q) + Vector((0.20 * math.cos(j * 1.5), 0, 0.20 * math.sin(j * 1.5))) for j, q in enumerate(way[1:])], [0.05, 0.055, 0.05, 0.02], n=7, seed=k + 3, steps=70, tint=(0.8, 1.0, 0.45))
+        for j, q in enumerate(way[3:11]):
+            side = (-1) ** j
+            b.petal("petal", 1.55 - 0.10 * j, 0.36, q, (0.42, side * 0.25, -side * (0.95 + 0.12 * (j % 3))), curl=-0.16, cup=0.32, ruffle=0.05, belly=0.55, tint=LEAF, tip=LIME, seed=j + k)
+        for j in range(9):
+            a = TAU * (j + 0.5) / 9
+            b.petal("petal", 1.30, 0.26, polar(0.36, a, -0.34), (-0.12, 0, a - PI / 2), curl=-0.10, cup=0.35, belly=0.45, tint=LEAF, tip=LIME, nu=14, nv=8, seed=j)
+        # The hollow that holds the gift.
+        b.dish("petal", [(0.05, 0.02), (0.30, 0.00), (0.52, 0.06), (0.60, 0.16), (0.56, 0.02), (0.36, -0.36), (0.05, -0.44)], n=48, amp=0.06, lobes=13, lobe=0.05, tint=f["heart"], tip=(1.0, 0.86, 0.62))
+        for j in range(60):                                         # seeds in the spiral of a sunflower
+            r = 0.055 * math.sqrt(j + 0.5)
+            b.blob("petal", 0.026 + 0.0022 * math.sqrt(j), polar(r, j * 2.39996, 0.07), (1, 1, 0.8), amp=0, sub=1, tint=f["heart"], tip=GOLD)
+        parts = []
+        for ring, (n, r, long, wide, up, lo, hi) in enumerate(f["rings"]):
+            for i in range(n):
+                a = TAU * (i + 0.5 * ring) / n + 0.05 * math.sin(i * 2.7 + k)
+                p = Part(f"fold_{ring}_{i}", polar(r, a, -0.10 + 0.07 * ring))
+                p.petal("petal", long * (1 + 0.06 * math.sin(i * 1.9 + k)), wide, (0, 0, 0), (up, 0.10 * math.sin(i * 1.3), a - PI / 2), curl=0.10, cup=f["cup"], ruffle=0.05, belly=f["belly"], tint=lo, tip=hi, vein=0.045, nu=24, nv=12, seed=i + 7 * ring)
+                parts.append(p)
+        for i in range(f["wicks"]):                                 # stamens, with light at their ends
+            a = TAU * i / f["wicks"] + 0.08 * math.sin(i * 3.1)
+            l = f["reach"] * (1 + 0.14 * math.sin(i * 2.3))
+            w = Part(f"wick_{i}", polar(0.50, a, 0.05))
+            d = lambda u, z: polar(l * u, a + 0.10 * math.sin(i) * u, z)
+            w.tube("petal", [d(0, 0), d(0.35, 0.34), d(0.75, 0.50), d(1.0, 0.44)], [0.020, 0.016, 0.013, 0.012], n=5, steps=12, amp=0.05, tint=lerp(f["heart"], CREAM, 0.4), tip=CREAM)
+            w.blob(f["glow"], 0.050 if f["wicks"] < 20 else 0.034, d(1.0, 0.45), (1, 1, 1.3), amp=0.05, sub=2)
+            parts.append(w)
+        c = Part("kernel", (0, 0, 0.10))
+        c.dish(f["glow"], [(0.44, 0.00), (0.50, 0.035), (0.54, 0.00)], n=48, amp=0.03, lobes=13, lobe=0.05)
+        parts.append(c)
+        export(f"cradle_{k}", b, *parts)
+
+
 def handful():
     """A controller that has grown: a gourd with two handles, mushrooms for sticks, berries for buttons and pods for triggers.
     Every button is a node called key_<name>, with the name it has in the settings file."""
@@ -2443,7 +2492,7 @@ def contact_sheet(path):
     bpy.ops.render.render(write_still=True)
 
 
-ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, trench, logo, chambers, handful, trumpet)
+ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, trench, logo, chambers, cradles, handful, trumpet)
 
 if __name__ == "__main__":             # make_pictures.py borrows the tools above
     for o in list(bpy.data.objects):

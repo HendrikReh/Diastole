@@ -18,7 +18,7 @@ use half::f16;
 
 use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, shield::Membrane, world::{self, BIONIC_LANDS, World}};
 
-const MODELS: [&str; 130] = [
+const MODELS: [&str; 133] = [
     "samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
     "puffball", "gourd", "bloom", "gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava", "matron_jungle",
     "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_trench", "lantern", "matron_lava", "limb_vine", "limb_trap", "limb_thread",
@@ -33,6 +33,8 @@ const MODELS: [&str; 130] = [
     "bg_cactus", "bg_skull", "bg_pines", "bg_smoker", "bg_worms", "bg_sunken", "bg_lobe", "bg_vent", "logo",
     // The settings: the heart, the controller and what plays the music.
     "chambers", "handful", "trumpet",
+    // What the healed land holds its gifts in.
+    "cradle_0", "cradle_1", "cradle_2",
 ];
 /// The bionic world, from `tools/make_bionic.py`.
 const MACHINES: [&str; 73] = [

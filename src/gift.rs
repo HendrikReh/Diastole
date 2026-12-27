@@ -1,23 +1,37 @@
-//! The gift: after its boss the healed land offers three mutations. The ship takes one, or none, and lives with it.
+//! The gift: after its boss the healed land offers three mutations, each in a flower that opens. The ship takes one, or none, and lives with it.
 
-use bevy::{prelude::*, ui::UiGlobalTransform};
+use std::f32::consts::TAU;
+
+use bevy::{light::NotShadowCaster, prelude::*, text::LetterSpacing, ui::UiGlobalTransform};
 
 use crate::{
     Options, Screen,
     arms::{Drone, Ray},
     art::Art,
     audio::Sfx,
+    burst::Tint,
     controls::Controls,
-    design::{Gift, Nature},
-    play::{Player, Run, Shot},
+    design::{Gift, Nature, OFFER},
+    play::{Pickup, Player, Run, Shot},
+    scene::{Painter, Stage},
     ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, ORCHID, Panel, RUBY, Row, TEAL, clear, text},
     voice::Say,
 };
 
 /// Seconds before a choice counts, so that whoever is still firing does not take one unseen.
 const CALM: f32 = 0.8;
-/// Seconds between the choice and the shop.
-const SAVOUR: f32 = 1.1;
+/// Seconds between the choice and the shop, and when in between the ship has the gift.
+const SAVOUR: f32 = 2.4;
+const DRINK: f32 = 1.35;
+/// How far in front of the camera the flowers stand, and where: parts of half the picture's width and height.
+const NEAR: f32 = 12.0;
+const BESIDE: f32 = 0.60;
+const ABOVE: f32 = 0.13;
+/// What each flower shines with.
+const LIGHTS: [Color; OFFER] = [HONEY, ORCHID, TEAL];
+/// What the land lets fly for joy.
+const JOY: [&str; 6] = ["sunpetal", "leaf", "petal", "samara", "bluepetal", "petal"];
+const PETALS: usize = 84;
 
 #[derive(Resource, Default)]
 struct Altar {
@@ -28,14 +42,45 @@ struct Altar {
     /// Seconds since the choice.
     taken: Option<f32>,
     dirty: bool,
+    /// How far each flower is open.
+    open: [f32; OFFER],
 }
 
-/// A card comes up out of the ground, one after the other.
+/// A flower on the stage, by number.
+#[derive(Component)]
+struct Cradle(usize);
+/// The picture of the gift in it.
+#[derive(Component)]
+struct Kept(usize);
+/// The light in it.
+#[derive(Component)]
+struct Shine(usize);
+/// The ship, which comes for its gift.
+#[derive(Component)]
+struct Guest;
+/// A petal in the air: where it began, in parts of the picture, how fast it rises, and its own turn.
+#[derive(Component)]
+struct Joy {
+    from: Vec3,
+    speed: f32,
+    phase: f32,
+}
+/// A part of a flower that moves, with the flower it belongs to and its resting pose.
+#[derive(Component)]
+struct Frond(usize, Limb, Transform);
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Limb {
+    /// A petal, by its ring.
+    Fold(usize),
+    Wick,
+    Kernel,
+}
+/// The writing below a flower comes up after it, by number.
 #[derive(Component)]
 struct Rising(usize);
-/// The picture under the cursor breathes.
+/// The headline spreads its letters.
 #[derive(Component)]
-struct Chosen;
+struct Headline;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Altar>()
@@ -43,18 +88,181 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(Screen::Paused), |mut at: ResMut<Pointed>| at.0 = None)
         .add_systems(Update, point_out.run_if(in_state(Screen::Paused)))
         .add_systems(OnEnter(Screen::Gift), open)
-        .add_systems(OnExit(Screen::Gift), clear::<Panel>)
-        .add_systems(Update, (choose, show, liven).chain().run_if(in_state(Screen::Gift)));
+        .add_systems(OnExit(Screen::Gift), (clear::<Panel>, clear::<Stage>))
+        .add_systems(Update, (choose, show, dress, grow, fly, liven).chain().run_if(in_state(Screen::Gift)));
 }
 
-fn open(mut commands: Commands, mut altar: ResMut<Altar>, run: Res<Run>, fired: Query<Entity, Or<(With<Shot>, With<Ray>, With<Drone>)>>, mut ship: Query<&mut Visibility, With<Player>>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
+fn open(mut paint: Painter, mut altar: ResMut<Altar>, run: Res<Run>, fired: Query<Entity, Or<(With<Shot>, With<Ray>, With<Drone>, With<Pickup>)>>, mut ship: Query<&mut Visibility, With<Player>>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
     *altar = Altar { offer: Gift::offer(&run.gifts, |n| fastrand::usize(..n)), dirty: true, ..default() };
     altar.at = altar.offer.len() / 2;
     // Time stands still now. What hangs in the air would only be in the way, and the ship is gone with this region anyway.
-    fired.iter().for_each(|e| commands.entity(e).despawn());
+    fired.iter().for_each(|e| paint.commands.entity(e).despawn());
     ship.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
     say.write(Say("gift".into()));
     sfx.write(Sfx("power"));
+
+    // The land stays in sight behind the flowers, out of focus.
+    paint.shade(0.66, 17.0);
+    let below = Transform::from_xyz(0.0, -40.0, -NEAR);
+    for (i, gift) in altar.offer.iter().enumerate() {
+        let model = paint.art.model(&format!("cradle_{i}"));
+        let flower = paint.prop((Cradle(i), model, below, Visibility::default()));
+        paint.commands.entity(flower).with_child((Shine(i), PointLight { color: LIGHTS[i], intensity: 0.0, range: 9.0, ..default() }, Transform::from_xyz(0.0, 0.2, 2.6)));
+        let picture = paint.quad(gift.key(), LinearRgba::rgb(1.25, 1.25, 1.25), Vec2::ONE, below.translation);
+        paint.commands.entity(picture).insert(Kept(i));
+    }
+    let hull = paint.art.model(run.world.ship());
+    let ship = paint.prop((Guest, hull, below, Visibility::default()));
+    paint.commands.entity(ship).with_child((Shine(OFFER), PointLight { color: Color::srgb(1.0, 0.86, 0.60), intensity: 0.0, range: 16.0, ..default() }, Transform::from_xyz(0.0, 0.5, 2.8)));
+    for (color, intensity, at) in [(Color::srgb(1.0, 0.84, 0.62), 420_000.0, vec3(-6.0, 5.0, -5.5)), (Color::srgb(0.45, 0.80, 1.0), 260_000.0, vec3(7.0, -1.0, -7.0))] {
+        paint.prop((PointLight { color, intensity, range: 24.0, ..default() }, Transform::from_translation(at)));
+    }
+    for i in 0..PETALS {
+        let (mesh, mat) = paint.art.bit(JOY[i % JOY.len()], Tint::Gold);
+        // A few close to the lens, most of them between the flowers and the land.
+        let z = if i % 8 == 0 { 6.5 + fastrand::f32() * 2.0 } else { 11.0 + 5.0 * fastrand::f32() };
+        let joy = Joy { from: vec3(fastrand::f32() * 2.2 - 1.1, -1.15 - 1.6 * fastrand::f32(), z), speed: 0.10 + 0.13 * fastrand::f32(), phase: fastrand::f32() * TAU };
+        paint.prop((joy, NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), below));
+    }
+}
+
+/// What the name of a node in a flower says it does.
+fn limb(name: &str) -> Option<Limb> {
+    let mut parts = name.split('_');
+    Some(match parts.next()? {
+        "fold" => Limb::Fold(parts.next()?.parse().ok()?),
+        "wick" => Limb::Wick,
+        "kernel" => Limb::Kernel,
+        _ => return None,
+    })
+}
+
+/// Finds the parts that move as soon as a flower is there.
+fn dress(mut commands: Commands, nodes: Query<(Entity, &Name, &Transform), (Without<Frond>, Without<Mesh3d>)>, above: Query<&ChildOf>, flowers: Query<&Cradle>) {
+    for (e, name, rest) in &nodes {
+        if let Some(limb) = limb(name)
+            && let Some(flower) = above.iter_ancestors(e).find_map(|a| flowers.get(a).ok())
+        {
+            commands.entity(e).insert(Frond(flower.0, limb, *rest));
+        }
+    }
+}
+
+/// How far a petal of this ring stands up around the gift, in radians. Open is 1, and at 0 the tips meet.
+fn fold(open: f32, ring: usize) -> f32 {
+    (1.0 - open) * (1.72 - 0.16 * ring as f32)
+}
+
+/// From 0 to 1, a little too far, and back.
+fn spring(k: f32) -> f32 {
+    let k = k.clamp(0.0, 1.0) - 1.0;
+    1.0 + 2.2 * k.powi(3) + 1.2 * k.powi(2)
+}
+
+fn smooth(k: f32) -> f32 {
+    let k = k.clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
+/// Where a flower's middle is when it stands.
+fn home(i: usize, n: usize, view: Vec2) -> Vec3 {
+    vec3((i as f32 - (n as f32 - 1.0) / 2.0) * BESIDE * view.x, ABOVE * view.y, -NEAR)
+}
+
+/// The flowers shoot up, open for whoever looks at them, and close when their gift is not wanted.
+fn grow(
+    time: Res<Time>,
+    paint: Painter,
+    mut altar: ResMut<Altar>,
+    mut flowers: Query<(&Cradle, &mut Transform), Without<Frond>>,
+    mut fronds: Query<(&Frond, &mut Transform)>,
+    mut shines: Query<(&Shine, &mut PointLight)>,
+) {
+    let (t, dt, view, n) = (time.elapsed_secs(), time.delta_secs(), paint.view(NEAR), altar.offer.len());
+    let (at, age, taken) = (altar.at, altar.age, altar.taken);
+    for (i, open) in altar.open.iter_mut().enumerate() {
+        let want = match taken {
+            None if age < 0.55 + 0.16 * i as f32 => 0.0,
+            None => if i == at { 1.0 } else { 0.52 },
+            // Wide open to let it go.
+            Some(_) => if i == at { 1.10 } else { -0.05 },
+        };
+        *open += (want - *open) * (1.0 - (-5.0 * dt).exp());
+    }
+    for (Cradle(i), mut pose) in &mut flowers {
+        let (up, phase) = (spring((age - 0.16 * *i as f32) / 1.0), *i as f32 * 2.1);
+        let gone = taken.map_or(0.0, |s| if *i == at { 0.0 } else { (s / 1.3).min(1.0).powi(2) });
+        pose.translation = home(*i, n, view) - Vec3::Y * 9.0 * (1.0 - up + gone);
+        pose.scale = Vec3::splat(0.74 + 0.20 * altar.open[*i]);
+        pose.rotation = Quat::from_euler(EulerRot::YXZ, 0.10 * (t * 0.6 + phase).sin(), -0.10 + 0.05 * (t * 0.8 + phase).sin(), 0.05 * (t * 0.5 + phase).sin());
+    }
+    for (Frond(i, limb, rest), mut pose) in &mut fronds {
+        let (open, a) = (altar.open[*i], rest.translation.y.atan2(rest.translation.x));
+        // Around the tangent, from flat towards the camera.
+        let up = |by: f32| Quat::from_axis_angle(vec3(a.sin(), -a.cos(), 0.0), by) * rest.rotation;
+        match limb {
+            Limb::Fold(ring) => pose.rotation = up(fold(open, *ring) + 0.035 * (t * 1.7 + a * 3.0 + *ring as f32).sin()),
+            Limb::Wick => {
+                pose.rotation = up(fold(open, 1) * 0.7 + 0.09 * (t * 2.3 + a * 5.0).sin());
+                pose.scale = rest.scale * (0.45 + 0.55 * open.max(0.0));
+            }
+            Limb::Kernel => pose.scale = rest.scale * (0.9 + 0.12 * open + 0.03 * (t * 3.0).sin()),
+        }
+    }
+    let drunk = taken.map_or(0.0, |s| (1.0 - (s - DRINK).abs() / 0.4).max(0.0));
+    for (Shine(i), mut lamp) in &mut shines {
+        lamp.intensity = match altar.open.get(*i) {
+            Some(open) => 330_000.0 * open.max(0.0).powi(3) * (1.0 + 0.10 * (t * 3.0).sin()),
+            // The ship lights up when it has what it came for.
+            None => if at < n { 40_000.0 + 1_800_000.0 * drunk * drunk } else { 0.0 },
+        };
+    }
+}
+
+/// The gifts hover in their flowers. The one that is taken goes to the ship, and so do the petals in the air.
+fn fly(time: Res<Time>, paint: Painter, altar: Res<Altar>, mut gifts: Query<(&Kept, &mut Transform), (Without<Guest>, Without<Joy>)>, mut ship: Query<&mut Transform, (With<Guest>, Without<Joy>)>, mut joys: Query<(&Joy, &mut Transform)>) {
+    let (t, view, n) = (time.elapsed_secs(), paint.view(NEAR), altar.offer.len());
+    let taken = altar.taken.filter(|_| altar.at < n);
+    let come = taken.map_or(0.0, |s| smooth(s / 0.9));
+    let leave = taken.map_or(0.0, |s| ((s - DRINK - 0.45) / 0.55).clamp(0.0, 1.0));
+    let berth = vec3(0.0, view.y * (-0.30 - 1.3 * (1.0 - come) + 2.6 * leave * leave), -NEAR + 3.0);
+    for mut s in &mut ship {
+        let twirl = taken.map_or(0.0, |s| smooth((s - DRINK) / 0.6) * TAU);
+        *s = Transform::from_translation(berth).with_scale(Vec3::splat(0.70)).with_rotation(Quat::from_rotation_y(twirl + 0.2 * (t * 1.4).sin()));
+    }
+    for (Kept(i), mut pose) in &mut gifts {
+        let open = altar.open[*i].max(0.0);
+        let up = spring((altar.age - 0.16 * *i as f32) / 1.0);
+        let rest = home(*i, n, view) + vec3(0.0, 0.06 * (t * 1.5 + *i as f32).sin() - 9.0 * (1.0 - up), 0.70 + 0.35 * open);
+        let (mut at, mut size) = (rest, (0.56 + 0.62 * open) * (1.0 + 0.02 * (t * 2.4).sin()));
+        if altar.taken.is_some() && *i != altar.at {
+            size *= (1.0 - altar.taken.unwrap_or_default() / 0.4).max(0.0);
+        } else if let Some(s) = taken {
+            // Up out of the flower first, then down into the ship.
+            let (lift, drop) = (smooth(s / 0.6), smooth((s - 0.65) / (DRINK - 0.65)));
+            at = rest.lerp(vec3(rest.x * 0.55, view.y * 0.34, -NEAR + 2.4), lift).lerp(berth + Vec3::Z * 0.8, drop);
+            size *= (1.0 + 0.35 * lift) * (1.0 - drop);
+        }
+        *pose = Transform::from_translation(at).with_scale(Vec3::splat(size.max(0.001))).with_rotation(Quat::from_rotation_z(0.05 * (t * 1.6 + *i as f32).sin()));
+    }
+    for (joy, mut pose) in &mut joys {
+        // A gust at first, then they only sail.
+        let height = joy.speed * (altar.age + 5.5 * (1.0 - (-1.3 * altar.age).exp()));
+        let y = (joy.from.y + height + 1.2).rem_euclid(2.4) - 1.2;
+        let risen = joy.from.y + height > -1.2;
+        let view = paint.view(joy.from.z);
+        let mut at = vec3((joy.from.x + 0.05 * (t * 0.7 + joy.phase).sin()) * view.x, if risen { y * view.y } else { -30.0 }, -joy.from.z);
+        let mut size = 0.62;
+        if let Some(s) = taken {
+            // They whirl around the ship, closer and closer, until it has drunk. Then they fly out to all sides.
+            let (near, out) = (smooth((s - 0.05 * joy.phase) / 0.95), (s - DRINK).max(0.0));
+            let ring = (1.0 - smooth((s - 0.7) / (DRINK - 0.7))) * (1.1 + joy.speed * 5.0) + (7.0 + 30.0 * joy.speed) * (1.0 - (-1.5 * out).exp());
+            let turn = joy.phase * 7.0 + 5.0 * s.min(DRINK) + 0.5 * out;
+            at = at.lerp(berth + vec3(ring * turn.cos(), ring * 0.85 * turn.sin(), 0.5 * joy.phase.sin()), near);
+            size = 0.62 - 0.22 * near + 0.30 * smooth(out / 0.3);
+        }
+        *pose = Transform::from_translation(at).with_scale(Vec3::splat(size.max(0.001))).with_rotation(Quat::from_euler(EulerRot::XYZ, t * 0.9 + joy.phase, t * 0.6 + joy.phase * 2.0, joy.phase));
+    }
 }
 
 /// Left and right along the cards, down to the way out below them.
@@ -80,9 +288,16 @@ fn choose(
     mut say: MessageWriter<Say>,
 ) {
     altar.age += time.delta_secs();
+    // Nothing to savour.
+    let none = altar.at >= altar.offer.len();
     if let Some(t) = &mut altar.taken {
+        let was = *t;
         *t += time.delta_secs();
-        if *t > SAVOUR {
+        let now = *t;
+        if was < DRINK && now >= DRINK && altar.at < altar.offer.len() {
+            sfx.write(Sfx("power"));
+        }
+        if now > if none { 1.0 } else { SAVOUR } {
             next.set(Screen::Shop);
         }
         return;
@@ -116,7 +331,7 @@ fn choose(
             sfx.write(Sfx("buy"));
         }
         None => {
-            altar.taken = Some(SAVOUR * 0.7);
+            altar.taken = Some(0.0);
             sfx.write(Sfx("move"));
         }
     }
@@ -130,96 +345,81 @@ fn show(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut altar: ResMut<
     old.iter().for_each(|e| commands.entity(e).despawn());
     let column = |gap: f32| Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(gap), ..default() };
     let shadow = TextShadow { offset: Vec2::splat(2.0), color: Color::BLACK.with_alpha(0.8) };
-    let gone = |i: usize| altar.taken.is_some() && i != altar.at;
+    let night = |a: f32| Color::BLACK.with_alpha(a);
     commands
         .spawn((
             Panel,
-            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, ..column(30.0) },
-            // The land stays in sight behind it.
-            BackgroundGradient::from(RadialGradient::new(UiPosition::CENTER, RadialGradientShape::FarthestCorner, vec![ColorStop::percent(Color::BLACK.with_alpha(0.70), 0.0), ColorStop::percent(Color::BLACK.with_alpha(0.52), 60.0), ColorStop::percent(Color::BLACK.with_alpha(0.30), 100.0)])),
+            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() },
+            // Dark only where there is something to read.
+            BackgroundGradient::from(LinearGradient::to_bottom(vec![ColorStop::percent(night(0.72), 0.0), ColorStop::percent(night(0.0), 24.0), ColorStop::percent(night(0.0), 58.0), ColorStop::percent(night(0.80), 80.0), ColorStop::percent(night(0.88), 100.0)])),
         ))
         .with_children(|root| {
-            root.spawn(column(8.0)).with_children(|h| {
-                h.spawn((text(run.world.words().grateful, 32.0, IVORY, 9.0), shadow));
-                h.spawn((text("Take one of its gifts. It changes you for the rest of this flight.", 16.0, IVORY.with_alpha(0.82), 0.0), shadow));
+            root.spawn(Node { position_type: PositionType::Absolute, top: percent(4.5), width: percent(100), ..column(7.0) }).with_children(|h| {
+                h.spawn(Node { column_gap: px(18), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                    let stroke = |r: &mut ChildSpawnerCommands, from: f32, to: f32| {
+                        r.spawn((Node { width: px(130), height: px(1), ..default() }, BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(HONEY.with_alpha(from), 0.0), ColorStop::percent(HONEY.with_alpha(to), 100.0)]))));
+                    };
+                    stroke(r, 0.0, 0.8);
+                    r.spawn((text(run.here().title.to_uppercase(), 16.0, HONEY, 6.0), shadow));
+                    stroke(r, 0.8, 0.0);
+                });
+                h.spawn((Headline, text(run.world.words().grateful, 42.0, IVORY.with_alpha(0.0), 0.0), shadow));
             });
-            root.spawn(Node { width: percent(72), max_width: px(1240), column_gap: px(22), align_items: AlignItems::Stretch, ..default() }).with_children(|row| {
-                for (i, gift) in altar.offer.iter().enumerate() {
-                    let on = i == altar.at;
-                    row.spawn(card(i, on, gone(i), altar.taken.is_some())).with_children(|c| {
-                        let clear = if gone(i) { 0.25 } else { 1.0 };
-                        let mut image = c.spawn((ImageNode::new(art.picture(gift.key())).with_color(Color::WHITE.with_alpha(clear)), Node { width: percent(78), aspect_ratio: Some(1.0), ..default() }));
-                        if on {
-                            image.insert(Chosen);
-                        }
-                        c.spawn((text(gift.name(), 25.0, if on { HONEY } else { IVORY.with_alpha(clear) }, 1.0), Node { margin: UiRect::vertical(px(6)), ..default() }));
-                        c.spawn(chips(&art, *gift, 26.0, clear));
+            let taken = altar.taken.is_some();
+            for (i, gift) in altar.offer.iter().enumerate() {
+                let (on, gone) = (i == altar.at, taken && i != altar.at);
+                if gone {
+                    continue;
+                }
+                let left = 50.0 + 50.0 * BESIDE * (i as f32 - (altar.offer.len() as f32 - 1.0) / 2.0) - 14.0;
+                // The whole flower can be pointed at.
+                root.spawn((
+                    Row(i),
+                    Rising(i),
+                    UiTransform::from_translation(Val2::px(0.0, 2000.0)),
+                    Node { position_type: PositionType::Absolute, left: percent(left), width: percent(28), top: percent(17), height: percent(64), justify_content: JustifyContent::FlexEnd, ..column(10.0) },
+                ))
+                .with_children(|c| {
+                    let dark = RadialGradient::new(UiPosition::CENTER, RadialGradientShape::Ellipse(percent(50), percent(50)), vec![ColorStop::percent(night(0.80), 0.0), ColorStop::percent(night(0.58), 50.0), ColorStop::percent(night(0.0), 100.0)]);
+                    c.spawn((Node { padding: UiRect::axes(px(20), px(22)), min_width: px(400), ..column(10.0) }, BackgroundGradient::from(dark))).with_children(|c| {
+                        c.spawn((text(gift.name(), if on { 31.0 } else { 23.0 }, if on { HONEY } else { IVORY.with_alpha(0.78) }, 1.0), shadow));
+                        c.spawn(chips(&art, *gift, if on { 28.0 } else { 23.0 }, if on { 1.0 } else { 0.72 }));
                     });
-                }
-            });
+                });
+            }
+            if taken {
+                return;
+            }
             // In words, only for the one under the cursor.
-            root.spawn((
-                Node { column_gap: px(22), align_items: AlignItems::Center, padding: UiRect::axes(px(24), px(10)), border_radius: BorderRadius::MAX, ..default() },
-                BackgroundColor(GLASS.with_alpha(0.86)),
-            ))
-            .with_children(|w| match altar.offer.get(altar.at) {
-                Some(gift) => gift.terms().into_iter().zip([TEAL, RUBY]).for_each(|(line, color)| {
-                    w.spawn((text(line, 18.0, color, 0.0), shadow));
-                }),
-                None => {
-                    w.spawn((text("You stay as you are.", 18.0, IVORY, 0.0), shadow));
-                }
+            root.spawn(Node { position_type: PositionType::Absolute, bottom: percent(4.0), width: percent(100), ..column(18.0) }).with_children(|w| {
+                w.spawn(Node { column_gap: px(26), align_items: AlignItems::Center, height: px(28), ..default() }).with_children(|w| match altar.offer.get(altar.at) {
+                    Some(gift) => gift.terms().into_iter().zip([TEAL, RUBY]).for_each(|(line, color)| {
+                        w.spawn((text(line, 19.0, color, 0.0), shadow));
+                    }),
+                    None => {
+                        w.spawn((text("You stay as you are.", 19.0, IVORY, 0.0), shadow));
+                    }
+                });
+                let on = altar.at == altar.offer.len();
+                w.spawn((
+                    Row(altar.offer.len()),
+                    Node { padding: UiRect::axes(px(30), px(10)), border: UiRect::all(px(if on { 2 } else { 1 })), border_radius: BorderRadius::all(px(24)), ..default() },
+                    BackgroundColor(GLASS.with_alpha(0.86)),
+                    BorderColor::all(if on { HONEY } else { LINE }),
+                    children![text("TAKE NOTHING", 15.0, if on { IVORY } else { DIM }, 4.0)],
+                ));
             });
-            let on = altar.at == altar.offer.len();
-            root.spawn((
-                Row(altar.offer.len()),
-                Node { padding: UiRect::axes(px(30), px(11)), border: UiRect::all(px(if on { 2 } else { 1 })), border_radius: BorderRadius::all(px(24)), ..default() },
-                BackgroundColor(GLASS.with_alpha(0.86)),
-                BorderColor::all(if on { HONEY } else { LINE }),
-                children![text("TAKE NOTHING", 15.0, if on { IVORY } else { DIM }, 4.0)],
-            ));
         });
 }
 
-fn card(i: usize, on: bool, gone: bool, taken: bool) -> impl Bundle {
-    let light = if on { HONEY } else { ORCHID };
-    (
-        Row(i),
-        Rising(i),
-        UiTransform::from_translation(Val2::px(0.0, 2000.0)),
-        Node {
-            flex_grow: 1.0,
-            flex_basis: px(0),
-            min_width: px(0),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(6),
-            padding: UiRect::new(px(18), px(18), px(16), px(24)),
-            border: UiRect::all(px(if on { 2 } else { 1 })),
-            border_radius: BorderRadius::all(px(26)),
-            ..default()
-        },
-        BackgroundColor(GLASS.with_alpha(if gone { 0.4 } else if on { 0.95 } else { 0.84 })),
-        BackgroundGradient::from(RadialGradient::new(
-            UiPosition::CENTER.at_percent(0.0, -16.0),
-            RadialGradientShape::ClosestSide,
-            vec![ColorStop::percent(light.with_alpha(if gone { 0.0 } else if on { 0.36 } else { 0.12 }), 0.0), ColorStop::percent(light.with_alpha(0.0), 100.0)],
-        )),
-        BorderColor::all(if on { HONEY } else { LINE.with_alpha(0.22) }),
-        BoxShadow::new(if on { HONEY.with_alpha(if taken { 0.75 } else { 0.35 }) } else { Color::BLACK.with_alpha(0.35) }, px(0), px(0), px(0), px(if on && taken { 60 } else if on { 24 } else { 10 })),
-    )
-}
-
-fn liven(time: Res<Time>, altar: Res<Altar>, mut cards: Query<(&Rising, &mut UiTransform), Without<Chosen>>, mut chosen: Query<&mut UiTransform, With<Chosen>>) {
-    let t = time.elapsed_secs();
-    for (r, mut u) in &mut cards {
-        let k = ((altar.age - 0.12 * r.0 as f32) / 0.55).clamp(0.0, 1.0);
-        u.translation = Val2::px(0.0, 900.0 * (1.0 - k).powi(3));
+fn liven(altar: Res<Altar>, mut writing: Query<(&Rising, &mut UiTransform)>, mut head: Query<(&mut LetterSpacing, &mut TextColor), With<Headline>>) {
+    for (r, mut u) in &mut writing {
+        u.translation = Val2::px(0.0, 500.0 * (1.0 - smooth((altar.age - 0.35 - 0.16 * r.0 as f32) / 0.6)));
     }
-    let joy = altar.taken.map_or(0.0, |t| (t / SAVOUR * std::f32::consts::PI).sin().max(0.0));
-    for mut c in &mut chosen {
-        c.scale = Vec2::splat(1.05 + 0.025 * (t * 2.4).sin() + 0.12 * joy);
-        c.rotation = Rot2::radians(0.035 * (t * 1.6).sin());
+    let k = smooth(altar.age / 1.3);
+    for (mut gap, mut color) in &mut head {
+        *gap = LetterSpacing::Px(2.0 + 11.0 * k);
+        color.0 = IVORY.with_alpha(k);
     }
 }
 
@@ -337,5 +537,20 @@ mod tests {
         assert!((0..OFFER).all(|i| walk(i, OFFER, &down) == OFFER && walk(i, OFFER, &up) == i), "none is below the cards");
         assert!(walk(OFFER, OFFER, &up) < OFFER);
         assert_eq!(walk(OFFER, OFFER, &left), OFFER);
+    }
+
+    #[test]
+    fn flowers_open_flat_and_close_over_the_gift() {
+        for ring in 0..3 {
+            assert_eq!(fold(1.0, ring), 0.0, "open petals lie as they were made");
+            assert!(fold(0.0, ring) > 1.2 && fold(0.5, ring) < fold(0.0, ring), "closed ones stand up");
+        }
+        assert_eq!([spring(0.0), spring(1.0), smooth(0.0), smooth(1.0)], [0.0, 1.0, 0.0, 1.0]);
+    }
+
+    /// The model has these names, and a typo would leave a petal stiff.
+    #[test]
+    fn the_parts_of_a_flower_are_known() {
+        assert_eq!([limb("fold_2_11"), limb("wick_3"), limb("kernel"), limb("body")], [Some(Limb::Fold(2)), Some(Limb::Wick), Some(Limb::Kernel), None]);
     }
 }

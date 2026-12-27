@@ -75,7 +75,8 @@ while the screen is locked. Take frame times from a run without it.
   and `boss.rs` act them out. Put a new rule where a test reaches it without starting the game.
 - **Two worlds.** `World` in `src/world.rs` says what differs: levels, lands, names of models, texts, colours, scores. The player picks
   one on the title screen, `Settings::world` keeps it and `Run::world` holds it for a flight. Rules, ship, shop and gifts are shared.
-  The regions of both are counted from 0 to 5, so ask for the world wherever you ask for the region.
+  The regions of both are counted from 0, seven here and six there (`World::regions`), so ask for the world wherever you ask for
+  the region.
 - **Unison.** `src/unison.rs` ties every bionic wave of `CHOIR` or more to a keeper: one shot at the same moment, announced by the
   threads. Each region has its own colour, `accent`, and `Art::tune` gives it to everything that glows. `ACCENTS` in
   `tools/make_pictures.py` repeats the colours for the pictures on the music page.
@@ -117,7 +118,8 @@ while the screen is locked. Take frame times from a run without it.
   spoken line for each level. Its picture for the shop comes from `tools/make_pictures.py`.
 - **A gift is a set**: a `Gift` in `src/design.rs` with its name and its two terms, what it changes in `Nature`, a picture under its
   `key` from `tools/make_pictures.py`, and its name in `tools/make_voice.py`. The numbers on its signs come from `Nature::changes`,
-  the signs from `tools/make_signs.py`, which runs in Blender too. Ask `Run` for speed, breath and hit radius, not
+  the signs from `tools/make_signs.py`, which runs in Blender too. The flowers around them are `cradle_` models, whose nodes `fold_`, `wick_`
+  and `kernel` `src/gift.rs` opens and closes. Ask `Run` for speed, breath and hit radius, not
   `Loadout`, so that gifts count. Try some with `--gifts bark,nerves`.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
   the name. The ship on the bench hides everything below the shoulders.
