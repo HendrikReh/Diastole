@@ -13,8 +13,9 @@ use crate::{
     Clock, Screen,
     art::{Art, Glow},
     audio::Sfx,
+    burst::{self, BOSS_END, GUARDIAN_END, Make},
     design::*,
-    fx::{Boom, Toast},
+    fx::{Boom, Toast, What},
     play::{Enemy, HitPlayer, Killed, LevelThing, PlaySet, Player, Run, Shot, Whirl, foe_shot, ring},
     scene::Shake,
     voice::Say,
@@ -199,6 +200,8 @@ struct Wreck {
     age: f32,
     next: f32,
     at: Vec2,
+    guardian: bool,
+    made: &'static Make,
 }
 
 pub fn plugin(app: &mut App) {
@@ -388,7 +391,7 @@ fn direct(
             sfx.write(Sfx("roar"));
             toast.write(Toast::small("IT IS FURIOUS"));
             for (size, out) in [(3.0, 0.0), (1.6, 3.0), (1.6, -3.0)] {
-                boom.write(Boom::new(b.pos + Vec2::X * out, size));
+                boom.write(Boom::large(b.pos + Vec2::X * out, size, What::Made(burst::of(Kind::HeartCore, b.level))).over(2.0));
             }
             b.great = b.great.min(1.6);
         }
@@ -979,7 +982,7 @@ fn fall(
             let spin = vec3(fastrand::f32() - 0.5, fastrand::f32() - 0.5, fastrand::f32() - 0.5) * 2.4;
             commands.entity(part).remove::<(Prop, Link)>().insert(Falling { vel, spin });
         }
-        commands.spawn((LevelThing, Wreck { age: 0.0, next: 0.0, at: k.pos }));
+        commands.spawn((LevelThing, Wreck { age: 0.0, next: 0.0, at: k.pos, guardian: b.guardian(), made: burst::of(k.kind, b.level) }));
         down.write(BossDown { guardian: b.guardian(), pos: k.pos });
         run.earn(1000 * (1 + b.level as u32));
         shake.0 = 1.0;
@@ -1006,16 +1009,18 @@ fn sink(mut commands: Commands, clock: Res<Clock>, mut q: Query<(Entity, &mut Tr
 fn wrecks(mut commands: Commands, clock: Res<Clock>, mut q: Query<(Entity, &mut Wreck)>, mut boom: MessageWriter<Boom>, mut shake: ResMut<Shake>) {
     for (e, mut w) in &mut q {
         w.age += clock.dt;
-        if w.age > 2.1 {
-            for (off, size) in [(Vec2::ZERO, 5.0), (vec2(3.5, 1.5), 2.8), (vec2(-3.5, 1.0), 2.8), (vec2(0.5, -3.5), 2.5)] {
-                boom.write(Boom::new(w.at + off, size));
-            }
+        let (size, long) = if w.guardian { GUARDIAN_END } else { BOSS_END };
+        if w.age > long {
+            boom.write(Boom::large(w.at, size, What::End(w.made, w.guardian)));
             shake.0 = 1.0;
             commands.entity(e).despawn();
         } else if w.age > w.next {
-            w.next += 0.10;
-            let off = Vec2::from_angle(fastrand::f32() * TAU) * fastrand::f32().sqrt() * (3.5 + 2.0 * w.age);
-            boom.write(Boom::new(w.at + off, 0.9 + 1.2 * fastrand::f32()));
+            // Faster and faster, and larger.
+            let k = w.age / long;
+            w.next += 0.17 - 0.09 * k;
+            let off = Vec2::from_angle(fastrand::f32() * TAU) * fastrand::f32().sqrt() * size * (0.6 + 0.6 * k);
+            // On top of the body for as long as that is there.
+            boom.write(Boom::large(w.at + off, 0.7 + 0.8 * k + 0.7 * fastrand::f32(), What::Crumble(w.made)).over(1.6 * (1.0 - k)));
             shake.0 = shake.0.max(0.55);
         }
     }

@@ -53,8 +53,9 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    ```
 
    `--at guardian`, `--at shop` and `--at boss` skip ahead, and `--nectar 900` fills the purse. `--press 4:down,4.5:accept`
-   walks through menus, and a key such as `KeyJ` in that list is typed. Done means you have seen a picture of every screen or
-   region you touched.
+   walks through menus, and a key such as `KeyJ` in that list is typed. The autopilot overrules it in flight, so try a bomb
+   without `--demo`: `--level 4 --god --press 2:accept,11:bomb`. `--bursts`, also without `--demo`, shows all hits and explosions
+   on the title screen. Done means you have seen a picture of every screen or region you touched.
 3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 480`. It has to
    get past all six bosses. The log names every guardian and boss beaten, and where ships were lost. Without `--god` and with
    `--kit` at about half the region's number, the autopilot loses none to two ships in a region, at worst four in the last.
@@ -81,10 +82,17 @@ while the screen is locked. Take frame times from a run without it.
 - **Names carry meaning in models.** A material name picks a shared material in `src/art.rs`. A node called `spin_`, `flap_`,
   `sway_` or `pulse_` followed by a rate moves by itself. Models are built in game space: +Y is up the screen, +Z towards
   the camera.
+- **What bursts how** is data in `src/burst.rs`. A `Make` is what something is made of: three colours, the pieces that fly off it and at
+  least three looks, which take turns. The pieces are `bit_` models with one material each, listed in `BITS` in `src/art.rs`. A look
+  is made of `Shape`s, and each of them is a function in `src/fx.wesl` under the same number. Whatever is large lies below the ship
+  and the shots (`UNDER` in `src/fx.rs`) or fades quickly, so that nothing hides a shot. Bursts follow `Clock.dt`, only the bomb
+  follows `Clock.real`. `MAX_BITS` and `MAX_FLARES` keep frame times flat.
 - **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, music for the
-  flight and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, three spoken lines, and an entry in
-  `LANDS` in `tools/make_pictures.py` for the two pictures on the music page.
+  flight and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, three spoken lines, an entry in
+  each list in `src/burst.rs` (`LANDS` and those in `of`), and one in `LANDS` in `tools/make_pictures.py` for the two pictures on the
+  music page.
 - **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model. A test fails when two enemies share one.
+  Those in the waves also have a `Make` of their own in `src/burst.rs`.
 - **The shield’s colour is its temperature**, on the skin, on the light it throws and on its bar. All three take it from
   `shield_tint`. `src/shield.wesl` and the structs in `src/shield.rs` have to match. A shader that does not compile only shows as
   an `ERROR` in the log, and the shield is missing.

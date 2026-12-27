@@ -119,7 +119,9 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |
 | `src/boss.rs` | Guardians and bosses |
 | `src/scene.rs` | Camera, light, water, fog and the land of each region |
-| `src/art.rs`, `src/fx.rs` | Models and materials; explosions and sparks |
+| `src/art.rs` | Models and materials |
+| `src/burst.rs` | What everything is made of, and how it looks when it is struck or bursts, with tests |
+| `src/fx.rs`, `src/fx.wesl` | Hits and explosions: drawings of light, flying pieces and lamps; the shader that draws them |
 | `src/ui.rs`, `src/about.rs` | Title, menus and end screens; what the About dialog and the bug report say |
 | `src/setup.rs` | The settings screen with its four pages |
 | `src/gift.rs` | The three gifts after a boss |

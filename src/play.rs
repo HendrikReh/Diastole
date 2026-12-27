@@ -9,9 +9,10 @@ use crate::{
     art::{Art, Glow},
     audio::Sfx,
     boss::{BossDown, SpawnBoss},
+    burst::{self, Weapon},
     controls::Controls,
     design::*,
-    fx::{Boom, Toast},
+    fx::{Boom, Fallen, Toast, What},
     nerve,
     scene::{Shake, Theme},
     settings::Settings,
@@ -250,6 +251,10 @@ impl Enemy {
     }
 }
 
+/// Which weapon a shot of the player's came from.
+#[derive(Component)]
+pub(crate) struct Fired(pub Weapon);
+
 /// Follows a wave path.
 #[derive(Component)]
 struct Flyer {
@@ -482,13 +487,19 @@ fn spend_breath(mut clock: ResMut<Clock>, input: Res<Controls>, mut run: ResMut<
     clock.want_slow = use_it;
 }
 
-pub(crate) fn player_shot(commands: &mut Commands, art: &Art, pos: Vec2, angle: f32, speed: f32, damage: f32, glow: Glow) -> Entity {
+pub(crate) fn player_shot(commands: &mut Commands, art: &Art, pos: Vec2, angle: f32, speed: f32, damage: f32, from: Weapon) -> Entity {
+    let glow = match from {
+        Weapon::Spine | Weapon::Burr => Glow::Teal,
+        Weapon::Hornet => Glow::Violet,
+        _ => Glow::Amber,
+    };
     let dir = Vec2::from_angle(angle).rotate(Vec2::Y);
     commands
         .spawn((
             LevelThing,
             NotShadowCaster,
             Shot { vel: dir * speed, damage, radius: 0.22, foe: false, homing: false, splash: 0.0, life: 3.0 },
+            Fired(from),
             Mesh3d(art.bolt.clone()),
             art.glow(glow),
             Transform::from_translation(pos.extend(0.05)).with_rotation(Quat::from_rotation_z(angle)),
@@ -518,28 +529,28 @@ fn fire(
     if p.gun <= 0.0 {
         p.gun = 0.11;
         for (o, a) in l.thorn_volley() {
-            player_shot(&mut commands, &art, at + o, a, 30.0, 1.0, Glow::Amber);
+            player_shot(&mut commands, &art, at + o, a, 30.0, 1.0, Weapon::Thorn);
         }
         sfx.write(Sfx("shot"));
     }
     if l.spines > 0 && p.chime <= 0.0 {
         p.chime = 0.26;
         for (o, a) in l.spine_volley() {
-            player_shot(&mut commands, &art, at + o, a, 25.0, 0.9, Glow::Teal);
+            player_shot(&mut commands, &art, at + o, a, 25.0, 0.9, Weapon::Spine);
         }
     }
     if l.tail > 0 && p.tail <= 0.0 {
         p.tail = 0.24;
         for i in 0..l.tail {
             let a = if l.tail == 1 { 0.0 } else { (i as f32 - 0.5) * 0.4 };
-            player_shot(&mut commands, &art, at - Vec2::Y * 1.2, std::f32::consts::PI + a, 25.0, 1.4, Glow::Amber);
+            player_shot(&mut commands, &art, at - Vec2::Y * 1.2, std::f32::consts::PI + a, 25.0, 1.4, Weapon::Backthorn);
         }
     }
     if l.hornets > 0 && p.hornet <= 0.0 {
         p.hornet = 0.95;
         for i in 0..l.hornets * 2 {
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-            let e = player_shot(&mut commands, &art, at + vec2(side * 1.16, -0.2), -side * (0.5 + 0.3 * (i / 2) as f32), 13.0, 2.2, Glow::Violet);
+            let e = player_shot(&mut commands, &art, at + vec2(side * 1.16, -0.2), -side * (0.5 + 0.3 * (i / 2) as f32), 13.0, 2.2, Weapon::Hornet);
             commands.entity(e).entry::<Shot>().and_modify(|mut s| {
                 s.homing = true;
                 s.splash = 1.9;
@@ -928,16 +939,17 @@ fn move_shots(mut commands: Commands, clock: Res<Clock>, run: Res<Run>, mut q: Q
 fn shots_vs_world(
     mut commands: Commands,
     run: Res<Run>,
-    shots: Query<(Entity, &Transform, &Shot)>,
+    shots: Query<(Entity, &Transform, &Shot, Option<&Fired>)>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy)>,
-    mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>)>,
+    mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>, Has<Valve>)>,
     player: Query<(&Transform, &Player)>,
     mut hits: MessageWriter<HitPlayer>,
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    'shots: for (e, t, s) in &shots {
+    'shots: for (e, t, s, from) in &shots {
         let at = t.translation.truncate();
+        let by = from.map_or(Weapon::Thorn, |f| f.0);
         let bite = s.damage * run.nature.bite;
         if s.foe {
             if let Ok((pt, _)) = player.single()
@@ -954,12 +966,12 @@ fn shots_vs_world(
                     continue;
                 }
                 if en.armored {
-                    boom.write(Boom::spark(at, Glow::Moon));
+                    boom.write(Boom::small(at, What::Glance(s.vel)).over(et.translation.z));
                     sfx.write(Sfx("thud"));
                 } else {
                     en.hp -= bite;
                     commands.entity(ee).insert_if_new(Flash(0.05));
-                    boom.write(Boom::spark(at, Glow::Amber));
+                    boom.write(Boom::hit(at, by, s.vel, bite, Some(burst::of(en.kind, run.level))).over(et.translation.z));
                     sfx.write(Sfx("hit"));
                 }
                 struck = true;
@@ -967,21 +979,24 @@ fn shots_vs_world(
             }
             if struck {
                 if s.splash > 0.0 {
-                    boom.write(Boom::new(at, 0.7));
+                    let mut high = 0.0f32;
                     for (_, et, mut en) in &mut enemies {
                         if !en.armored && et.translation.truncate().distance(at) < en.radius + s.splash {
                             en.hp -= bite * 0.6;
+                            high = high.max(et.translation.z);
                         }
                     }
+                    boom.write(Boom::large(at, 0.7, What::Sting).over(high));
                 }
                 commands.entity(e).despawn();
                 continue;
             }
         }
-        for (se, st, solid, scab) in &mut solids {
+        for (se, st, solid, scab, valve) in &mut solids {
             if !solid.active || circle_vs_box(at, s.radius * 0.5, st.translation.truncate(), solid.half).is_none() {
                 continue;
             }
+            let on = if scab.is_some() { Some(&burst::RESIN) } else { valve.then_some(&burst::VALVE) };
             if let Some(mut p) = scab
                 && !s.foe
             {
@@ -991,13 +1006,15 @@ fn shots_vs_world(
             // What grows on the block feels it.
             let on_it = |t: &Transform| t.translation.truncate().distance_squared(st.translation.truncate()) < 1.0;
             if !s.foe
-                && let Some((ge, _, mut gun)) = enemies.iter_mut().find(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt))
+                && let Some((ge, gt, mut gun)) = enemies.iter_mut().find(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt))
             {
                 gun.hp -= bite;
                 commands.entity(ge).insert_if_new(Flash(0.05));
+                let edge = gt.translation.truncate() - s.vel.normalize_or_zero() * gun.radius * 0.7;
+                boom.write(Boom::hit(edge, by, s.vel, bite, Some(burst::of(gun.kind, run.level))).over(gt.translation.z));
                 sfx.write(Sfx("hit"));
             }
-            boom.write(Boom::spark(at, if s.foe { Glow::Ruby } else { Glow::Amber }));
+            boom.write(if s.foe { Boom::spark(at, Glow::Ruby) } else { Boom::hit(at, by, s.vel, bite, on) });
             commands.entity(e).despawn();
             continue 'shots;
         }
@@ -1011,7 +1028,7 @@ fn crumble(mut commands: Commands, q: Query<(Entity, &Transform, &Scab)>, art: R
             continue;
         }
         let at = t.translation.truncate();
-        boom.write(Boom::new(at, 1.4));
+        boom.write(Boom::large(at, 1.4, What::Made(&burst::RESIN)).over(0.4));
         commands.entity(e).despawn();
         for _ in 0..3 {
             spawn_pickup(&mut commands, &art, at, Pickup::Cash(10));
@@ -1062,11 +1079,11 @@ fn take_hits(
             p.invuln = JOLT;
             veil.iter_mut().for_each(|mut v| v.strike(h.1 - at));
             shake.0 = (shake.0 + 0.3).min(1.0);
-            boom.write(Boom::spark(at, Glow::Amber));
+            boom.write(Boom::small(at, What::Shield(h.1 - at, run.shield.heat)));
             sfx.write(Sfx("lance"));
             if run.shield.burst {
                 p.invuln = 0.9;
-                boom.write(Boom::new(at, 1.3));
+                boom.write(Boom::large(at, 1.3, What::Torn));
                 toast.write(Toast::small("SHIELD OVERHEATED"));
                 say.write(Say("overheat".into()));
                 sfx.write(Sfx("hiss"));
@@ -1079,9 +1096,9 @@ fn take_hits(
             run.hull = (run.hull - h.0 * run.nature.hurt).max(0.0);
         }
         sfx.write(Sfx("hurt"));
-        boom.write(Boom::spark(at, Glow::Ruby));
+        boom.write(Boom::small(at, What::Hurt(h.1 - at)));
         if run.hull <= 0.0 {
-            boom.write(Boom::new(at, 3.0));
+            boom.write(Boom::large(at, 3.0, What::Lost));
             shake.0 = 1.0;
             commands.entity(e).despawn();
             run.lives = run.lives.saturating_sub(1);
@@ -1113,7 +1130,7 @@ fn bury_the_dead(
             run.heal(feast);
         }
         killed.write(Killed { entity: e, kind: en.kind, pos: at });
-        boom.write(Boom::new(at, (s.radius * 1.1 + s.hp * 0.012).min(3.0)));
+        boom.write(Boom::dead(t.translation, en.kind, run.level));
         shake.0 = (shake.0 + s.hp * 0.012).min(0.9);
         let (big, small) = (s.cash / 25, s.cash % 25 / 5);
         (0..big).for_each(|_| spawn_pickup(&mut commands, &art, at, Pickup::Cash(25)));
@@ -1127,7 +1144,12 @@ fn bury_the_dead(
                 spawn_pickup(&mut commands, &art, at, Pickup::Capsule);
             }
         }
-        commands.entity(e).despawn();
+        // Now and then the whole body falls out of the burst and down to the ground.
+        if flyer.is_some() && fastrand::u8(..5) < 2 {
+            commands.entity(e).remove::<(Enemy, Flyer)>().insert(Fallen::new(Vec2::NEG_Y * 3.0));
+        } else {
+            commands.entity(e).despawn();
+        }
     }
 }
 
@@ -1269,7 +1291,7 @@ fn outro(
         info!("{} of region {} beaten, {} points, {} near misses, at best x{:.1}", if d.guardian { "guardian" } else { "boss" }, run.level + 1, run.score, run.dared.1, run.dared.0);
         run.dared = (1.0, 0);
         for (e, t, _) in shots.iter().filter(|(.., s)| s.foe) {
-            boom.write(Boom::spark(t.translation.truncate(), Glow::Teal));
+            boom.write(Boom::small(t.translation.truncate(), What::Flower));
             commands.entity(e).despawn();
         }
         if d.guardian {
@@ -1294,7 +1316,8 @@ fn flash(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    mut roots: Query<(Entity, &mut Flash)>,
+    // What has fallen stays dark.
+    mut roots: Query<(Entity, &mut Flash), Without<Fallen>>,
     children: Query<&Children>,
     mut mats: Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&TrueMaterial>)>,
 ) {

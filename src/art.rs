@@ -16,7 +16,7 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, design::Ammo, nerve::Corona, shield::Membrane};
+use crate::{Screen, burst::Tint, design::Ammo, fx::Paint, nerve::Corona, shield::Membrane};
 
 const MODELS: [&str; 111] = [
     "samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -32,6 +32,14 @@ const MODELS: [&str; 111] = [
     "bg_cactus", "bg_skull", "bg_pines", "bg_lobe", "bg_vent", "logo",
     // The settings: the heart, the controller and what plays the music.
     "chambers", "handful", "trumpet",
+];
+/// What flies off when something is struck or bursts, `bit_` models, and the surface each of them has. Without one it is
+/// a drop, filled with the colour of the burst.
+pub const BITS: [(&str, &str); 31] = [
+    ("petal", "petal"), ("sunpetal", "petal"), ("bluepetal", "petal"), ("leaf", "petal"), ("ember", "petal"), ("frost", "petal"), ("gill", "petal"), ("wing", "petal"),
+    ("samara", "petal"), ("spine", "petal"), ("pip", "petal"), ("tuft", "petal"), ("rind", "chitin"), ("splinter", "bark"), ("twig", "bark"), ("cap", "petal"),
+    ("crumb", "pith"), ("drop", ""), ("feeler", "petal"), ("coral", "pith"), ("bone", "bone"), ("sliver", "bone"), ("tooth", "bone"), ("ice", "snow"),
+    ("amber", "resin"), ("flint", "rock"), ("snow", "snow"), ("clod", "sand"), ("coal", "lava"), ("gob", "flesh"), ("vessel", "flesh"),
 ];
 /// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, the hollow with each of its keepers, and the settings.
 const PICTURES: [&str; 68] = [
@@ -49,7 +57,6 @@ const SURFACES: [(&str, f32, f32); 13] = [
     ("pith", 0.1, 0.05), ("resin", 0.7, 0.0), ("sand", 0.0, 0.0), ("rock", 0.0, 0.0), ("snow", 0.0, 0.0),
     ("bone", 0.0, 0.0), ("water", 0.0, 0.0), ("lava", 0.0, 0.0),
 ];
-pub const RING_STEPS: usize = 10;
 
 /// Emissive palette. Amber is yours, ruby and violet are theirs.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -82,11 +89,15 @@ pub struct Art {
     materials: HashMap<&'static str, Handle<StandardMaterial>>,
     textures: Vec<Handle<Image>>,
     glows: HashMap<Glow, Handle<StandardMaterial>>,
-    /// Shockwave materials from bright to faded, stepped through over its life.
-    pub rings: Vec<Handle<StandardMaterial>>,
     pub flash: Handle<StandardMaterial>,
-    /// Dark husk fragments.
-    pub husk: Handle<StandardMaterial>,
+    /// A body on its way down.
+    pub dead: Handle<StandardMaterial>,
+    /// What flies off, and for each [`Tint`] what fills a drop and what glowing dust is made of.
+    bits: HashMap<&'static str, Handle<Mesh>>,
+    juices: Vec<Handle<StandardMaterial>>,
+    motes: Vec<Handle<StandardMaterial>>,
+    /// What bursts are drawn with, on [`Art::square`].
+    pub paint: Handle<Paint>,
     /// Scrolling liquids: clear water, bog water and molten rock.
     pub water: Handle<StandardMaterial>,
     pub reef: Handle<StandardMaterial>,
@@ -100,8 +111,6 @@ pub struct Art {
     /// What enemies throw, and the light it is made of: plain, then one for each region.
     foes: HashMap<&'static str, Handle<Mesh>>,
     embers: [Handle<StandardMaterial>; 7],
-    pub shard: Handle<Mesh>,
-    pub ring: Handle<Mesh>,
     pub sphere: Handle<Mesh>,
     /// The shield's skin.
     pub membrane: Handle<Membrane>,
@@ -125,6 +134,17 @@ impl Art {
         (Mesh3d(self.foes[a.model()].clone()), MeshMaterial3d(self.embers[a.tinted().map_or(0, |r| r.min(5) + 1)].clone()))
     }
 
+    /// A piece of something, by its name in [`BITS`].
+    pub fn bit(&self, name: &str, tint: Tint) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+        let surface = BITS.iter().find(|b| b.0 == name).map_or("", |b| b.1);
+        let mesh = self.bits.get(name).unwrap_or_else(|| panic!("unknown piece {name}")).clone();
+        (mesh, self.materials.get(surface).unwrap_or(&self.juices[tint.row()]).clone())
+    }
+
+    pub fn mote(&self, tint: Tint) -> Handle<StandardMaterial> {
+        self.motes[tint.row()].clone()
+    }
+
     pub fn glow(&self, g: Glow) -> MeshMaterial3d<StandardMaterial> {
         MeshMaterial3d(self.glows[&g].clone())
     }
@@ -143,6 +163,7 @@ fn load(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut skins: ResMut<Assets<Membrane>>,
     mut lights: ResMut<Assets<Corona>>,
+    mut paints: ResMut<Assets<Paint>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -219,18 +240,15 @@ fn load(
         };
         materials.insert(name, mats.add(gland));
     }
-    let rings = (0..RING_STEPS)
-        .map(|i| {
-            let k = (1.0 - i as f32 / RING_STEPS as f32).powi(2);
-            mats.add(StandardMaterial {
-                base_color: Color::BLACK,
-                emissive: LinearRgba::rgb(7.0, 3.6, 1.3) * k,
-                alpha_mode: AlphaMode::Add,
-                fog_enabled: false,
-                ..default()
+    let mut tinted = |body: f32, light: f32| -> Vec<_> {
+        Tint::all()
+            .map(|t| {
+                let c = LinearRgba::from_vec3(t.rgb()[1]);
+                mats.add(StandardMaterial { base_color: (c * body).into(), emissive: c * light, perceptual_roughness: 0.18, ..default() })
             })
-        })
-        .collect();
+            .into()
+    };
+    let (juices, motes) = (tinted(1.0, 0.7), tinted(0.0, 7.0));
 
     commands.insert_resource(Art {
         models: MODELS
@@ -238,7 +256,6 @@ fn load(
             .map(|m| (*m, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{m}.glb")))))
             .collect(),
         pictures,
-        husk: materials["bark"].clone(),
         water: liquid(&mut mats, Color::srgba(0.05, 0.42, 0.44, 0.55)),
         reef: {
             let sea = liquid(&mut mats, Color::srgba(0.0, 0.50, 0.66, 0.60));
@@ -264,17 +281,18 @@ fn load(
         materials,
         textures,
         glows,
-        rings,
+        juices,
+        motes,
+        bits: BITS.iter().map(|b| (b.0, only_mesh(&server, &format!("bit_{}", b.0)))).collect(),
+        paint: paints.add(Paint::default()),
         flash: mats.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(1.2, 1.0, 0.8), ..default() }),
+        dead: mats.add(StandardMaterial { base_color: Color::linear_rgb(0.05, 0.036, 0.03), perceptual_roughness: 1.0, reflectance: 0.1, ..default() }),
         bolt: meshes.add(Capsule3d::new(0.095, 0.62)),
         ray: meshes.add(Cylinder::new(1.0, 1.0)),
         orb: meshes.add(Sphere::new(0.24).mesh().ico(3).expect("valid subdivision")),
-        // Only their meshes: a scene for every shot would cost far more than the shot.
-        foes: Ammo::MODELS.into_iter().map(|name| (name, shot(&server, name))).collect(),
+        foes: Ammo::MODELS.into_iter().map(|name| (name, only_mesh(&server, &format!("shot_{name}")))).collect(),
         embers: [(1.0, 1.0, 1.0), (1.0, 0.22, 0.42), (1.0, 0.36, 0.06), (0.62, 0.24, 1.0), (1.0, 0.15, 0.08), (0.30, 0.66, 1.0), (1.0, 0.52, 0.06)]
             .map(|(r, g, b)| mats.add(StandardMaterial { base_color: (LinearRgba::rgb(r, g, b) * 3.4).into(), unlit: true, fog_enabled: false, ..default() })),
-        shard: meshes.add(Cuboid::new(0.10, 0.30, 0.10)),
-        ring: meshes.add(Torus::new(0.94, 1.0)),
         sphere: meshes.add(Sphere::new(1.0).mesh().ico(5).expect("valid subdivision")),
         membrane: skins.add(Membrane::default()),
         corona: lights.add(Corona::default()),
@@ -283,8 +301,9 @@ fn load(
     });
 }
 
-fn shot(server: &AssetServer, name: &str) -> Handle<Mesh> {
-    server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("models/shot_{name}.glb")))
+/// For what flies by the hundred: a scene for every shot would cost far more than the shot.
+fn only_mesh(server: &AssetServer, name: &str) -> Handle<Mesh> {
+    server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("models/{name}.glb")))
 }
 
 fn finish_loading(
@@ -296,7 +315,7 @@ fn finish_loading(
 ) {
     let ready = art.models.values().all(|h| server.is_loaded_with_dependencies(h))
         && art.textures.iter().all(|h| server.is_loaded_with_dependencies(h))
-        && art.foes.values().all(|h| server.is_loaded_with_dependencies(h));
+        && art.foes.values().chain(art.bits.values()).all(|h| server.is_loaded_with_dependencies(h));
     if ready {
         for h in &art.textures {
             if let Some(mut img) = images.get_mut(h) {

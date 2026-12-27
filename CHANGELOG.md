@@ -14,6 +14,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   signs in the pause menu show what it does.
 - **Six new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
   one short loop.
+- **Everything bursts in its own way.** Moths leave the ghost of their wings, puffballs clouds of spores, bones crack, ice shoots
+  out in needles and lava burns away from the middle. Each has at least three looks that take turns, and petals, seeds, splinters
+  or embers fly off it. You can see what a shot struck and which weapon it came from. The larger the enemy, the larger the burst:
+  a boss ends in one that fills half the picture, and its shots turn into blossoms.
 - **A demo.** Choose it on the title screen, and the computer plays the complete game: all six regions, the shop and every boss.
 - **All the music, whenever you like.** Settings has a page that plays every piece in the game: the regions, the fights, the
   title, the Grafter’s Hollow and the two short ones.

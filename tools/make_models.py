@@ -1053,6 +1053,131 @@ def shots():
     export("shot_clot", p)
 
 
+def bits():
+    """What flies off when something is struck or bursts. The game throws them by the hundred, so they are light: one part
+    and one material each, about half a unit long. `BITS` in src/art.rs says what each is made of."""
+    def leafy(name, length, width, tint, tip, curl=0.35, cup=0.35, **kw):
+        p = Part()
+        p.petal("petal", length, width, (0, -length / 2, -0.08), curl=curl, cup=cup, ruffle=0.05, waves=2, tint=tint, tip=tip, nu=9, nv=4, thick=0.03, **kw)
+        export("bit_" + name, p)
+
+    leafy("petal", 0.66, 0.24, MAGENTA, ROSE)
+    leafy("sunpetal", 0.70, 0.20, RUST, GOLD, curl=0.20)
+    leafy("bluepetal", 0.68, 0.23, (0.16, 0.36, 0.78), ICE)
+    leafy("leaf", 0.66, 0.17, LEAF, LIME, curl=0.45, vein=0.05)
+    leafy("ember", 0.60, 0.20, (0.30, 0.03, 0.02), (1.0, 0.34, 0.08), curl=0.55, cup=0.6)
+    leafy("frost", 0.72, 0.15, (0.30, 0.55, 0.92), (0.88, 0.97, 1.0), curl=0.10)
+    leafy("gill", 0.52, 0.26, DUSK, ICE, curl=0.15, cup=0.8, vein=0.07)
+
+    p = Part()                                                      # a moth's wing, torn, with the eye still on it
+    p.petal("petal", 0.86, 0.36, (0, -0.43, 0), cup=0.10, ruffle=0.06, belly=0.68, waves=3, tint=PLUM, tip=ROSE, vein=0.04, nu=10, nv=6)
+    p.dish("petal", [(0.0, 0.06), (0.10, 0.06), (0.15, 0.03)], (0, 0.12, 0.03), n=12, tint=(0.12, 0.05, 0.14))
+    p.blob("petal", 0.07, (0, 0.12, 0.08), (1, 1, 0.5), amp=0, sub=1, tint=GOLD)
+    export("bit_wing", p)
+
+    p = Part()                                                      # a wing of the ship: gold, with its rib
+    p.petal("petal", 1.45, 0.46, (0, -0.72, 0), curl=0.04, cup=0.12, ruffle=0.03, belly=0.66, tint=GOLD, tip=(0.95, 0.96, 0.62), vein=0.05, nu=16, nv=7)
+    p.tube("petal", [(0, -0.72, 0.04), (0.03, -0.1, 0.07), (0, 0.5, 0.05)], [0.085, 0.055, 0.02], n=6, steps=8, tint=(0.45, 0.28, 0.12))
+    export("bit_samara", p)
+
+    p = Part()                                                      # a spine
+    p.tube("petal", [(0, -0.24, 0), (0.02, 0.0, 0.02), (-0.03, 0.30, 0)], [0.085, 0.055, 0.006], n=6, steps=6, tint=RUST, tip=CREAM)
+    export("bit_spine", p)
+    p = Part()                                                      # a seed
+    p.blob("petal", 0.15, (0, 0, 0), (0.72, 1.35, 0.5), amp=0.05, sub=2, tint=(0.34, 0.16, 0.07), tip=(1.0, 0.84, 0.55))
+    export("bit_pip", p)
+    p = Part()                                                      # a seed on its parachute
+    p.tube("petal", [(0, -0.34, 0), (0, -0.10, 0), (0, 0.10, 0)], [0.05, 0.022, 0.014], n=5, steps=5, tint=RUST, tip=CREAM)
+    for i in range(7):
+        a = TAU * i / 7
+        d = Vector((math.cos(a), 0, math.sin(a))) * 0.24
+        p.tube("petal", [(0, 0.08, 0), d * 0.6 + Vector((0, 0.22, 0)), d + Vector((0, 0.36, 0))], [0.012, 0.010, 0.004], n=4, steps=3, amp=0, tint=CREAM)
+        p.blob("petal", 0.03, d + Vector((0, 0.36, 0)), amp=0, sub=1, tint=BONE)
+    export("bit_tuft", p)
+
+    p = Part()                                                      # a piece of a gourd's shell
+    p.petal("chitin", 0.56, 0.32, (0, -0.28, -0.1), curl=-0.15, cup=0.55, ruffle=0.10, waves=3, belly=0.5, thick=0.08, vein=0.05, nu=8, nv=5)
+    export("bit_rind", p)
+    p = Part()                                                      # a splinter of wood
+    p.tube("bark", [(0, -0.36, 0), (0.03, -0.05, 0.02), (-0.02, 0.38, 0)], [0.03, 0.075, 0.008], n=5, steps=5, amp=0.35, freq=3, tint=(1.5, 1.2, 0.8), tip=(2.2, 1.8, 1.2))
+    export("bit_splinter", p)
+    p = Part()                                                      # a forked twig
+    p.tube("bark", [(0, -0.34, 0), (0.03, 0, 0.02), (0.14, 0.34, 0)], [0.06, 0.045, 0.012], n=5, steps=5, amp=0.2, tint=(1.4, 1.1, 0.8))
+    p.tube("bark", [(0.02, -0.04, 0), (-0.10, 0.12, 0.03), (-0.17, 0.30, 0)], [0.04, 0.03, 0.008], n=5, steps=4, amp=0.2, tint=(1.4, 1.1, 0.8))
+    export("bit_twig", p)
+
+    p = Part()                                                      # a small toadstool
+    p.tube("petal", [(0, -0.30, 0), (0.02, -0.1, 0), (0, 0.08, 0)], [0.075, 0.05, 0.06], n=6, steps=4, tint=BONE)
+    p.blob("petal", 0.22, (0, 0.10, 0), (1.1, 0.75, 1.1), amp=0.05, sub=2, tint=(0.80, 0.30, 0.10), tip=(1.0, 0.36, 0.10))
+    for x, z in ((0.09, 0.12), (-0.11, 0.08), (0.02, -0.14), (0.0, 0.17)):
+        p.blob("petal", 0.04, (x, 0.22, z), amp=0, sub=1, tint=CREAM)
+    export("bit_cap", p)
+    p = Part()                                                      # a crumb of mushroom
+    p.blob("pith", 0.19, (0, 0, 0), (1, 1.2, 0.8), amp=0.55, freq=2.4, sub=2, tint=(1.0, 0.86, 0.72))
+    export("bit_crumb", p)
+
+    p = Part()                                                      # a drop; the game picks what it is filled with
+    p.blob("glow_teal", 0.15, (0, 0.06, 0), (0.9, 1.0, 0.9), amp=0.05, sub=2)
+    p.tube("glow_teal", [(0, 0.02, 0), (0.01, -0.16, 0), (-0.01, -0.34, 0)], [0.115, 0.05, 0.008], n=6, steps=5, amp=0.05)
+    export("bit_drop", p)
+    p = Part()                                                      # a feeler of an anemone
+    p.tube("petal", [(-0.05, -0.38, 0), (0.08, -0.12, 0.05), (-0.04, 0.14, 0.02), (0.10, 0.34, 0)], [0.075, 0.06, 0.045, 0.04], n=6, steps=9, tint=(0.24, 0.42, 0.86), tip=(0.88, 0.56, 0.95))
+    p.blob("petal", 0.075, (0.10, 0.36, 0), amp=0.05, sub=1, tint=(1.0, 0.72, 0.95))
+    export("bit_feeler", p)
+    p = Part()                                                      # a broken branch of coral
+    p.tube("pith", [(0, -0.30, 0), (0.02, 0, 0), (0.12, 0.28, 0)], [0.075, 0.06, 0.04], n=6, steps=4, amp=0.25, tint=(1.0, 0.50, 0.55), tip=(1.0, 0.80, 0.62))
+    p.tube("pith", [(0.01, -0.06, 0), (-0.12, 0.08, 0.03), (-0.16, 0.24, 0)], [0.05, 0.045, 0.03], n=6, steps=3, amp=0.25, tint=(1.0, 0.50, 0.55), tip=(1.0, 0.80, 0.62))
+    export("bit_coral", p)
+
+    p = Part()                                                      # a finger bone
+    p.tube("bone", [(0, -0.26, 0), (0.02, 0, 0), (0, 0.26, 0)], [0.075, 0.05, 0.075], n=6, steps=5, amp=0.12)
+    for y in (-0.28, 0.28):
+        for s in (-1, 1):
+            p.blob("bone", 0.075, (s * 0.055, y, 0), amp=0.15, sub=1)
+    export("bit_bone", p)
+    p = Part()                                                      # a splinter of bone, sharp at both ends
+    p.tube("bone", [(0.02, -0.36, 0), (0.0, -0.05, 0.03), (0.04, 0.36, 0)], [0.012, 0.085, 0.006], n=4, steps=4, amp=0.3, freq=3)
+    export("bit_sliver", p)
+    p = Part()                                                      # a curved tooth
+    p.tube("bone", [(-0.08, -0.26, 0), (0.05, 0.0, 0), (0.0, 0.30, 0)], [0.10, 0.075, 0.006], n=7, steps=6, amp=0.06, tint=(1.0, 0.86, 0.66), tip=(1.1, 1.05, 0.95))
+    export("bit_tooth", p)
+
+    def crystal(name, mat, long, wide, sides, tint, tip, seed):
+        """Faces that do not share corners, so that the light finds every edge."""
+        rnd = random.Random(seed)
+        ring = lambda y, k: [Vector((wide * k * rnd.uniform(0.8, 1.2) * math.cos(TAU * i / sides), y, wide * k * rnd.uniform(0.8, 1.2) * math.sin(TAU * i / sides))) for i in range(sides)]
+        ends, low, high = (Vector((0, -long * 0.8, 0)), Vector((wide * 0.2, long, 0))), ring(-long * 0.35, 0.9), ring(long * 0.30, 0.8)
+        verts, faces, cols = [], [], []
+        for i in range(sides):
+            j = (i + 1) % sides
+            for f, c in (((ends[0], low[j], low[i]), 0.0), ((low[i], low[j], high[j], high[i]), 0.5), ((high[i], high[j], ends[1]), 1.0)):
+                faces.append(tuple(range(len(verts), len(verts) + len(f))))
+                verts += f
+                cols += [lerp(tint, tip, c)] * len(f)
+        p = Part()
+        p.add(mat, verts, faces, cols)
+        export("bit_" + name, p)
+
+    crystal("ice", "snow", 0.36, 0.13, 6, (0.24, 0.52, 0.95), (0.86, 0.96, 1.0), 1)
+    crystal("amber", "resin", 0.22, 0.17, 5, (0.9, 0.8, 0.6), (1.0, 1.0, 0.9), 2)
+    crystal("flint", "rock", 0.20, 0.18, 5, (0.8, 0.8, 0.85), (1.1, 1.1, 1.15), 3)
+    p = Part()                                                      # a lump of snow, one of sandstone, and one of crust that still glows
+    p.blob("snow", 0.17, amp=0.35, freq=2.2, sub=2)
+    export("bit_snow", p)
+    p = Part()
+    p.blob("sand", 0.18, (0, 0, 0), (1, 1.25, 0.8), amp=0.55, freq=2.0, sub=2, tint=(1.0, 0.72, 0.52))
+    export("bit_clod", p)
+    p = Part()
+    p.blob("lava", 0.20, (0, 0, 0), (1, 1.2, 0.8), amp=0.55, freq=2.0, sub=2)
+    export("bit_coal", p)
+    p = Part()                                                      # a gob of flesh, and a piece of a vessel
+    p.blob("flesh", 0.18, (0, 0, 0), (0.9, 1.35, 0.9), amp=0.50, freq=2.0, sub=2, tint=(1.0, 0.42, 0.40), tip=(0.8, 0.2, 0.24))
+    export("bit_gob", p)
+    p = Part()
+    p.tube("flesh", [(-0.10, -0.34, 0), (0.08, -0.10, 0.04), (-0.05, 0.14, 0), (0.09, 0.34, 0)], [0.07, 0.085, 0.075, 0.05], n=6, steps=9, amp=0.12, tint=(0.95, 0.24, 0.22), tip=(0.6, 0.10, 0.14))
+    export("bit_vessel", p)
+
+
 def pickups():
     p = Part("pulse_1.2_drop")                                      # nectar bead in a leaf cup
     p.blob("glow_amber", 0.20, (0, 0, 0.08), amp=0.04, sub=3)
@@ -2104,7 +2229,7 @@ def contact_sheet(path):
     bpy.ops.render.render(write_still=True)
 
 
-ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, pickups, plugs, walls, landscapes, skeletons, remains, props, logo, chambers, handful, trumpet)
+ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, logo, chambers, handful, trumpet)
 
 if __name__ == "__main__":             # make_pictures.py borrows the tools above
     for o in list(bpy.data.objects):

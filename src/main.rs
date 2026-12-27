@@ -6,6 +6,7 @@ mod art;
 mod audio;
 mod bindings;
 mod boss;
+mod burst;
 mod controls;
 mod design;
 mod fx;
@@ -82,6 +83,8 @@ pub struct Options {
     pub warp: f32,
     /// Start with every graft at this level.
     pub kit: u8,
+    /// Show everything that can burst on the title screen.
+    pub bursts: bool,
     /// Gifts to start with.
     pub gifts: Vec<design::Gift>,
     /// Nectar to start with.
@@ -121,6 +124,7 @@ const HELP: &str = "DIASTOLE
   --shots <dir>       save screenshots
   --every <seconds>   screenshot interval (default 5); 0 films every frame at 30 a second
   --bare              hide the interface
+  --bursts            show every kind of hit and explosion, on the title screen
   --quit-after <s>    exit after this many seconds
   --warp <x>          run the simulation x times faster
   --kit <0-4>         start with every graft at this level
@@ -149,6 +153,7 @@ fn options() -> Result<Options, String> {
             "--warp" => o.warp = number(value()?)?.clamp(0.1, 8.0),
             "--uncapped" => o.uncapped = true,
             "--bare" => o.bare = true,
+            "--bursts" => o.bursts = true,
             "--size" => {
                 let v = value()?;
                 o.size = Some(v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or(format!("not a size: {v}"))?);
