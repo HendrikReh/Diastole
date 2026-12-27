@@ -470,6 +470,8 @@ def mountain():
 # --- the fights -----------------------------------------------------------------
 # One for each region, for its guardian and its boss. Each stays in the key of its region and is
 # faster than it, so that the change is heard as the same place getting dangerous.
+# Most fights are over within half a minute, and a guardian's often within 15 seconds. So the melody comes in with the
+# third bar, and only rests in the middle.
 
 def boss_jungle():
     """The Sunmaw: something with a mouth as wide as the clearing. G minor with a hungry A flat."""
@@ -491,7 +493,7 @@ def boss_jungle():
         if sec == 1:
             for st, n, v in ((2, 55, "ah"), (3, 55, "ah"), (6, 56, "eh"), (10, 58, "ah"), (12, 56, "oh"))[: 5 if b % 2 else 3]:
                 s.put("lead", b, st, throat(n, 1.3 * s.step, v), 0.65)
-        if sec == 2:
+        if sec != 1 and b >= 2:
             s.line("lead", b, theme[b % 2], reed, 0.75)
         if b % 8 == 6:
             s.put("lead", b, 8, scratch([1, .3, .8, .2, .6, .1, 0], 8 * s.step), 0.9)
@@ -518,13 +520,13 @@ def boss_swamp():
             s.put("stab", b, 6, stab(ch[c], 0.5, 1700), 0.75)
         if sec != 3:
             for i in range(5):
-                s.put("lead", b, i * 3.2, drip(ch[c][(2 * i + b) % 3] + 24 - (i if b % 2 else 0), 0.3), 0.75 if i else 0.95)
-        if sec in (2, 4):
-            s.line("lead", b, theme[(b // 2) % 2] if b % 2 == 0 else [(0, ch[c][2] + 12, 6), (8, ch[c][1] + 12, 6)], thick, 0.8)
+                s.put("lead", b, i * 3.2, drip(ch[c][(2 * i + b) % 3] + 24 - (i if b % 2 else 0), 0.3), 0.42 if i else 0.6)
+        if 2 <= b < 8 or b >= 14:
+            s.line("lead", b, theme[(b // 2) % 2] if b % 2 == 0 else [(0, ch[c][2] + 12, 6), (8, ch[c][1] + 12, 6)], thick, 1.0)
     for b in (0, 8, 16):
         s.put("drums", b, 0, crash(), 0.5)
     heartbeat(s, range(12, 16), 0.7)
-    s.save("music_boss_swamp", {"stab": 0.36, "lead": 0.34, "bass": 0.44}, ("lead", 3, 0.40))
+    s.save("music_boss_swamp", {"stab": 0.33, "lead": 0.54, "bass": 0.44}, ("lead", 3, 0.40))
 
 
 def boss_water():
@@ -545,7 +547,7 @@ def boss_water():
         for i in range(16):
             j = (b * 16 + i) % 6
             s.put("lead", b, i, chime(ch[c][(0, 1, 2, 3, 2, 1)[j]] + 12, 0.35), 0.62 if j == 0 else 0.36)
-        if sec:
+        if 2 <= b < 16 or b >= 20:
             s.line("stab", b, calls[c], conch, 0.7)
         if sec != 1:
             for st in (3, 6, 12):
@@ -582,7 +584,7 @@ def boss_desert():
             s.put("lead", b, st, bone(n), 0.95)
             if alone or sec == 2:
                 s.put("lead", b, st, bone(n + 12), 0.4)
-        if sec == 2:
+        if sec != 1 and b >= 2:
             s.line("stab", b, calls[b % 2], reed, 0.75)
         if b % 8 in (3, 7):
             s.put("stab", b, 8, throat(50, 7 * s.step, "ah"), 0.6)
@@ -612,7 +614,7 @@ def boss_mountain():
         if sec in (0, 2):                                  # flakes, falling
             for i in range(0, 16, 2):
                 s.put("lead", b, i, chime(ch[c][(2 - i // 2) % 3] + 36 - 12 * (i // 6), 0.4), 0.5 if i % 6 else 0.75)
-        if sec:
+        if 2 <= b < 16 or b >= 20:
             s.line("lead", b, theme[c], glass, 1.0)
     for b in (0, 8, 16, 24):
         s.put("drums", b, 0, crash(), 0.65)
@@ -638,17 +640,17 @@ def boss_lava():
         for i, n in enumerate(seq[:end]):
             s.put("bass", b, i, acid(n, s.step * 0.95, cut, seq[(i + 1) % 16] if i % 7 == 3 else None, 1.4 if i % 4 == 0 else 0.9), 0.8)
             if sec % 2 and (i * 5 + b) % 8 < 3:
-                s.put("lead", b, i, acid(seq[(i * 3 + 1) % 16] + 24, s.step * 0.9, 2600 - cut, None, 1.2), 0.5)
+                s.put("lead", b, i, acid(seq[(i * 3 + 1) % 16] + 24, s.step * 0.9, 2600 - cut, None, 1.2), 0.38)
         s.put("stab", b, 0, choir(ch[c], (end - 1) * s.step, "ah" if sec > 1 else "oh"), 0.65)
         for st, o in ((0, 12), (6, 12), (11, 12)) if b % 2 else ((0, 12), (3, 12)):
             s.put("stab", b, st, stab(tuple(n + o for n in ch[c]), 0.22, 4600), 0.75)
-        if sec >= 2:
-            s.line("lead", b, theme[c], thick, 0.8)
+        if 2 <= b < 8 or b >= 14:
+            s.line("lead", b, theme[c], thick, 0.9)
         if c == 3:
-            s.put("lead", b, 12, scratch([.2, 1, .3], 3 * s.step), 0.7)
+            s.put("lead", b, 12, scratch([.2, 1, .3], 3 * s.step), 0.55)
     for b in (0, 8, 16, 24):
         s.put("drums", b, 0, crash(), 0.65)
-    s.save("music_boss_lava", {"bass": 0.46, "stab": 0.36, "lead": 0.33}, ("lead", 3, 0.28))
+    s.save("music_boss_lava", {"bass": 0.46, "stab": 0.36, "lead": 0.42}, ("lead", 3, 0.28))
 
 
 def shop():
