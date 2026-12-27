@@ -9,6 +9,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 - **Six new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
   one short loop.
+- **All the music, whenever you like.** Settings has a page that plays every piece in the game: the regions, the fights, the
+  title, the Grafter’s Hollow and the two short ones.
 
 ## [0.2.0] - 2026-12-27
 

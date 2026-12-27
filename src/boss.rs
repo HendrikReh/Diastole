@@ -217,6 +217,10 @@ const CAST: [(&str, &str, &str); 6] = [
     ("EMBER MATRON", "THE OVERGROWN HEART", "IT IS CHOKING ON ITSELF"),
 ];
 
+pub fn name(level: usize) -> &'static str {
+    CAST[level].1
+}
+
 /// The arms of each region's creatures: link, tip, number of arms and links per arm for guardian and boss.
 struct Arms {
     link: &'static str,

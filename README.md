@@ -87,6 +87,7 @@ until it is cold. Every upgrade lets it take more hits and cool faster.
 - a wide window or the full screen
 - graphics, which drop from high to fast by themselves if your Mac cannot keep up
 - volumes for music, effects and the voice that announces regions, bosses and upgrades
+- a page to listen to every piece of music in the game
 - the game speed, from 75 to 200 percent. Every point counts as many times as the game is fast
 - god mode: nothing harms the ship and every upgrade is free, but the flight does not count for the high scores
 - the sensitivity of the mouse, the layout of the controller, and which key or button does what

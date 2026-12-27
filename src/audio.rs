@@ -7,7 +7,7 @@ use bevy::{
     prelude::*,
 };
 
-use crate::{Clock, Options, Screen, boss::Boss, play::Run, scores::Scores, settings::Settings, voice::Speaking};
+use crate::{Clock, Options, Screen, boss::{self, Boss}, design, play::Run, scores::Scores, settings::Settings, voice::Speaking};
 
 /// Plays `assets/audio/sfx_<name>.flac`.
 #[derive(Message, Clone, Copy)]
@@ -32,11 +32,17 @@ const MUSIC: f32 = 0.55;
 /// The volume setting at which the mix is as loud as it was made.
 pub const USUAL: f32 = 8.0;
 
+/// What the player listens to in the settings. It takes the place of the music that belongs to the game.
+#[derive(Resource, Default)]
+pub struct Listening(pub Option<&'static str>);
+
 #[derive(Resource)]
 struct Deck {
     clips: HashMap<&'static str, Handle<AudioSource>>,
     last: HashMap<&'static str, f32>,
     now: &'static str,
+    /// What belongs to where the player is, and comes back after listening.
+    place: &'static str,
     muted: bool,
     /// How far the music steps back, for the pause menu and the announcer.
     duck: f32,
@@ -50,12 +56,20 @@ struct Track {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_message::<Sfx>().add_systems(PreStartup, load).add_systems(Update, (choose, mix)).add_systems(PostUpdate, effects);
+    app.add_message::<Sfx>().init_resource::<Listening>().add_systems(PreStartup, load).add_systems(Update, (choose, mix).chain()).add_systems(PostUpdate, effects);
 }
 
 /// Every piece of music there is.
 fn music() -> impl Iterator<Item = &'static str> {
     TRACKS.into_iter().chain(REGIONS.into_iter().flat_map(|(calm, fight)| [calm, fight]))
+}
+
+/// The same for the settings: the heading it is listed under, what it is called there, and its name.
+pub fn pieces() -> Vec<(&'static str, String, &'static str)> {
+    let lands = design::levels().into_iter().zip(REGIONS).map(|(l, (calm, _))| ("REGIONS", l.title.to_uppercase(), calm));
+    let fights = REGIONS.into_iter().enumerate().map(|(i, (_, fight))| ("FIGHTS", boss::name(i).into(), fight));
+    let rest = TRACKS.into_iter().zip(["TITLE SCREEN", "THE GRAFTER'S HOLLOW", "BOSS BEATEN", "FALLEN"]).map(|(name, label)| ("OTHER", label.into(), name));
+    lands.chain(fights).chain(rest).collect()
 }
 
 fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
@@ -66,14 +80,14 @@ fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
     for name in music() {
         clips.insert(name, server.load(format!("audio/{name}.flac")));
     }
-    commands.insert_resource(Deck { clips, last: HashMap::new(), now: "", muted: opts.mute, duck: 1.0 });
+    commands.insert_resource(Deck { clips, last: HashMap::new(), now: "", place: "", muted: opts.mute, duck: 1.0 });
 }
 
-fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Run>>, boss: Query<(), With<Boss>>, mut deck: ResMut<Deck>) {
-    let want = match screen.get() {
+fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Run>>, boss: Query<(), With<Boss>>, tracks: Query<&Track>, mut listening: ResMut<Listening>, mut deck: ResMut<Deck>) {
+    deck.place = match screen.get() {
         Screen::Loading => return,
         Screen::Title | Screen::Scores => "music_title",
-        Screen::Paused | Screen::Settings | Screen::About => return,
+        Screen::Paused | Screen::Settings | Screen::About => deck.place,
         Screen::Shop => "music_shop",
         Screen::GameOver => "jingle_over",
         Screen::Victory => "jingle_win",
@@ -86,11 +100,20 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Ru
             None => return,
         },
     };
+    // A jingle ends by itself, and with it the listening.
+    if listening.0.is_some_and(|name| name == deck.now && tracks.iter().all(|t| t.name != name)) {
+        listening.0 = None;
+    }
+    let want = listening.0.unwrap_or(deck.place);
     if deck.now == want {
         return;
     }
     deck.now = want;
     info!("music: {want}");
+    // Still fading out: it only has to come back. A second copy would play out of step with it.
+    if tracks.iter().any(|t| t.name == want) {
+        return;
+    }
     let looped = want.starts_with("music");
     commands.spawn((
         AudioPlayer(deck.clips[want].clone()),
@@ -108,6 +131,7 @@ fn mix(
     settings: Res<Settings>,
     scores: Res<Scores>,
     talk: Query<(), With<Speaking>>,
+    listening: Res<Listening>,
     mut deck: ResMut<Deck>,
     mut q: Query<(Entity, &mut Track, &mut AudioSink)>,
 ) {
@@ -128,8 +152,8 @@ fn mix(
             continue;
         }
         sink.set_volume(Volume::Linear(if deck.muted { 0.0 } else { MUSIC * t.gain * deck.duck * settings.music as f32 / USUAL }));
-        // Slowed time drags the record down with it, and a fast game lifts it a little.
-        let lift = 1.0 + 0.12 * (settings.pace() - 1.0);
+        // Slowed time drags the record down with it, and a fast game lifts it a little. A listener hears it as it was made.
+        let lift = if listening.0.is_some() { 1.0 } else { 1.0 + 0.12 * (settings.pace() - 1.0) };
         sink.set_speed(lift * (0.62 + 0.38 * ((clock.scale - 0.35) / 0.65).clamp(0.0, 1.0)));
     }
 }
@@ -168,6 +192,14 @@ mod tests {
         all.sort();
         all.dedup();
         assert_eq!(all.len(), n, "two places share a piece of music");
-        assert_eq!(REGIONS.len(), crate::design::levels().len());
+        assert_eq!(REGIONS.len(), design::levels().len());
+    }
+
+    #[test]
+    fn every_piece_of_music_can_be_heard_in_the_settings() {
+        let listed = pieces();
+        assert!(music().all(|name| listed.iter().filter(|p| p.2 == name).count() == 1), "{listed:?}");
+        assert_eq!(listed.len(), music().count());
+        assert!(listed.iter().enumerate().all(|(i, p)| listed[..i].iter().all(|q| q.1 != p.1)), "two pieces have one name");
     }
 }

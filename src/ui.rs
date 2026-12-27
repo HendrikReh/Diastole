@@ -14,7 +14,7 @@ use bevy::{
 use crate::{
     Clock, Options, Screen, about,
     art::Art,
-    audio::Sfx,
+    audio::{self, Listening, Sfx},
     bindings::{self, ACTIONS, BOMB, BREATH, Bind, FIRE, SHIELD},
     boss::{Boss, Piece},
     controls::Controls,
@@ -313,6 +313,7 @@ enum Page {
     All,
     Keys,
     Pad,
+    Music,
 }
 
 /// The settings screen: which page it shows, and whether it waits for a key to assign.
@@ -328,19 +329,29 @@ struct Line {
     label: String,
     value: String,
     hint: String,
+    /// The page behind this line. The others on the first page are settings, in the order of `Settings::rows`.
+    opens: Option<Page>,
 }
 
-fn setting_lines(page: Page, s: &Settings, sony: bool) -> Vec<Line> {
-    let line = |section, label: &str, value: String, hint: &str| Line { section, label: label.into(), value, hint: hint.into() };
+fn setting_lines(page: Page, s: &Settings, sony: bool, playing: Option<&str>) -> Vec<Line> {
+    let line = |section, label: &str, value: String, hint: &str| Line { section, label: label.into(), value, hint: hint.into(), opens: None };
+    let door = |section, label: &str, value: &str, hint: &str, to| Line { opens: Some(to), ..line(section, label, value.into(), hint) };
     match page {
-        Page::All => s
-            .rows()
+        Page::All => {
+            let mut all: Vec<_> = s.rows().into_iter().map(|(section, label, value, hint)| line(section, label, format!("<  {value}  >"), &hint)).collect();
+            let sound = all.iter().rposition(|l| l.section == "SOUND").map_or(0, |i| i + 1);
+            all.insert(sound, door("SOUND", "ALL THE MUSIC", "LISTEN", "Every piece in the game, whenever you like.", Page::Music));
+            all.push(door("CONTROLS", "KEYBOARD", "CHANGE", "Choose your own keys.", Page::Keys));
+            all.push(door("CONTROLS", "CONTROLLER", s.layout().0, "Choose a layout, or your own buttons. Made for the PS5 controller.", Page::Pad));
+            all
+        }
+        Page::Music => audio::pieces()
             .into_iter()
-            .map(|(section, label, value, hint)| Line { section, label: label.into(), value: format!("<  {value}  >"), hint })
-            .chain([
-                line("CONTROLS", "KEYBOARD", "CHANGE".into(), "Choose your own keys."),
-                line("CONTROLS", "CONTROLLER", s.layout().0.into(), "Choose a layout, or your own buttons. Made for the PS5 controller."),
-            ])
+            .map(|(section, label, name)| {
+                let on = playing == Some(name);
+                let hint = if s.music == 0 { "The music is turned down to 0. Turn it up one page back." } else if on { "Choose it again to stop." } else { "Choose a piece to hear it." };
+                line(section, &label, if on { "PLAYING".into() } else { String::new() }, hint)
+            })
             .collect(),
         Page::Keys => ACTIONS
             .iter()
@@ -369,12 +380,15 @@ fn settings_input(
     old: Query<Entity, With<Panel>>,
     mut pages: ResMut<Pages>,
     mut settings: ResMut<Settings>,
+    mut listening: ResMut<Listening>,
     mut menu: ResMut<Menu>,
     mut mouse: Mouse,
     mut next: ResMut<NextState<Screen>>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     let sony = bindings::sony(pads.iter());
+    // A jingle may have come to its end.
+    pages.dirty |= listening.is_changed();
     let presses: Vec<_> = typed.read().filter(|k| k.state.is_pressed() && !k.repeat).cloned().collect();
     if pages.waiting {
         let row = menu.row;
@@ -407,25 +421,41 @@ fn settings_input(
                 next.set(if run.is_some() { Screen::Paused } else { Screen::Title });
                 return;
             }
-            menu.row = settings.rows().len() + (pages.page == Page::Pad) as usize;
-            pages.page = Page::All;
+            let left = std::mem::take(&mut pages.page);
+            menu.row = setting_lines(Page::All, &settings, sony, None).iter().position(|l| l.opens == Some(left)).unwrap_or(0);
+            listening.0 = None;
             pages.dirty = true;
         } else if menu.row < last {
             let row = menu.row;
             let by = input.right as i32 - input.left as i32 + picked.is_some() as i32;
             match pages.page {
-                Page::All | Page::Pad if row < if pages.page == Page::All { settings.rows().len() } else { 1 } => {
-                    if by != 0 {
-                        if pages.page == Page::All { settings.step(row, by.signum()) } else { settings.step_layout(by.signum()) }
+                Page::All if by != 0 => {
+                    let lines = setting_lines(Page::All, &settings, sony, None);
+                    if let Some(to) = lines[row].opens {
+                        if picked.is_some() {
+                            pages.page = to;
+                            pages.dirty = true;
+                            menu.row = 0;
+                        }
+                    } else {
+                        settings.step(lines[..row].iter().filter(|l| l.opens.is_none()).count(), by.signum());
                         settings.save();
                         sfx.write(Sfx("nectar"));
                         pages.dirty = true;
                     }
                 }
-                Page::All if picked.is_some() => {
-                    pages.page = if row == settings.rows().len() { Page::Keys } else { Page::Pad };
+                Page::Pad if row == 0 => {
+                    if by != 0 {
+                        settings.step_layout(by.signum());
+                        settings.save();
+                        sfx.write(Sfx("nectar"));
+                        pages.dirty = true;
+                    }
+                }
+                Page::Music if picked.is_some() => {
+                    let name = audio::pieces()[row].2;
+                    listening.0 = (listening.0 != Some(name)).then_some(name);
                     pages.dirty = true;
-                    menu.row = 0;
                 }
                 Page::Keys | Page::Pad if picked.is_some() => {
                     if pages.page == Page::Pad || row + 1 < last {
@@ -446,7 +476,7 @@ fn settings_input(
     }
     pages.dirty = false;
     old.iter().for_each(|e| commands.entity(e).despawn());
-    let lines = setting_lines(pages.page, &settings, sony);
+    let lines = setting_lines(pages.page, &settings, sony, listening.0);
     menu.rows = lines.len() + 1;
     let hint = if pages.waiting {
         if pages.page == Page::Keys { "Press the new key, or ESC to leave it." } else { "Press the new button, or OPTIONS to leave it." }
@@ -455,8 +485,9 @@ fn settings_input(
     };
     commands.spawn((Panel, overlay(JustifyContent::Center), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)))).with_children(|root| {
         root.spawn(card(520.0)).with_children(|c| {
-            c.spawn(text("SETTINGS", 24.0, IVORY, 7.0));
-            let line = || Node { padding: UiRect::axes(px(12), px(8)), border_radius: BorderRadius::all(px(8)), justify_content: JustifyContent::SpaceBetween, ..default() };
+            let (head, high) = if pages.page == Page::Music { ("ALL THE MUSIC", 4) } else { ("SETTINGS", 8) };
+            c.spawn(text(head, 24.0, IVORY, 7.0));
+            let line = || Node { padding: UiRect::axes(px(12), px(high)), border_radius: BorderRadius::all(px(8)), justify_content: JustifyContent::SpaceBetween, ..default() };
             let mut above = "";
             for (i, l) in lines.iter().enumerate() {
                 if l.section != above {
@@ -821,5 +852,25 @@ fn ending_input(input: Res<Controls>, clicks: Res<ButtonInput<MouseButton>>, opt
         *since = 0.0;
         let (score, region, speed) = scores::flight(&run, *screen.get() == Screen::Victory);
         next.set(if run.counts() && scores.enter(score, region, speed) { Screen::Scores } else { Screen::Title });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first page mixes settings with lines that open another page. Each setting has to stay with its own line.
+    #[test]
+    fn every_setting_and_every_page_has_a_line() {
+        let s = Settings::default();
+        let lines = setting_lines(Page::All, &s, false, None);
+        let settings: Vec<_> = lines.iter().filter(|l| l.opens.is_none()).map(|l| l.label.as_str()).collect();
+        assert_eq!(settings, s.rows().each_ref().map(|r| r.1));
+        for page in [Page::Keys, Page::Pad, Page::Music] {
+            assert_eq!(lines.iter().filter(|l| l.opens == Some(page)).count(), 1);
+        }
+        let mut headings: Vec<_> = lines.iter().map(|l| l.section).collect();
+        headings.dedup();
+        assert_eq!(headings, ["DISPLAY", "SOUND", "DIFFICULTY", "CONTROLS"], "no heading comes twice");
     }
 }
