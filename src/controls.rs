@@ -13,6 +13,7 @@ use bevy::{
 use crate::{
     Options, Screen,
     bindings::{BOMB, BREATH, Bind, DOWN, FIRE, LEFT, RIGHT, SHIELD, UP},
+    boss::{Beam, Boss},
     design::{COLS, HALF_H, HALF_W, circle_vs_box, column_x},
     play::{Enemy, Pickup, Player, Run, Shot, Solid},
     settings::Settings,
@@ -164,8 +165,11 @@ fn autopilot(
     enemies: Query<(&Transform, &Enemy)>,
     solids: Query<(&Transform, &Solid)>,
     loot: Query<&Transform, With<Pickup>>,
+    beams: Query<&Beam>,
+    boss: Query<&Boss>,
 ) {
     let Ok(t) = player.single() else { return };
+    let source = boss.single().map_or(Vec2::ZERO, Boss::at);
     let me = t.translation.truncate();
     let speed = run.speed();
     let blocked = |p: Vec2| {
@@ -195,6 +199,9 @@ fn autopilot(
                 let d = (st.translation.truncate() + sh.vel * step).distance(p);
                 s -= 30.0 * (if opts.bold { 1.05 } else { 1.7 } - d).max(0.0);
                 s += if opts.bold { 4.0 * (1.0 - (d - 1.4).abs() * 0.8).max(0.0) } else { 0.0 };
+            }
+            for gap in beams.iter().filter_map(|b| b.gap(source, p)) {
+                s -= 24.0 * (1.9 - gap).max(0.0);
             }
             for (et, e) in &enemies {
                 let d = et.translation.truncate().distance(p) - e.radius;

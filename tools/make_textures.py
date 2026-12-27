@@ -176,3 +176,99 @@ save("caustic", mix((0, 0, 0), (0.55, 1.0, 0.92), np.clip(net * (0.35 + 0.9 * cl
 ys, xs = np.mgrid[0:N, 0:N] / (N / 2) - 1
 fall = 1.0 - smooth(0.15, 0.95, np.hypot(xs, ys) + 0.55 * (noise(1.9, 1, 40) - 0.5))
 save("mist", np.ones((N, N, 3)), fall ** 1.4 * (0.35 + 0.65 * smooth(0.25, 0.8, noise(1.8, 2, 90))))
+
+
+# --- the bionic world ---------------------------------------------------------
+
+def panels(cuts, least, keep=0.0):
+    """Cuts the square into plates. Per pixel: how bright its plate is, how far the nearest edge, and how large the plate."""
+    todo, done = [(0, 0, N, N)], []
+    while todo:
+        x, y, w, h = todo.pop()
+        if max(w, h) > least * 2 and (min(w, h) > N / cuts or rng.random() > keep):
+            k = rng.uniform(0.34, 0.66)
+            if w > h:
+                c = int(w * k)
+                todo += [(x, y, c, h), (x + c, y, w - c, h)]
+            else:
+                c = int(h * k)
+                todo += [(x, y, w, c), (x, y + c, w, h - c)]
+        else:
+            done.append((x, y, w, h))
+    tone, edge, size = (np.zeros((N, N)) for _ in range(3))
+    for x, y, w, h in done:
+        xs, ys = np.arange(w), np.arange(h)
+        tone[y:y + h, x:x + w] = rng.random()
+        edge[y:y + h, x:x + w] = np.minimum(np.minimum(xs, w - 1 - xs)[None, :], np.minimum(ys, h - 1 - ys)[:, None])
+        size[y:y + h, x:x + w] = min(w, h)
+    return tone, edge, size, done
+
+
+def soften(x, r):
+    """Periodic Gaussian blur."""
+    f = np.fft.fftfreq(N)
+    return np.real(np.fft.ifft2(np.fft.fft2(x) * np.exp(-2 * (np.pi * r) ** 2 * (f[None, :] ** 2 + f[:, None] ** 2))))
+
+
+def traces(count, width, steps):
+    """Channels that run straight, turn at right angles or halfway, and end in a round pad."""
+    out = np.zeros((N, N))
+    yy, xx = np.mgrid[-12:13, -12:13]
+    dot = lambda r: np.hypot(xx, yy) <= r
+    def stamp(x, y, r):
+        out[np.ix_((np.arange(-12, 13) + int(y)) % N, (np.arange(-12, 13) + int(x)) % N)] = np.maximum(
+            out[np.ix_((np.arange(-12, 13) + int(y)) % N, (np.arange(-12, 13) + int(x)) % N)], dot(r))
+    for _ in range(count):
+        x, y, d, r = rng.uniform(0, N), rng.uniform(0, N), int(rng.integers(0, 4)) * 2, rng.uniform(*width)
+        stamp(x, y, r * 2.2)
+        for _ in range(int(rng.integers(*steps))):
+            for _ in range(int(rng.uniform(20, 110))):
+                x, y = x + (1, 1, 0, -1, -1, -1, 0, 1)[d], y + (0, 1, 1, 1, 0, -1, -1, -1)[d]
+                stamp(x, y, r)
+            d = (d + int(rng.choice([-1, 1]))) % 8
+        stamp(x, y, r * 2.2)
+    return out
+
+
+# Hull plates: dark metal, patched many times, with rivets along the seams.
+tone, edge, size, rects = panels(5, 74, 0.35)
+seam = 1.0 - smooth(1.0, 5.0, edge)
+rivet = np.zeros((N, N))
+for x, y, w, h in rects:
+    if min(w, h) > 90:
+        for px, py in [(x + 13, y + 13), (x + w - 14, y + 13), (x + 13, y + h - 14), (x + w - 14, y + h - 14)] + [(x + w // 2, y + 13), (x + w // 2, y + h - 14)] * (w > 180):
+            yy, xx = np.mgrid[-6:7, -6:7]
+            rivet[py - 6:py + 7, px - 6:px + 7] = np.clip(1.25 - np.hypot(xx, yy) / 5, 0, 1)
+brush = noise(0.9, 6, 500, (0.05, 1.0))
+scratch = smooth(0.955, 0.995, ridged(1.1, 6, 220, (0.5, 1.0))) * smooth(0.45, 0.8, cloud2)
+stain = smooth(0.52, 0.95, cloud2 * 0.55 + grain * 0.45)
+metalwork = mix((0.17, 0.18, 0.19), (0.40, 0.42, 0.43), tone * 0.75 + brush * 0.25)
+metalwork = mix(mix(metalwork, (0.10, 0.075, 0.055), stain * 0.62), (0.66, 0.67, 0.66), np.clip(scratch * 0.7 + rivet * 0.35, 0, 1))
+surface("plate", mix(metalwork, (0.025, 0.028, 0.03), seam * 0.9), 0.4 + tone * 0.35 - seam * 0.8 + rivet * 0.6 + grain * 0.05, 3.4,
+        1.0 - 0.65 * seam, np.clip(0.36 + 0.22 * grain + 0.28 * stain - 0.12 * tone, 0, 1), np.clip(0.92 - 0.5 * stain, 0, 1))
+
+# Raw alloy: brushed one way, bright on the wear.
+surface("alloy", mix(mix((0.44, 0.45, 0.46), (0.74, 0.75, 0.75), brush), (0.22, 0.18, 0.15), smooth(0.70, 1.0, cloud2 * 0.6 + grain * 0.4) * 0.6),
+        brush * 0.35 + fine * 0.08, 1.6, np.float64(1.0), 0.24 + 0.22 * brush + 0.12 * cloud2, np.float64(1.0))
+
+# Hide: skin that has not seen the sun, with dark lines spreading under it from where it was opened.
+under = np.maximum(smooth(0.93, 0.992, ridged(1.6, 2, 70)), 0.6 * smooth(0.93, 0.99, ridged(1.4, 9, 170)))
+wart = 1.0 - smooth(2.0, 9.0, cells(1100)[0])
+surface("hide", mix(mix(mix((0.50, 0.49, 0.47), (0.74, 0.70, 0.64), cloud2), (0.60, 0.42, 0.40), smooth(0.6, 0.95, cloud) * 0.5), (0.11, 0.14, 0.17), under * 0.85),
+        cloud2 * 0.45 + under * 0.30 + wart * 0.22 + fine * 0.14, 2.8, 0.78 + 0.22 * cloud2, 0.36 + 0.24 * grain - 0.12 * under, np.float64(0.0))
+
+# Cable: ribbed all along, black where hands never reach.
+ribs = 0.5 + 0.5 * np.cos(np.arange(N)[None, :] / N * 28 * 2 * np.pi)
+ribs = np.broadcast_to(smooth(0.12, 0.62, ribs), (N, N))
+surface("cable", mix(mix((0.020, 0.022, 0.025), (0.13, 0.135, 0.14), ribs), (0.24, 0.20, 0.16), stain * ribs * 0.5),
+        ribs * 1.1 + grain * 0.08, 5.0, 0.35 + 0.65 * ribs, 0.44 + 0.22 * grain, np.float64(0.25))
+
+# Lumen: plates with light running in their channels. *_e drives the glow, and the game gives it the colour of the region.
+tone, edge, size, _ = panels(4, 110, 0.4)
+seam = 1.0 - smooth(1.0, 5.0, edge)
+lines = np.maximum(traces(34, (1.6, 3.2), (3, 8)), traces(9, (4.0, 6.0), (3, 7)))
+lit = np.clip(soften(lines, 1.2), 0, 1)
+bed = np.clip(soften(lines, 4.0) * 2.2, 0, 1)
+surface("lumen", mix(mix(mix((0.09, 0.095, 0.10), (0.20, 0.21, 0.22), tone), (0.02, 0.02, 0.022), np.maximum(seam, bed) * 0.85), (0.9, 0.9, 0.9), lit),
+        0.6 + tone * 0.2 - seam * 0.6 - bed * 0.7 + grain * 0.05, 3.2, 1.0 - 0.5 * np.maximum(seam, bed), 0.40 + 0.20 * grain, np.clip(0.85 - bed, 0, 1))
+save("lumen_e", mix((0, 0, 0), (1.0, 1.0, 1.0), np.clip(lit * (0.45 + 0.55 * smooth(0.2, 0.7, cloud2)) + 0.10 * soften(lines, 12.0) * 3, 0, 1)))

@@ -20,9 +20,14 @@ speed: 3.2            // scroll speed, units per second
 | `s` | valve that opens and closes with the heartbeat |
 | `$` | stash of nectar |
 
+The folder `bionic` holds the regions of the bionic world, in the same format with the same cells. There `b` is an emitter, `c` a
+gun, `=` a plug and `s` a shutter.
+
 Cues: `guardian`, `shop`, `boss`, or a wave `<enemy> <path> <count> <x>`.
 
 * Enemies: `spore` `moth` `dangler` `dart` `puffball` `gourd`
+* The same six in the bionic world: `mite` `wiremoth` `suture` `lancet` `node` `hauler`. Three or more in a wave hang on a keeper and
+  fire together.
 * Paths: `sine` `vee` `loop` `sweep` `rise` (from behind) `fall` `stair` `swing` `dive`
 * Below a `b` or `c` the map has to be open, or no shot reaches it. Six of them within six rows is the most, and no region
   has fewer spitters than the one before.

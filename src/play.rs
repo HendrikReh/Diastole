@@ -16,11 +16,15 @@ use crate::{
     scene::{Shake, Theme},
     settings::Settings,
     shield::{self, JOLT, Veil},
+    unison::{self, Cut, Tied},
     voice::Say,
+    world::{self, World},
 };
 
 pub const HULL: f32 = 100.0;
 
+/// How many wall blocks each region of the bionic world has.
+const BLOCKS: usize = 2;
 /// The two wall blocks of each region.
 const WALLS: [&[&str]; 6] = [
     &["wall_jungle_0", "wall_jungle_1"],
@@ -39,6 +43,7 @@ pub struct LevelThing;
 
 #[derive(Resource)]
 pub struct Run {
+    pub world: World,
     pub level: usize,
     pub levels: Vec<Level>,
     pub next_row: usize,
@@ -78,10 +83,17 @@ pub struct Run {
 }
 
 impl Run {
+    /// A flight in the living world.
+    #[cfg(test)]
     pub fn new(level: usize) -> Self {
-        let levels = levels();
+        Run::in_world(World::Living, level)
+    }
+
+    pub fn in_world(world: World, level: usize) -> Self {
+        let levels = world.levels();
         let loadout = Loadout::default();
         Run {
+            world,
             level: level.min(levels.len() - 1),
             levels,
             next_row: 0,
@@ -112,8 +124,8 @@ impl Run {
         }
     }
 
-    pub fn with_options(o: &crate::Options) -> Self {
-        let mut run = Run::new(o.level);
+    pub fn with_options(o: &crate::Options, world: World) -> Self {
+        let mut run = Run::in_world(world, o.level);
         for item in ITEMS {
             if let Some(slot) = run.loadout.slot(item) {
                 *slot = (*slot).max(o.kit.min(item.max()));
@@ -364,17 +376,17 @@ fn ensure_player(
     mut toast: MessageWriter<Toast>,
     mut say: MessageWriter<Say>,
 ) {
-    theme.set_if_neq(Theme(run.level));
+    theme.set_if_neq(Theme(run.world, run.level));
     if run.next_row == 0 {
         say.write(Say::region(run.level));
         toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(5)], run.here().title.to_uppercase())));
     }
     if q.is_empty() {
-        spawn_player(&mut commands, &art, 1.5);
+        spawn_player(&mut commands, &art, run.world, 1.5);
     }
 }
 
-fn spawn_player(commands: &mut Commands, art: &Art, invuln: f32) {
+fn spawn_player(commands: &mut Commands, art: &Art, world: World, invuln: f32) {
     commands
         .spawn((
             LevelThing,
@@ -389,7 +401,7 @@ fn spawn_player(commands: &mut Commands, art: &Art, invuln: f32) {
             ],
         ))
         .with_children(|p| {
-            p.spawn((Hull, art.model("samara"), Transform::default())).with_children(|h| {
+            p.spawn((Hull, art.model(world.ship()), Transform::default())).with_children(|h| {
                 for (item, model) in [
                     (Item::Spines, "mount_spines"),
                     (Item::Backthorn, "mount_tail"),
@@ -608,7 +620,7 @@ fn scroll(
     run.until_row += CELL;
     run.next_row += 1;
     for (c, cell) in row.cells.iter().enumerate() {
-        spawn_cell(&mut commands, &art, *cell, run.level, column_x(c), y, run.grit());
+        spawn_cell(&mut commands, &art, *cell, run.world, run.level, column_x(c), y, run.grit());
     }
     for cue in row.cues {
         match cue {
@@ -616,11 +628,15 @@ fn scroll(
                 run.wave_id += 1;
                 let id = run.wave_id;
                 run.waves.insert(id, (count, count));
+                let keeper = world::keeper(count).filter(|_| run.world.tied());
                 if path == Path::Rise {
                     toast.write(Toast::small("BEHIND YOU"));
                 }
                 for i in 0..count {
-                    spawn_flyer(&mut commands, &art, kind, path, x, i, id, run.grit());
+                    let mut flyer = spawn_flyer(&mut commands, &art, run.world, kind, path, x, i, id, run.grit());
+                    if let Some(k) = keeper {
+                        flyer.insert(Tied { wave: id, keeper: i == k, adrift: None });
+                    }
                 }
             }
             Cue::Guardian | Cue::Boss => {
@@ -632,35 +648,40 @@ fn scroll(
     }
 }
 
-fn spawn_cell(commands: &mut Commands, art: &Art, cell: Cell, region: usize, x: f32, y: f32, grit: f32) {
+fn spawn_cell(commands: &mut Commands, art: &Art, cell: Cell, world: World, region: usize, x: f32, y: f32, grit: f32) {
     let at = Transform::from_xyz(x, y, 0.0);
     let block = || Solid { half: Vec2::splat(CELL / 2.0), active: true };
     match cell {
         Cell::Open => {}
         Cell::Wall | Cell::Turret | Cell::Gun => {
-            let models = WALLS[region.min(WALLS.len() - 1)];
-            let model = models[fastrand::usize(..models.len())];
+            let (model, gun) = if world == World::Living {
+                let models = WALLS[region.min(WALLS.len() - 1)];
+                (models[fastrand::usize(..models.len())].to_string(), GUNS[region.min(GUNS.len() - 1)].to_string())
+            } else {
+                let land = world.land(region);
+                (format!("wall_{land}_{}", fastrand::usize(..BLOCKS)), format!("gun_{land}"))
+            };
             // Quarter turns hide the repetition between the two blocks.
             let turned = at.with_rotation(Quat::from_rotation_z(fastrand::u8(..4) as f32 * std::f32::consts::FRAC_PI_2));
-            commands.spawn((LevelThing, Fixed, block(), art.model(model), turned));
+            commands.spawn((LevelThing, Fixed, block(), art.model(&model), turned));
             if cell == Cell::Turret {
                 commands.spawn((
-                    LevelThing, Fixed, Enemy::new(Kind::Bloom, grit), TurretGun(1.0 + fastrand::f32()), art.model("bloom"),
+                    LevelThing, Fixed, Enemy::new(Kind::Bloom, grit), TurretGun(1.0 + fastrand::f32()), art.model(world.body(Kind::Bloom)),
                     Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(1.25)),
                 ));
             } else if cell == Cell::Gun {
                 commands.spawn((
                     LevelThing, Fixed, Enemy::new(Kind::Spitter, grit), Spitter { cd: 1.2 + 1.6 * fastrand::f32(), aim: -std::f32::consts::FRAC_PI_2, left: spit(region).shots, kick: 0.0 },
-                    art.model(GUNS[region.min(GUNS.len() - 1)]), Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(SPITTER)),
-                    children![(Charge, NotShadowCaster, art.foe(Kind::Spitter.ammo(region).unwrap_or(Ammo::Thorn)), Transform::from_xyz(0.0, -1.75, 0.95).with_rotation(Quat::from_rotation_z(std::f32::consts::PI)).with_scale(Vec3::ZERO))],
+                    art.model(&gun), Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(SPITTER)),
+                    children![(Charge, NotShadowCaster, art.foe(world.ammo(Kind::Spitter, region).unwrap_or(Ammo::Thorn)), Transform::from_xyz(0.0, -1.75, 0.95).with_rotation(Quat::from_rotation_z(std::f32::consts::PI)).with_scale(Vec3::ZERO))],
                 ));
             }
         }
         Cell::Scab => {
-            commands.spawn((LevelThing, Fixed, Scab(9.0 * grit), Solid { half: vec2(1.95, 0.95), active: true }, art.model("scab"), at));
+            commands.spawn((LevelThing, Fixed, Scab(9.0 * grit), Solid { half: vec2(1.95, 0.95), active: true }, art.model(world.plug()), at));
         }
         Cell::Valve => {
-            commands.spawn((LevelThing, Fixed, Valve(fastrand::u8(..2) as f32 * 0.5), Solid { half: vec2(1.95, 0.55), active: true }, art.model("valve"), at));
+            commands.spawn((LevelThing, Fixed, Valve(fastrand::u8(..2) as f32 * 0.5), Solid { half: vec2(1.95, 0.55), active: true }, art.model(world.valve()), at));
         }
         Cell::Stash => {
             for (dx, dy) in [(-0.9, 0.0), (0.9, 0.0), (0.0, 1.0), (0.0, -1.0)] {
@@ -696,9 +717,10 @@ fn turrets(
         if g.0 <= 0.0 && at.y < HALF_H && at.y > -HALF_H * 0.6 && (at.x - ship).abs() < EARSHOT {
             g.0 = 2.9 - 0.14 * run.level as f32;
             let n = 8 + run.level as u32;
+            let ammo = run.world.ammo(Kind::Bloom, run.level).unwrap_or(Ammo::Petal);
             for i in 0..n {
                 let d = Vec2::from_angle(clock.t + i as f32 / n as f32 * std::f32::consts::TAU);
-                foe_shot(&mut commands, &art, at + d * clear_of_block(d), d * 4.6, Ammo::Petal);
+                foe_shot(&mut commands, &art, at + d * clear_of_block(d), d * 4.6, ammo);
             }
             sfx.write(Sfx("thud"));
         }
@@ -720,7 +742,7 @@ fn spitters(
     mut sfx: MessageWriter<Sfx>,
 ) {
     let rules = spit(run.level);
-    let Some(ammo) = Kind::Spitter.ammo(run.level) else { return };
+    let Some(ammo) = run.world.ammo(Kind::Spitter, run.level) else { return };
     let ship = player.single().ok().map(|t| t.translation.truncate());
     for (mut t, mut g, children) in &mut q {
         let at = t.translation.truncate();
@@ -768,15 +790,24 @@ fn spitters(
 
 // --- waves -----------------------------------------------------------------------
 
-fn spawn_flyer(commands: &mut Commands, art: &Art, kind: Kind, path: Path, x0: f32, index: u32, wave: u32, grit: f32) {
+fn spawn_flyer<'a>(commands: &'a mut Commands, art: &Art, world: World, kind: Kind, path: Path, x0: f32, index: u32, wave: u32, grit: f32) -> EntityCommands<'a> {
     let x0 = path.lane(x0, index);
     commands.spawn((
         LevelThing,
         Enemy::new(kind, grit),
         Flyer { path, x0, index, age: -path.interval() * index as f32, cd: 1.0 + fastrand::f32() * 1.6, wave, lunge: None },
-        art.model(kind.stats().model),
+        art.model(world.body(kind)),
         Transform::from_xyz(0.0, 60.0, 0.0),
-    ));
+    ))
+}
+
+/// Divers that a boss lets out. Nothing ties them: they only want the ship.
+pub fn brood(commands: &mut Commands, art: &Art, run: &mut Run, kind: Kind, count: u32, x: f32) {
+    run.wave_id += 1;
+    run.waves.insert(run.wave_id, (count, count));
+    for i in 0..count {
+        spawn_flyer(commands, art, run.world, kind, Path::Dive, x, i, run.wave_id, run.grit());
+    }
 }
 
 fn flyers(
@@ -785,11 +816,11 @@ fn flyers(
     run: Res<Run>,
     art: Res<Art>,
     player: Query<&Transform, (With<Player>, Without<Flyer>)>,
-    mut q: Query<(Entity, &mut Transform, &mut Flyer, &Enemy)>,
+    mut q: Query<(Entity, &mut Transform, &mut Flyer, &Enemy, Option<&Tied>)>,
 ) {
     let target = player.single().map_or(vec2(0.0, -8.0), |t| t.translation.truncate());
     let pace = 1.0 + 0.06 * run.level as f32;
-    for (e, mut t, mut f, en) in &mut q {
+    for (e, mut t, mut f, en, tied) in &mut q {
         f.age += clock.dt * pace;
         if f.age < 0.0 {
             continue;
@@ -806,6 +837,11 @@ fn flyers(
         }
         t.translation = at.extend(0.0);
         t.rotation = Quat::from_rotation_z(roll);
+        if let Some(lost) = tied.and_then(|t| t.adrift) {
+            // Nobody counts for it any more.
+            t.rotate_local_x(1.7 * lost);
+            t.rotate_local_y(2.6 * lost);
+        }
         if en.kind == Kind::Dart {
             t.rotate_local_y(f.age * if f.lunge.is_some() { 16.0 } else { 5.0 });
         } else if en.kind == Kind::Puffball {
@@ -820,12 +856,16 @@ fn flyers(
             continue;
         }
         f.cd -= clock.dt;
-        if f.cd > 0.0 {
+        let ready = match tied {
+            Some(t) => t.adrift.is_none() && unison::strikes(clock.t, clock.dt, t.wave, run.level),
+            None => f.cd <= 0.0,
+        };
+        if !ready {
             continue;
         }
         let v = 6.6 + 0.4 * run.level as f32;
         let aim = (target - at).normalize_or(Vec2::NEG_Y);
-        let Some(ammo) = en.kind.ammo(run.level) else { continue };
+        let Some(ammo) = run.world.ammo(en.kind, run.level) else { continue };
         f.cd = match en.kind {
             Kind::Moth => {
                 foe_shot(&mut commands, &art, at, aim * v, ammo);
@@ -1096,16 +1136,20 @@ fn bury_the_dead(
     mut commands: Commands,
     mut run: ResMut<Run>,
     art: Res<Art>,
-    q: Query<(Entity, &Transform, &Enemy, Option<&Flyer>)>,
+    q: Query<(Entity, &Transform, &Enemy, Option<&Flyer>, Option<&Tied>)>,
     mut killed: MessageWriter<Killed>,
+    mut cuts: MessageWriter<Cut>,
     mut boom: MessageWriter<Boom>,
     mut shake: ResMut<Shake>,
 ) {
-    for (e, t, en, flyer) in &q {
+    for (e, t, en, flyer, tied) in &q {
         if en.hp > 0.0 {
             continue;
         }
         let (s, at) = (en.kind.stats(), t.translation.truncate());
+        if let Some(t) = tied.filter(|t| t.keeper) {
+            cuts.write(Cut(t.wave, at));
+        }
         run.earn(s.score);
         run.kills += 1;
         if run.respawn.is_none() {
@@ -1252,7 +1296,7 @@ fn respawn(
     run.bombs = run.bombs.max(1);
     run.breath = run.breath_max();
     shots.iter().filter(|(_, s)| s.foe).for_each(|(e, _)| commands.entity(e).despawn());
-    spawn_player(&mut commands, &art, 3.0);
+    spawn_player(&mut commands, &art, run.world, 3.0);
 }
 
 fn outro(

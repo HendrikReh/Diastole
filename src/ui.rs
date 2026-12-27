@@ -25,6 +25,8 @@ use crate::{
     play::{Enemy, HULL, LevelThing, Run},
     scores::{self, Scores},
     settings::Settings,
+    voice::Say,
+    world::World,
 };
 
 pub const IVORY: Color = Color::srgb(0.94, 0.90, 0.80);
@@ -126,7 +128,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                title_input.run_if(in_state(Screen::Title)),
+                (choose_world, title_input).chain().run_if(in_state(Screen::Title)),
                 ending_input.run_if(in_state(Screen::GameOver).or_else(in_state(Screen::Victory))),
                 pause,
                 settings_input.run_if(in_state(Screen::Settings)),
@@ -189,12 +191,18 @@ fn loading_text(mut commands: Commands) {
 
 const TITLE: [&str; 6] = ["FLY", "DEMO", "HIGH SCORES", "SETTINGS", "ABOUT", "QUIT"];
 
-fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, scores: Res<Scores>, mut theme: ResMut<crate::scene::Theme>) {
-    theme.set_if_neq(crate::scene::Theme(0));
+fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, settings: Res<Settings>, mut scores: ResMut<Scores>, mut theme: ResMut<crate::scene::Theme>) {
     commands.remove_resource::<Run>();
-    commands.spawn((Panel, art.model("logo"), Transform::from_xyz(0.0, 6.2, 1.0).with_scale(Vec3::splat(0.98))));
-    commands.spawn((Panel, art.model("samara"), Transform::from_xyz(0.0, 0.1, 3.0).with_scale(Vec3::splat(2.35)), Showpiece));
     commands.insert_resource(Menu { row: 0, rows: TITLE.len() });
+    dress_title(&mut commands, &opts, &art, settings.world, &mut scores, &mut theme);
+}
+
+/// Everything on the title screen belongs to the chosen world: the land, the ship, the name, and who is ahead.
+fn dress_title(commands: &mut Commands, opts: &Options, art: &Art, world: World, scores: &mut Scores, theme: &mut ResMut<crate::scene::Theme>) {
+    theme.set_if_neq(crate::scene::Theme(world, 0));
+    scores.turn_to(world);
+    commands.spawn((Panel, art.model(world.logo()), Transform::from_xyz(0.0, 6.2, 1.0).with_scale(Vec3::splat(0.98))));
+    commands.spawn((Panel, art.model(world.ship()), Transform::from_xyz(0.0, 0.1, 3.0).with_scale(Vec3::splat(2.35)), Showpiece));
     if opts.bare {
         return;
     }
@@ -208,6 +216,82 @@ fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, scores: Res<
             (Help, text("", 14.0, IVORY, 0.0), TextLayout::justify(Justify::Center), Node { margin: UiRect::bottom(px(18)), ..default() }),
         ],
     ));
+    for w in World::ALL {
+        commands.spawn((Panel, gate(art, w, w == world)));
+    }
+}
+
+/// The way into a world: the living one on the left of the ship, the bionic one on the right.
+#[derive(Component)]
+struct Gate(World);
+
+fn gate(art: &Art, world: World, on: bool) -> impl Bundle {
+    let left = world == World::Living;
+    let clear = if on { 1.0 } else { 0.42 };
+    let side = percent(5.5);
+    (
+        Gate(world),
+        Node {
+            position_type: PositionType::Absolute,
+            left: if left { side } else { auto() },
+            right: if left { auto() } else { side },
+            top: percent(36),
+            width: percent(25),
+            padding: UiRect::all(px(10)),
+            border: UiRect::all(px(if on { 2 } else { 1 })),
+            border_radius: BorderRadius::all(px(if left { 26 } else { 4 })),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(7),
+            ..default()
+        },
+        BackgroundColor(GLASS.with_alpha(if on { 0.86 } else { 0.60 })),
+        BorderColor::all(if on { HONEY } else { LINE }),
+        children![
+            (ImageNode::new(art.picture(if left { "world_living" } else { "world_bionic" })).with_color(Color::WHITE.with_alpha(clear)), Node { width: percent(100), aspect_ratio: Some(2.0), border_radius: BorderRadius::all(px(if left { 18 } else { 2 })), ..default() }),
+            (text(world.words().name, 20.0, if on { HONEY } else { IVORY.with_alpha(clear) }, 4.0), Node { margin: UiRect::top(px(4)), ..default() }),
+            (text(world.words().about, 14.0, IVORY.with_alpha(if on { 0.86 } else { 0.5 }), 0.0), TextLayout::justify(Justify::Center)),
+            (text(if on { "YOU FLY HERE" } else if left { "LEFT" } else { "RIGHT" }, 11.0, if on { TEAL } else { DIM }, 3.0), Node { margin: UiRect::bottom(px(4)), ..default() }),
+        ],
+    )
+}
+
+/// Left and right, or a click, choose the world. The cursor stays where it is in the menu.
+fn choose_world(
+    mut commands: Commands,
+    input: Res<Controls>,
+    opts: Res<Options>,
+    art: Res<Art>,
+    window: Single<&Window>,
+    clicks: Res<ButtonInput<MouseButton>>,
+    gates: Query<(&Gate, &ComputedNode, &UiGlobalTransform)>,
+    old: Query<Entity, With<Panel>>,
+    mut settings: ResMut<Settings>,
+    mut scores: ResMut<Scores>,
+    mut theme: ResMut<crate::scene::Theme>,
+    mut sfx: MessageWriter<Sfx>,
+    mut say: MessageWriter<Say>,
+) {
+    // The autopilot flies where --world sent it, whoever leans on a key.
+    if opts.demo {
+        return;
+    }
+    let clicked = clicks.just_pressed(MouseButton::Left).then(|| window.physical_cursor_position()).flatten().and_then(|at| gates.iter().find(|(_, n, t)| n.contains_point(**t, at)).map(|(g, ..)| g.0));
+    let world = match clicked {
+        Some(w) => w,
+        None if input.left => World::Living,
+        None if input.right => World::Bionic,
+        None => return,
+    };
+    if world == settings.world {
+        return;
+    }
+    settings.world = world;
+    settings.save();
+    old.iter().for_each(|e| commands.entity(e).despawn());
+    dress_title(&mut commands, &opts, &art, world, &mut scores, &mut theme);
+    sfx.write(Sfx("turn"));
+    say.write(Say("world".into()));
 }
 
 #[derive(Component)]
@@ -238,6 +322,7 @@ fn title_input(
     mut commands: Commands,
     input: Res<Controls>,
     opts: Res<Options>,
+    settings: Res<Settings>,
     time: Res<Time>,
     mut ship: Query<&mut Transform, With<Showpiece>>,
     mut next: ResMut<NextState<Screen>>,
@@ -259,7 +344,7 @@ fn title_input(
         Some(row @ 0..=1) => {
             *since = 0.0;
             sfx.write(Sfx("buy"));
-            let mut run = Run::with_options(&opts);
+            let mut run = Run::with_options(&opts, settings.world);
             run.demo = row == 1;
             commands.insert_resource(run);
             next.set(Screen::Playing);
@@ -382,6 +467,12 @@ fn setting_lines(page: Page, s: &Settings, sony: bool, playing: Option<&str>) ->
     }
 }
 
+/// Where the columns of a page begin. Only the music needs more than one: one for each world, and one for the rest.
+fn columns(page: Page, lines: &[Line]) -> Vec<usize> {
+    let more = |head: &str| lines.iter().position(|l| l.section == head).filter(|_| page == Page::Music);
+    [Some(0), more("BIONIC REGIONS"), more("OTHER")].into_iter().flatten().collect()
+}
+
 fn open_settings(mut pages: ResMut<Pages>, mut menu: ResMut<Menu>) {
     *pages = Pages { dirty: true, ..default() };
     menu.row = 0;
@@ -473,6 +564,16 @@ fn settings_input(
                     listening.0 = (listening.0 != Some(name)).then_some(name);
                     pages.dirty = true;
                 }
+                // Left and right go to the same line of the next column.
+                Page::Music if by != 0 => {
+                    let starts = columns(Page::Music, &setting_lines(Page::Music, &settings, sony, None));
+                    let here = starts.iter().rposition(|s| *s <= row).unwrap_or(0);
+                    if let Some(to) = here.checked_add_signed(by.signum() as isize).and_then(|c| starts.get(c)) {
+                        menu.row = (to + row - starts[here]).min(last - 1);
+                        sfx.write(Sfx("move"));
+                        pages.dirty = true;
+                    }
+                }
                 Page::Keys | Page::Pad if picked.is_some() => {
                     if pages.page == Page::Pad || row + 1 < last {
                         pages.waiting = true;
@@ -500,22 +601,30 @@ fn settings_input(
         lines.get(menu.row).map_or("", |l| &l.hint)
     };
     commands.spawn((Panel, overlay(JustifyContent::Center), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)))).with_children(|root| {
-        root.spawn(card(520.0)).with_children(|c| {
-            let (head, high) = if pages.page == Page::Music { ("ALL THE MUSIC", 4) } else { ("SETTINGS", 8) };
+        let starts = columns(pages.page, &lines);
+        root.spawn(card(if starts.len() > 1 { 1120.0 } else { 520.0 })).with_children(|c| {
+            let (head, high) = if pages.page == Page::Music { ("ALL THE MUSIC", 5) } else { ("SETTINGS", 8) };
             c.spawn(text(head, 24.0, IVORY, 7.0));
             let line = || Node { padding: UiRect::axes(px(12), px(high)), border_radius: BorderRadius::all(px(8)), justify_content: JustifyContent::SpaceBetween, ..default() };
-            let mut above = "";
-            for (i, l) in lines.iter().enumerate() {
-                if l.section != above {
-                    above = l.section;
-                    c.spawn((text(l.section, 11.0, HONEY, 4.0), Node { margin: UiRect::new(px(12), px(0), px(11), px(1)), ..default() }));
+            c.spawn(Node { column_gap: px(18), ..default() }).with_children(|table| {
+                for (n, &start) in starts.iter().enumerate() {
+                    let end = starts.get(n + 1).copied().unwrap_or(lines.len());
+                    table.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), row_gap: px(5), ..default() }).with_children(|c| {
+                        let mut above = "";
+                        for (i, l) in lines.iter().enumerate().take(end).skip(start) {
+                            if l.section != above {
+                                above = l.section;
+                                c.spawn((text(l.section, 11.0, HONEY, 4.0), Node { margin: UiRect::new(px(12), px(0), px(11), px(1)), ..default() }));
+                            }
+                            let value = if pages.waiting && i == menu.row { "...".into() } else { l.value.clone() };
+                            c.spawn((Row(i), line(), BackgroundColor(Color::NONE))).with_children(|r| {
+                                r.spawn(text(l.label.clone(), 15.0, DIM, 2.0));
+                                r.spawn(text(value, 15.0, HONEY, 1.0));
+                            });
+                        }
+                    });
                 }
-                let value = if pages.waiting && i == menu.row { "...".into() } else { l.value.clone() };
-                c.spawn((Row(i), line(), BackgroundColor(Color::NONE))).with_children(|r| {
-                    r.spawn(text(l.label.clone(), 15.0, DIM, 2.0));
-                    r.spawn(text(value, 15.0, HONEY, 1.0));
-                });
-            }
+            });
             c.spawn((Row(lines.len()), Node { justify_content: JustifyContent::Center, margin: UiRect::top(px(6)), ..line() }, BackgroundColor(Color::NONE), children![text("DONE", 15.0, DIM, 5.0)]));
             c.spawn((text(hint, 13.0, TEAL, 0.0), Node { margin: UiRect::top(px(8)), ..default() }));
         });
@@ -852,17 +961,14 @@ fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
 
 fn ending(mut commands: Commands, run: Res<Run>, screen: Res<State<Screen>>, scores: Res<Scores>) {
     let won = *screen.get() == Screen::Victory;
+    let words = run.world.words();
     let place = match scores.place(run.score) {
         _ if run.demo => "The computer flew, so this flight is not entered in the high scores.".into(),
         _ if !run.counts() => "This flight had god mode, so it is not entered in the high scores.".into(),
         Some(i) => format!("PLACE {} IN THE HIGH SCORES", i + 1),
-        None => format!("{} growths cleared", run.kills),
+        None => format!("{} {}", run.kills, words.cleared),
     };
-    let (head, line) = if won {
-        ("THE HEART BEATS FREE", "Rain on the canopy, snow on the ridge. The world is breathing again.")
-    } else {
-        ("FALLEN", "Every seed that falls can grow. Try again.")
-    };
+    let (head, line) = if won { words.won } else { words.lost };
     commands.spawn((
         Panel,
         overlay(JustifyContent::Center),
@@ -906,5 +1012,7 @@ mod tests {
         let mut headings: Vec<_> = lines.iter().map(|l| l.section).collect();
         headings.dedup();
         assert_eq!(headings, ["DISPLAY", "SOUND", "DIFFICULTY", "CONTROLS"], "no heading comes twice");
+        assert_eq!(columns(Page::All, &lines), [0]);
+        assert_eq!(columns(Page::Music, &setting_lines(Page::Music, &s, false, None)), [0, 12, 24], "each world has a column of twelve");
     }
 }

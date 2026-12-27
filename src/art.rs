@@ -16,7 +16,7 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, design::Ammo, nerve::Corona, shield::Membrane};
+use crate::{Screen, design::Ammo, nerve::Corona, shield::Membrane, world::{self, World}};
 
 const MODELS: [&str; 108] = [
     "samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -31,6 +31,23 @@ const MODELS: [&str; 108] = [
     "bg_frill", "bg_ribs", "bg_nest", "bg_shell", "bg_root", "bg_fern", "bg_palm", "bg_vine", "bg_lily", "bg_caps", "bg_coral", "bg_weed",
     "bg_cactus", "bg_skull", "bg_pines", "bg_lobe", "bg_vent", "logo",
 ];
+/// The bionic world, from `tools/make_bionic.py`.
+const MACHINES: [&str; 73] = [
+    "splinter", "logo_bionic", "mite", "wiremoth", "suture", "lancet", "node", "hauler", "emitter", "satellite", "plug", "shutter",
+    "gun_skin", "gun_mains", "gun_cradle", "gun_works", "gun_mind", "gun_engine",
+    "warden_skin", "warden_mains", "warden_cradle", "warden_works", "warden_mind", "warden_engine",
+    "unblinking", "lid_iris", "eyecore", "relay", "siphon", "needle", "siphoncore", "canister", "midwife", "forceps", "wombcore", "knuckle",
+    "millwheel", "hammer", "millcore", "ingot", "choir", "lid_mask", "choircore", "mouthpiece", "metronome", "pendulum", "enginecore", "bob",
+    "limb_cable", "limb_lens", "limb_hose", "limb_strut", "limb_hook", "limb_tooth", "limb_nerve", "limb_plug", "limb_piston",
+    "wall_skin_0", "wall_skin_1", "wall_mains_0", "wall_mains_1", "wall_cradle_0", "wall_cradle_1", "wall_works_0", "wall_works_1",
+    "wall_mind_0", "wall_mind_1", "wall_engine_0", "wall_engine_1",
+    "land_skin", "land_mains", "land_cradle", "land_works",
+];
+/// The rest of its lands and what stands on them.
+const MACHINE_LANDS: [&str; 15] = [
+    "land_mind", "land_engine", "bg_trunk", "bg_vents", "bg_graft", "bg_pipes", "bg_sluice", "bg_vat", "bg_racks", "bg_crucible",
+    "bg_press", "bg_ganglion", "bg_spire", "bg_gears", "bg_pistons",
+];
 /// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, and the hollow with each of its keepers.
 const PICTURES: [&str; 42] = [
     "sign_heart", "sign_hurt", "sign_wing", "sign_thorn", "sign_volley", "sign_lungs", "sign_again", "sign_frost", "sign_flame", "sign_comet", "sign_flower", "sign_drop", "sign_seed", "sign_spike", "sign_star",
@@ -38,15 +55,22 @@ const PICTURES: [&str; 42] = [
     "thorns", "spines", "backthorn", "hornets", "lance", "burrs", "bomb", "husk", "sap", "breath", "repair", "life", "nectar", "rings",
     "hollow_grafter", "hollow_widow", "hollow_bonesetter", "hollow_leech",
 ];
+/// One for each world, on the title screen.
+const WORLDS: [&str; 2] = ["world_living", "world_bionic"];
 /// Surface name, wetness and how much light bleeds through from behind.
 const SURFACES: [(&str, f32, f32); 13] = [
     ("bark", 0.0, 0.0), ("moss", 0.0, 0.0), ("flesh", 0.6, 0.0), ("petal", 0.10, 0.12), ("chitin", 0.6, 0.0),
     ("pith", 0.1, 0.05), ("resin", 0.7, 0.0), ("sand", 0.0, 0.0), ("rock", 0.0, 0.0), ("snow", 0.0, 0.0),
     ("bone", 0.0, 0.0), ("water", 0.0, 0.0), ("lava", 0.0, 0.0),
 ];
+/// The same for the bionic world: hull plates, raw metal, pale skin with metal under it, ribbed cable, and plates with light running through them.
+const MACHINED: [(&str, f32, f32); 5] = [("plate", 0.25, 0.0), ("alloy", 0.35, 0.0), ("hide", 0.45, 0.10), ("cable", 0.30, 0.0), ("lumen", 0.30, 0.0)];
+/// Each of them twice more: for what flies, and for the land.
+const DEPTHS: [(&str, &str, &str); 5] =
+    [("plate", "near_plate", "deep_plate"), ("alloy", "near_alloy", "deep_alloy"), ("hide", "near_hide", "deep_hide"), ("cable", "near_cable", "deep_cable"), ("lumen", "near_lumen", "deep_lumen")];
 pub const RING_STEPS: usize = 10;
 
-/// Emissive palette. Amber is yours, ruby and violet are theirs.
+/// Emissive palette. Amber is yours, ruby and violet are theirs. Signal belongs to the bionic world and changes with its regions.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Glow {
     Amber,
@@ -54,10 +78,11 @@ pub enum Glow {
     Ruby,
     Moon,
     Violet,
+    Signal,
 }
 
 impl Glow {
-    pub const ALL: [Glow; 5] = [Glow::Amber, Glow::Teal, Glow::Ruby, Glow::Moon, Glow::Violet];
+    pub const ALL: [Glow; 6] = [Glow::Amber, Glow::Teal, Glow::Ruby, Glow::Moon, Glow::Violet, Glow::Signal];
 
     pub fn rgb(self) -> LinearRgba {
         match self {
@@ -66,6 +91,7 @@ impl Glow {
             Glow::Ruby => LinearRgba::rgb(1.0, 0.05, 0.07),
             Glow::Moon => LinearRgba::rgb(0.45, 0.66, 1.0),
             Glow::Violet => LinearRgba::rgb(0.72, 0.12, 1.0),
+            Glow::Signal => world::accent(0),
         }
     }
 }
@@ -87,14 +113,16 @@ pub struct Art {
     pub reef: Handle<StandardMaterial>,
     pub bog: Handle<StandardMaterial>,
     pub magma: Handle<StandardMaterial>,
+    /// What runs in the channels of the bionic world, in the colour of the region.
+    pub serum: Handle<StandardMaterial>,
     pub cloud: Handle<StandardMaterial>,
     pub bolt: Handle<Mesh>,
     /// Unit beam along Y; the laser scales it.
     pub ray: Handle<Mesh>,
     pub orb: Handle<Mesh>,
-    /// What enemies throw, and the light it is made of: plain, then one for each region.
+    /// What enemies throw, and the light it is made of: plain, then one for each region of each world.
     foes: HashMap<&'static str, Handle<Mesh>>,
-    embers: [Handle<StandardMaterial>; 7],
+    embers: [Handle<StandardMaterial>; 13],
     pub shard: Handle<Mesh>,
     pub ring: Handle<Mesh>,
     pub sphere: Handle<Mesh>,
@@ -104,6 +132,8 @@ pub struct Art {
     pub corona: Handle<Corona>,
     pub square: Handle<Mesh>,
     pub studio: Handle<Image>,
+    /// What the bionic world reflects: a dark hall with long cold lamps.
+    pub hall: Handle<Image>,
 }
 
 impl Art {
@@ -117,7 +147,29 @@ impl Art {
 
     /// The body of an enemy's shot.
     pub fn foe(&self, a: Ammo) -> (Mesh3d, MeshMaterial3d<StandardMaterial>) {
-        (Mesh3d(self.foes[a.model()].clone()), MeshMaterial3d(self.embers[a.tinted().map_or(0, |r| r.min(5) + 1)].clone()))
+        (Mesh3d(self.foes[a.model()].clone()), MeshMaterial3d(self.embers[a.tinted().map_or(0, |(w, r)| r.min(5) + if w == World::Living { 1 } else { 7 })].clone()))
+    }
+
+    /// Gives everything that glows in the bionic world the colour of a region.
+    pub fn tune(&self, mats: &mut Assets<StandardMaterial>, region: usize) {
+        let c = world::accent(region);
+        for (name, light) in [("lumen", 4.0), ("near_lumen", 6.0), ("deep_lumen", 0.7)] {
+            if let Some(mut m) = mats.get_mut(&self.materials[name]) {
+                m.emissive = c * light;
+            }
+        }
+        for (name, body, light) in [("glow_signal", 1.0, 1.6), ("near_glow_signal", 1.0, 3.2), ("deep_glow_signal", 0.35, 0.16)] {
+            if let Some(mut m) = mats.get_mut(&self.materials[name]) {
+                (m.base_color, m.emissive) = (Color::linear_rgb(c.red * body, c.green * body, c.blue * body), c * light);
+            }
+        }
+        if let Some(mut m) = mats.get_mut(&self.glows[&Glow::Signal]) {
+            m.emissive = c * 11.0;
+        }
+        if let Some(mut m) = mats.get_mut(&self.serum) {
+            m.base_color = Color::linear_rgba(c.red * 0.16, c.green * 0.16, c.blue * 0.16, 0.82);
+            m.emissive = c * 0.10;
+        }
     }
 
     pub fn glow(&self, g: Glow) -> MeshMaterial3d<StandardMaterial> {
@@ -163,9 +215,9 @@ fn load(
     };
 
     let mut materials = HashMap::new();
-    for (name, wet, sheer) in SURFACES {
+    for (name, wet, sheer) in SURFACES.into_iter().chain(MACHINED) {
         let orm = texture(format!("textures/{name}_orm.png"), false);
-        let lava = name == "lava";
+        let lit = matches!(name, "lava" | "lumen");
         materials.insert(
             name,
             mats.add(StandardMaterial {
@@ -177,11 +229,22 @@ fn load(
                 // Wet skin is a smoother surface, not a varnish on top of it.
                 perceptual_roughness: 1.0 - 0.45 * wet,
                 diffuse_transmission: sheer,
-                emissive: if lava { LinearRgba::rgb(3.6, 3.6, 3.6) } else { LinearRgba::BLACK },
-                emissive_texture: lava.then(|| texture("textures/lava_e.png".into(), true)),
+                emissive: if lit { LinearRgba::rgb(3.6, 3.6, 3.6) } else { LinearRgba::BLACK },
+                emissive_texture: lit.then(|| texture(format!("textures/{name}_e.png"), true)),
                 ..default()
             }),
         );
+    }
+    // The machine is one grey. Its land stays dark and nearly unlit, so that what flies over it stands out.
+    for (name, near, deep) in DEPTHS {
+        for (to, shade) in [(near, 1.75), (deep, if name == "hide" { 0.26 } else { 0.42 })] {
+            let mut m = mats.get(&materials[name]).cloned().unwrap_or_default();
+            m.base_color = Color::linear_rgb(shade, shade, shade);
+            if to == near {
+                m.metallic = 0.55;
+            }
+            materials.insert(to, mats.add(m));
+        }
     }
     let molten = mats.get(&materials["lava"]).cloned().unwrap_or_default();
     let ripples = mats.get(&materials["water"]).cloned().unwrap_or_default();
@@ -197,13 +260,13 @@ fn load(
     };
     let caustic = texture("textures/caustic.png".into(), true);
     let mist = texture("textures/mist.png".into(), true);
-    let pictures = PICTURES.iter().map(|p| (*p, texture(format!("pictures/{p}.png"), true))).collect();
+    let pictures = PICTURES.iter().chain(&WORLDS).map(|p| (*p, texture(format!("pictures/{p}.png"), true))).collect();
     let mut glows = HashMap::new();
     for g in Glow::ALL {
         let strength = if g == Glow::Ruby || g == Glow::Violet { 13.0 } else { 9.0 };
         glows.insert(g, mats.add(StandardMaterial { base_color: Color::BLACK, emissive: g.rgb() * strength, perceptual_roughness: 0.4, ..default() }));
     }
-    for (name, g) in [("glow_amber", Glow::Amber), ("glow_teal", Glow::Teal), ("glow_ruby", Glow::Ruby), ("glow_moon", Glow::Moon)] {
+    for (name, g) in [("glow_amber", Glow::Amber), ("glow_teal", Glow::Teal), ("glow_ruby", Glow::Ruby), ("glow_moon", Glow::Moon), ("glow_signal", Glow::Signal), ("near_glow_signal", Glow::Signal), ("deep_glow_signal", Glow::Signal)] {
         // Glands keep their form: lit and glossy, with an inner light rather than a flat glare.
         let c = g.rgb();
         let gland = StandardMaterial {
@@ -230,6 +293,8 @@ fn load(
     commands.insert_resource(Art {
         models: MODELS
             .iter()
+            .chain(&MACHINES)
+            .chain(&MACHINE_LANDS)
             .map(|m| (*m, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{m}.glb")))))
             .collect(),
         pictures,
@@ -248,6 +313,7 @@ fn load(
             sea
         },
         bog: liquid(&mut mats, Color::srgba(0.10, 0.115, 0.045, 0.90)),
+        serum: liquid(&mut mats, Color::srgba(0.05, 0.30, 0.05, 0.82)),
         magma: mats.add(StandardMaterial { uv_transform: Affine2::from_scale(vec2(6.0, 6.0)), emissive: LinearRgba::rgb(2.4, 1.7, 1.4), ..molten }),
         cloud: mats.add(StandardMaterial {
             base_color_texture: Some(mist),
@@ -266,7 +332,7 @@ fn load(
         orb: meshes.add(Sphere::new(0.24).mesh().ico(3).expect("valid subdivision")),
         // Only their meshes: a scene for every shot would cost far more than the shot.
         foes: Ammo::MODELS.into_iter().map(|name| (name, shot(&server, name))).collect(),
-        embers: [(1.0, 1.0, 1.0), (1.0, 0.22, 0.42), (1.0, 0.36, 0.06), (0.62, 0.24, 1.0), (1.0, 0.15, 0.08), (0.30, 0.66, 1.0), (1.0, 0.52, 0.06)]
+        embers: [(1.0, 1.0, 1.0), (1.0, 0.22, 0.42), (1.0, 0.36, 0.06), (0.62, 0.24, 1.0), (1.0, 0.15, 0.08), (0.30, 0.66, 1.0), (1.0, 0.52, 0.06), (0.55, 1.0, 0.10), (1.0, 0.14, 0.20), (0.10, 1.0, 0.82), (1.0, 0.45, 0.08), (0.84, 0.62, 1.0), (0.72, 0.90, 1.0)]
             .map(|(r, g, b)| mats.add(StandardMaterial { base_color: (LinearRgba::rgb(r, g, b) * 3.4).into(), unlit: true, fog_enabled: false, ..default() })),
         shard: meshes.add(Cuboid::new(0.10, 0.30, 0.10)),
         ring: meshes.add(Torus::new(0.94, 1.0)),
@@ -274,7 +340,22 @@ fn load(
         membrane: skins.add(Membrane::default()),
         corona: lights.add(Corona::default()),
         square: meshes.add(Rectangle::new(2.0, 2.0)),
-        studio: images.add(studio_cubemap(128)),
+        studio: images.add(cubemap(128, Vec3::new(0.16, 0.17, 0.14), Vec3::new(0.52, 0.62, 0.70), [
+            (Vec3::new(0.35, 0.75, 0.55), 0.80, 0.93, [5.2, 4.4, 3.4]),  // warm key
+            (Vec3::new(-0.85, 0.10, 0.50), 0.86, 0.96, [0.9, 2.6, 3.4]), // teal strip
+            (Vec3::new(0.80, -0.45, 0.35), 0.88, 0.97, [3.2, 1.5, 0.5]), // amber kicker
+            (Vec3::new(-0.15, -0.80, 0.55), 0.90, 0.98, [0.8, 0.9, 1.9]),
+            (Vec3::new(0.05, 0.12, 1.00), 0.93, 0.995, [1.5, 1.5, 1.7]), // what flat faces see
+            (Vec3::new(-0.40, 0.55, 0.75), 0.965, 0.985, [3.6, 3.4, 3.2]),
+        ])),
+        hall: images.add(cubemap(128, Vec3::new(0.10, 0.11, 0.12), Vec3::new(0.40, 0.46, 0.50), [
+            (Vec3::new(0.35, 0.75, 0.55), 0.90, 0.95, [5.6, 6.0, 6.2]),  // cold key, with a hard edge
+            (Vec3::new(-0.80, 0.30, 0.52), 0.93, 0.96, [3.0, 3.9, 4.4]), // two lamps side by side
+            (Vec3::new(-0.62, 0.52, 0.58), 0.96, 0.98, [3.0, 3.9, 4.4]),
+            (Vec3::new(0.80, -0.45, 0.35), 0.90, 0.96, [2.2, 1.5, 1.1]), // the last warm corner
+            (Vec3::new(0.05, 0.12, 1.00), 0.92, 0.995, [1.3, 1.4, 1.5]),
+            (Vec3::new(-0.20, -0.80, 0.55), 0.92, 0.97, [0.9, 1.2, 1.5]),
+        ])),
     });
 }
 
@@ -331,17 +412,9 @@ fn add_mips(img: &mut Image) {
     img.texture_descriptor.mip_level_count = levels;
 }
 
-/// A sky as a cubemap: bright canopy light overhead, cool fill, a warm low sun.
-/// It lights the scene and is what wet surfaces reflect.
-fn studio_cubemap(size: u32) -> Image {
-    let boxes: [(Vec3, f32, f32, [f32; 3]); 6] = [
-        (Vec3::new(0.35, 0.75, 0.55), 0.80, 0.93, [5.2, 4.4, 3.4]),  // warm key
-        (Vec3::new(-0.85, 0.10, 0.50), 0.86, 0.96, [0.9, 2.6, 3.4]), // teal strip
-        (Vec3::new(0.80, -0.45, 0.35), 0.88, 0.97, [3.2, 1.5, 0.5]), // amber kicker
-        (Vec3::new(-0.15, -0.80, 0.55), 0.90, 0.98, [0.8, 0.9, 1.9]),
-        (Vec3::new(0.05, 0.12, 1.00), 0.93, 0.995, [1.5, 1.5, 1.7]), // what flat faces see
-        (Vec3::new(-0.40, 0.55, 0.75), 0.965, 0.985, [3.6, 3.4, 3.2]),
-    ];
+/// A sky as a cubemap, from below to above, with lamps in it: direction, where each begins and is full, and its light.
+/// It lights the scene and is what wet and metal surfaces reflect.
+fn cubemap(size: u32, below: Vec3, above: Vec3, boxes: [(Vec3, f32, f32, [f32; 3]); 6]) -> Image {
     let mut data = Vec::with_capacity((size * size * 6 * 8) as usize);
     for face in 0..6 {
         for y in 0..size {
@@ -358,7 +431,7 @@ fn studio_cubemap(size: u32) -> Image {
                 }
                 .normalize();
                 let up = d.y * 0.5 + 0.5;
-                let mut c = Vec3::new(0.16, 0.17, 0.14).lerp(Vec3::new(0.52, 0.62, 0.70), up);
+                let mut c = below.lerp(above, up);
                 for (dir, lo, hi, rgb) in boxes {
                     let t = ((d.dot(dir.normalize()) - lo) / (hi - lo)).clamp(0.0, 1.0);
                     c += Vec3::from(rgb) * (t * t * (3.0 - 2.0 * t));

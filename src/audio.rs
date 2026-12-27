@@ -7,27 +7,33 @@ use bevy::{
     prelude::*,
 };
 
-use crate::{Clock, Options, Screen, boss::{self, Boss}, design, play::Run, scores::Scores, settings::Settings, voice::Speaking};
+use crate::{Clock, Options, Screen, boss::{self, Boss}, play::Run, scores::Scores, settings::Settings, voice::Speaking, world::World};
 
 /// Plays `assets/audio/sfx_<name>.flac`.
 #[derive(Message, Clone, Copy)]
 pub struct Sfx(pub &'static str);
 
 /// Effect names with their mix level and the shortest gap between repeats.
-const EFFECTS: [(&str, f32, f32); 25] = [
+const EFFECTS: [(&str, f32, f32); 27] = [
     ("shot", 0.16, 0.05), ("lance", 0.30, 0.08), ("hornet", 0.26, 0.1), ("hit", 0.20, 0.04), ("thud", 0.28, 0.07),
     ("boom_small", 0.55, 0.05), ("boom_big", 0.80, 0.09), ("boom_boss", 0.85, 0.5), ("nectar", 0.26, 0.045), ("power", 0.50, 0.1),
     ("hurt", 0.65, 0.1), ("slow_in", 0.45, 0.1), ("slow_out", 0.40, 0.1), ("move", 0.35, 0.02), ("buy", 0.50, 0.05),
     ("deny", 0.35, 0.1), ("warning", 0.55, 0.5), ("heart", 0.60, 0.3),
     ("spit", 0.30, 0.06), ("roar", 0.85, 0.8), ("ray", 0.55, 0.5), ("hiss", 0.50, 0.3),
     ("shield_on", 0.42, 0.1), ("shield_off", 0.36, 0.1), ("dare", 0.30, 0.06),
+    ("cut", 0.60, 0.1), ("turn", 0.55, 0.1),
 ];
 /// What each region sounds like while it scrolls, and while its guardian or its boss is there.
 const REGIONS: [(&str, &str); 6] = [
     ("music_jungle", "music_boss_jungle"), ("music_swamp", "music_boss_swamp"), ("music_water", "music_boss_water"),
     ("music_desert", "music_boss_desert"), ("music_mountain", "music_boss_mountain"), ("music_lava", "music_boss_lava"),
 ];
-const TRACKS: [&str; 4] = ["music_title", "music_shop", "jingle_win", "jingle_over"];
+/// The same in the bionic world.
+const BIONIC: [(&str, &str); 6] = [
+    ("music_skin", "music_boss_skin"), ("music_mains", "music_boss_mains"), ("music_cradle", "music_boss_cradle"),
+    ("music_works", "music_boss_works"), ("music_mind", "music_boss_mind"), ("music_engine", "music_boss_engine"),
+];
+const TRACKS: [&str; 5] = ["music_title", "music_title_bionic", "music_shop", "jingle_win", "jingle_over"];
 const MUSIC: f32 = 0.55;
 /// The volume setting at which the mix is as loud as it was made.
 pub const USUAL: f32 = 8.0;
@@ -59,17 +65,25 @@ pub fn plugin(app: &mut App) {
     app.add_message::<Sfx>().init_resource::<Listening>().add_systems(PreStartup, load).add_systems(Update, (choose, mix).chain()).add_systems(PostUpdate, effects);
 }
 
+fn regions(world: World) -> [(&'static str, &'static str); 6] {
+    if world == World::Living { REGIONS } else { BIONIC }
+}
+
 /// Every piece of music there is.
 fn music() -> impl Iterator<Item = &'static str> {
-    TRACKS.into_iter().chain(REGIONS.into_iter().flat_map(|(calm, fight)| [calm, fight]))
+    TRACKS.into_iter().chain(World::ALL.into_iter().flat_map(regions).flat_map(|(calm, fight)| [calm, fight]))
 }
 
 /// The same for the settings: the heading it is listed under, what it is called there, and its name.
 pub fn pieces() -> Vec<(&'static str, String, &'static str)> {
-    let lands = design::levels().into_iter().zip(REGIONS).map(|(l, (calm, _))| ("REGIONS", l.title.to_uppercase(), calm));
-    let fights = REGIONS.into_iter().enumerate().map(|(i, (_, fight))| ("FIGHTS", boss::name(i).into(), fight));
-    let rest = TRACKS.into_iter().zip(["TITLE SCREEN", "THE GRAFTER'S HOLLOW", "BOSS BEATEN", "FALLEN"]).map(|(name, label)| ("OTHER", label.into(), name));
-    lands.chain(fights).chain(rest).collect()
+    let worlds = World::ALL.into_iter().zip([("REGIONS", "FIGHTS"), ("BIONIC REGIONS", "BIONIC FIGHTS")]).flat_map(|(world, (land, fight))| {
+        let lands = world.levels().into_iter().zip(regions(world)).map(move |(l, (calm, _))| (land, l.title.to_uppercase(), calm));
+        // A boss may be called like the region it lives in.
+        let fights = regions(world).into_iter().enumerate().map(move |(i, (_, tune))| (fight, boss::name(world, i).into(), tune));
+        lands.chain(fights).collect::<Vec<_>>()
+    });
+    let rest = TRACKS.into_iter().zip(["TITLE SCREEN", "TITLE, BIONIC", "THE GRAFTER'S HOLLOW", "BOSS BEATEN", "FALLEN"]).map(|(name, label)| ("OTHER", label.into(), name));
+    worlds.chain(rest).collect()
 }
 
 fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
@@ -83,10 +97,10 @@ fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
     commands.insert_resource(Deck { clips, last: HashMap::new(), now: "", place: "", muted: opts.mute, duck: 1.0 });
 }
 
-fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Run>>, boss: Query<(), With<Boss>>, tracks: Query<&Track>, mut listening: ResMut<Listening>, mut deck: ResMut<Deck>) {
+fn choose(mut commands: Commands, screen: Res<State<Screen>>, settings: Res<Settings>, run: Option<Res<Run>>, boss: Query<(), With<Boss>>, tracks: Query<&Track>, mut listening: ResMut<Listening>, mut deck: ResMut<Deck>) {
     deck.place = match screen.get() {
         Screen::Loading => return,
-        Screen::Title | Screen::Scores => "music_title",
+        Screen::Title | Screen::Scores => if settings.world == World::Living { "music_title" } else { "music_title_bionic" },
         Screen::Paused | Screen::Settings | Screen::About => deck.place,
         Screen::Gift | Screen::Shop => "music_shop",
         Screen::GameOver => "jingle_over",
@@ -94,7 +108,7 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Ru
         Screen::Playing => match run {
             Some(r) if r.outro.is_some() => "jingle_win",
             Some(r) => {
-                let (calm, fight) = REGIONS[r.level.min(5)];
+                let (calm, fight) = regions(r.world)[r.level.min(5)];
                 if boss.is_empty() { calm } else { fight }
             }
             None => return,
@@ -192,7 +206,7 @@ mod tests {
         all.sort();
         all.dedup();
         assert_eq!(all.len(), n, "two places share a piece of music");
-        assert_eq!(REGIONS.len(), design::levels().len());
+        assert!(World::ALL.iter().all(|w| w.levels().len() == regions(*w).len()));
     }
 
     #[test]

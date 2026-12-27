@@ -1,4 +1,4 @@
-//! DIASTOLE: an original vertical shooter across the regions of a living world.
+//! DIASTOLE: an original vertical shooter across the regions of a living world, and of its bionic twin.
 
 mod about;
 mod arms;
@@ -18,7 +18,9 @@ mod settings;
 mod shield;
 mod shop;
 mod ui;
+mod unison;
 mod voice;
+mod world;
 
 use std::{path::PathBuf, time::Duration};
 
@@ -74,6 +76,8 @@ pub struct Options {
     pub bold: bool,
     pub god: bool,
     pub mute: bool,
+    /// The world to start in, instead of the one the player chose last.
+    pub world: Option<world::World>,
     pub level: usize,
     pub shots: Option<PathBuf>,
     pub every: f32,
@@ -114,6 +118,7 @@ impl Options {
 const HELP: &str = "DIASTOLE
   --demo              let the autopilot play
   --bold              the autopilot flies close past shots and without the shield, for points
+  --world <name>      living or bionic, instead of the last one chosen
   --level <1-6>       start on a level
   --god               take no hull damage
   --mute              start silent
@@ -141,6 +146,10 @@ fn options() -> Result<Options, String> {
             "--bold" => (o.demo, o.bold) = (true, true),
             "--god" => o.god = true,
             "--mute" => o.mute = true,
+            "--world" => {
+                let v = value()?;
+                o.world = Some(world::World::parse(&v).ok_or(format!("unknown world {v}"))?);
+            }
             "--level" => o.level = (number(value()?)? as usize).saturating_sub(1),
             "--shots" => o.shots = Some(value()?.into()),
             "--every" => o.every = number(value()?)?,
@@ -189,6 +198,7 @@ fn main() -> AppExit {
     };
     // Unattended runs look the same on every machine.
     let mut settings = if opts.demo { settings::Settings::default() } else { settings::Settings::load() };
+    settings.world = opts.world.unwrap_or(settings.world);
     let size = opts.size.unwrap_or(settings::Display::size(1000.0));
     let film = opts.shots.is_some() && opts.every == 0.0;
     let mut app = App::new();
@@ -211,7 +221,8 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .init_state::<Screen>()
         .init_resource::<Clock>()
-        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, gift::plugin, shop::plugin, scores::plugin, settings::plugin, shield::plugin, voice::plugin))
+        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, gift::plugin, shop::plugin, scores::plugin, settings::plugin))
+        .add_plugins((shield::plugin, voice::plugin, unison::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()

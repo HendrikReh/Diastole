@@ -10,8 +10,9 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 
 - **Everything is original.** Invent names, creatures, screens, riffs and texts. A reference gives era, mood and genre, and
   stops there. Real product and studio names stay out of the game, the documents and the project page.
-- **Everything is organic.** The ship is a winged seed, weapons are grafts, bosses are plants, fungi, bones and a heart.
-  Metal, chrome, circuits and straight machined edges belong to another game.
+- **The living world is organic.** The ship is a winged seed, weapons are grafts, bosses are plants, fungi, bones and a heart.
+  Metal, circuits and straight machined edges belong to the bionic world, and even there they have grown through something
+  alive: skin between the plates, a face in the wall, a heart in the clock.
 - **Change the generator, then run it.** `assets/models`, `assets/textures`, `assets/pictures`, `assets/audio` and most of
   `pages/assets` are output. A hand edit there is lost at the next run.
 - **Test with a scratch `HOME`.** `~/Library/Application Support/Diastole` holds the player's high scores and settings. `--demo`
@@ -33,7 +34,8 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 | Redraw the icon | `./tools/icon.sh <picture of the title screen at 3400x2000>` |
 
 Generators run in Blender. Models take the names of groups to make only those (`shots`, `region_bosses`; every function that the
-end of the script lists), and `--sheet` for a contact sheet, which is the fastest way to look at them:
+end of the script lists), and `--sheet` for a contact sheet, which is the fastest way to look at them. `make_bionic.py` makes
+those of the bionic world and takes the same options:
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P tools/make_models.py -- --sheet shots/models.png
@@ -41,7 +43,7 @@ end of the script lists), and `--sheet` for a contact sheet, which is the fastes
 
 `make_textures.py` runs the same way without options. `make_audio.py` and `make_pictures.py` (shop and high scores,
 rendered with Cycles) take names to make only those. The pictures also take `--draft` for a quick look. `make_voice.py` needs a Python with Kokoro. Its
-docstring says which, and `every_line_is_recorded` fails while a line is missing.
+docstring says which, and `every_line_is_recorded` fails while a line is missing. `living` or `unison` makes the lines of one world only.
 
 ## Checking your work
 
@@ -52,7 +54,7 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    cargo run --release -- --mute --demo --god --level 4 --kit 2 --shots shots/desert --every 3 --quit-after 30
    ```
 
-   `--at guardian`, `--at shop` and `--at boss` skip ahead, and `--nectar 900` fills the purse. `--press 4:down,4.5:accept`
+   `--world bionic` flies in the other world. `--at guardian`, `--at shop` and `--at boss` skip ahead, and `--nectar 900` fills the purse. `--press 4:down,4.5:accept`
    walks through menus, and a key such as `KeyJ` in that list is typed. Done means you have seen a picture of every screen or
    region you touched.
 3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 480`. It has to
@@ -69,6 +71,13 @@ while the screen is locked. Take frame times from a run without it.
 
 - **Rules live in `src/design.rs`**, as plain data and functions with their tests next to them. Systems in `play.rs`, `arms.rs`
   and `boss.rs` act them out. Put a new rule where a test reaches it without starting the game.
+- **Two worlds.** `World` in `src/world.rs` says what differs: levels, lands, names of models, texts, colours, scores. The player picks
+  one on the title screen, `Settings::world` keeps it and `Run::world` holds it for a flight. Rules, ship, shop and gifts are shared.
+  The regions of both are counted from 0 to 5, so ask for the world wherever you ask for the region.
+- **Unison.** `src/unison.rs` ties every bionic wave of `CHOIR` or more to a keeper: one shot at the same moment, announced by the
+  threads. Each region has its own colour, `accent`, and `Art::tune` gives it to everything that glows.
+- **The machine has three depths of the same grey.** `make_bionic.py` puts `near_` before the materials of what flies and `deep_` before those of
+  the land. Without that, drones vanish against the ground.
 - **Two clocks.** `Clock.dt` is the world's time and slows down while the player holds their breath. `Clock.real` is the
   player's time, for the ship, its weapons and its shots. Both already contain the game speed. Menus and texts use `Time`.
 - **Points go through `Run::earn`**, which multiplies them by the game speed and by `Nerve`, what daring is worth. Nectar is money and is never multiplied.
@@ -81,7 +90,7 @@ while the screen is locked. Take frame times from a run without it.
 - **Names carry meaning in models.** A material name picks a shared material in `src/art.rs`. A node called `spin_`, `flap_`,
   `sway_` or `pulse_` followed by a rate moves by itself. Models are built in game space: +Y is up the screen, +Z towards
   the camera.
-- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, music for the
+- **A region is a set** (in the bionic world with `warden_` models, a `Look` in `machine_look` and an accent): a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, music for the
   flight and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, and three spoken lines.
 - **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model. A test fails when two enemies share one.
 - **The shield’s colour is its temperature**, on the skin, on the light it throws and on its bar. All three take it from

@@ -156,7 +156,7 @@ fn open(mut paint: Painter, mut bench: ResMut<Bench>, settings: Res<Settings>, r
     // Above the bench, which the picture has at the left.
     let ship = paint.prop((OnBench, Transform::from_xyz(-0.652 * half.x, -0.21 * half.y, -NEAR).with_scale(Vec3::splat(0.78)), Visibility::default()));
     let art = &paint.art;
-    let [hull, spines, tail, hornets, lance] = ["samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance"].map(|m| art.model(m));
+    let [hull, spines, tail, hornets, lance] = [run.world.ship(), "mount_spines", "mount_tail", "mount_hornets", "mount_lance"].map(|m| art.model(m));
     let (burr, veil) = (art.model("burr"), shield::veil(art));
     paint.commands.entity(ship).with_children(|s| {
         s.spawn((hull, Transform::default()));
@@ -321,7 +321,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, run: Res
     } else {
         forecast(&run.here().rows[run.next_row..])
     };
-    let mut ahead = kinds.iter().map(|k| k.label()).collect::<Vec<_>>().join(", ");
+    let mut ahead = kinds.iter().map(|k| run.world.label(*k)).collect::<Vec<_>>().join(", ");
     if rear {
         ahead += ". Some come from behind";
     }

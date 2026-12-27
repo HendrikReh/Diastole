@@ -122,7 +122,7 @@ fn choose(
     }
 }
 
-fn show(mut commands: Commands, art: Res<Art>, mut altar: ResMut<Altar>, old: Query<Entity, With<Panel>>) {
+fn show(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut altar: ResMut<Altar>, old: Query<Entity, With<Panel>>) {
     if !altar.dirty {
         return;
     }
@@ -140,7 +140,7 @@ fn show(mut commands: Commands, art: Res<Art>, mut altar: ResMut<Altar>, old: Qu
         ))
         .with_children(|root| {
             root.spawn(column(8.0)).with_children(|h| {
-                h.spawn((text("THE LAND IS GRATEFUL", 32.0, IVORY, 9.0), shadow));
+                h.spawn((text(run.world.words().grateful, 32.0, IVORY, 9.0), shadow));
                 h.spawn((text("Take one of its gifts. It changes you for the rest of this flight.", 16.0, IVORY.with_alpha(0.82), 0.0), shadow));
             });
             root.spawn(Node { width: percent(72), max_width: px(1240), column_gap: px(22), align_items: AlignItems::Stretch, ..default() }).with_children(|row| {

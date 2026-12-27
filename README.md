@@ -2,13 +2,16 @@
 
 **[Project page](https://hendrikreh.github.io/Diastole/)** · **[Controls and help](https://hendrikreh.github.io/Diastole/help.html)** · **[Changelog](CHANGELOG.md)**
 
-A vertical shooter over a living world, for Apple silicon Macs. Written in Rust with [Bevy](https://bevy.org) 0.20, with
+A vertical shooter over two worlds, one alive and one taken over by a machine, for Apple silicon Macs. Written in Rust with [Bevy](https://bevy.org) 0.20, with
 every model grown by a script in Blender.
 
 You are a samara, a winged seed. Something is choking the heart of the world, and you fly there over six regions: jungle,
 swamp, reef, desert, mountains and lava. The field fills the whole wide picture, so there is usually more than one way
 through. Collect nectar and have the Grafter turn it into rockets, a laser, drones, bombs and a shield. When it gets too
 tight, hold your breath: the world slows down, and you do not.
+
+Or fly over the bionic world. There a machine has grown through everything alive and makes it beat as one. Left and right on
+the title screen choose between the two.
 
 [![A samara fires a laser past the ribs of a dinosaur skeleton in the desert](pages/assets/desert.webp)](https://hendrikreh.github.io/Diastole/)
 
@@ -74,6 +77,11 @@ spread, a rear gun, rockets, a laser, drones, bombs, a stronger shield, a faster
 lives, each with a picture, and shows on your ship what you are about to buy. Give an upgrade back and you get half of
 its price. Shooting down a whole formation leaves a capsule with a surprise, sometimes a gun level.
 
+**The bionic world** has six regions of its own: the Plated Skin, the Red Mains, the Cradles, the Bone Works, the Quiet Mind and
+the Engine Heart. Your ship, the Hollow and the gifts are the same. What flies there does not act alone: a wave of three or more
+hangs on glowing threads and fires at the same moment. Shoot the one in the ring, and the others lose half their strength,
+tumble and stop firing. A machine speaks there instead of the announcer, and it has high scores of its own.
+
 **The shield** is there from the start and keeps off whatever hits it. Every hit heats it up, and its colour shows how hot
 it is: blue, green, amber, red. It cools only while it is switched off. Let it get too hot and it bursts, and stays away
 until it is cold. Every upgrade lets it take more hits and cool faster.
@@ -88,7 +96,7 @@ your shield heats up faster. There are nine, and none comes twice.
 
 **Walls** push the ship along. If it has nowhere left to go, between a wall and the edge of the picture, it is crushed.
 
-**High scores.** The ten best flights are kept with a name, the region they reached and the game speed.
+**High scores.** The ten best flights in each world are kept with a name, the region they reached and the game speed.
 Flights from before near misses counted are marked as flown under old rules.
 
 **Settings** are on the title screen and in the pause menu:
@@ -113,7 +121,8 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | Path | What |
 | --- | --- |
 | `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |
-| `assets/levels/` | The six regions as text files. [How they work](assets/levels/README.md) |
+| `src/world.rs`, `src/unison.rs` | What differs between the two worlds; the waves that hang on one keeper |
+| `assets/levels/` | The regions as text files, those of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs and drones |
 | `src/nerve.rs`, `src/nerve.wesl` | Near misses, and the corona that shows what they are worth |
 | `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |
@@ -126,7 +135,8 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
 | `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
 | `tools/make_models.py`, `tools/make_textures.py` | Grow the models and the surfaces |
-| `tools/make_pictures.py` | Renders the pictures in the shop, of the gifts and the high scores from those models |
+| `tools/make_bionic.py` | Builds the models of the bionic world |
+| `tools/make_pictures.py` | Renders the pictures in the shop, of the gifts, the high scores and the two worlds from those models |
 | `tools/make_signs.py` | Draws the small signs that say what a gift changes |
 | `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |

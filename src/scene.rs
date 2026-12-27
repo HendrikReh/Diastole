@@ -26,6 +26,7 @@ use crate::{
     design::{HALF_H, HALF_W},
     play::{Player, Run},
     settings::{Graphics, Settings},
+    world::World,
 };
 
 /// Camera height above the play plane, and the field of view that makes the
@@ -43,9 +44,9 @@ pub enum Quality {
     Fast,
 }
 
-/// Which region the backdrop shows.
+/// Which world and which of its regions the backdrop shows.
 #[derive(Resource, Default, PartialEq, Clone, Copy)]
-pub struct Theme(pub usize);
+pub struct Theme(pub World, pub usize);
 
 /// Liquid lying in the valleys of a landscape.
 #[derive(Clone, Copy, PartialEq)]
@@ -55,6 +56,8 @@ enum Liquid {
     Reef,
     Bog,
     Magma,
+    /// Whatever the machine pumps through this region of the bionic world.
+    Serum,
 }
 
 /// Everything that makes one region look like itself.
@@ -78,7 +81,10 @@ struct Look {
 const GROUND: f32 = -17.0;
 
 fn look(theme: Theme) -> Look {
-    match theme.0 {
+    if theme.0 == World::Bionic {
+        return machine_look(theme.1);
+    }
+    match theme.1 {
         0 => Look {
             fog: Color::srgb(0.045, 0.085, 0.045),
             haze: Color::srgb(0.86, 1.0, 0.62),
@@ -171,6 +177,97 @@ fn look(theme: Theme) -> Look {
     }
 }
 
+/// The regions of the bionic world: little sun, and light of their own in one colour each.
+fn machine_look(region: usize) -> Look {
+    let mist = |r, g, b, a| Color::srgba(r, g, b, a);
+    match region {
+        0 => Look {
+            fog: Color::srgb(0.018, 0.034, 0.022),
+            haze: Color::srgb(0.60, 1.0, 0.66),
+            haze_density: 0.020,
+            sun: Color::srgb(0.86, 0.96, 0.90),
+            lux: 9500.0,
+            sky: 1000.0,
+            land: "land_skin",
+            liquid: Liquid::None,
+            props: &[("bg_graft", 5, -15.0, (0.85, 1.15)), ("bg_vents", 8, -15.6, (0.7, 1.1)), ("bg_trunk", 4, -14.6, (0.8, 1.1))],
+            clouds: 5,
+            mist: mist(0.30, 0.52, 0.36, 0.16),
+            motes: Glow::Signal,
+        },
+        1 => Look {
+            fog: Color::srgb(0.050, 0.010, 0.012),
+            haze: Color::srgb(1.0, 0.42, 0.36),
+            haze_density: 0.024,
+            sun: Color::srgb(1.0, 0.86, 0.80),
+            lux: 9000.0,
+            sky: 1000.0,
+            land: "land_mains",
+            liquid: Liquid::Serum,
+            props: &[("bg_pipes", 8, -14.0, (0.8, 1.15)), ("bg_sluice", 5, -14.8, (0.7, 1.0)), ("bg_trunk", 3, -14.6, (0.8, 1.1))],
+            clouds: 5,
+            mist: mist(0.55, 0.16, 0.14, 0.16),
+            motes: Glow::Signal,
+        },
+        2 => Look {
+            fog: Color::srgb(0.010, 0.046, 0.052),
+            haze: Color::srgb(0.46, 0.96, 0.96),
+            haze_density: 0.022,
+            sun: Color::srgb(0.90, 0.98, 1.0),
+            lux: 8500.0,
+            sky: 1000.0,
+            land: "land_cradle",
+            liquid: Liquid::Serum,
+            props: &[("bg_vat", 9, -14.8, (0.7, 1.05)), ("bg_racks", 6, -15.0, (0.8, 1.1)), ("bg_graft", 2, -14.8, (0.8, 1.0))],
+            clouds: 6,
+            mist: mist(0.30, 0.60, 0.62, 0.18),
+            motes: Glow::Signal,
+        },
+        3 => Look {
+            fog: Color::srgb(0.066, 0.030, 0.014),
+            haze: Color::srgb(1.0, 0.60, 0.30),
+            haze_density: 0.026,
+            sun: Color::srgb(1.0, 0.80, 0.62),
+            lux: 10500.0,
+            sky: 1000.0,
+            land: "land_works",
+            liquid: Liquid::Magma,
+            props: &[("bg_crucible", 7, -14.8, (0.75, 1.1)), ("bg_press", 5, -14.4, (0.8, 1.1)), ("bones_hunter", 1, -13.4, (0.9, 1.0)), ("bones_horned", 1, -13.4, (0.9, 1.0))],
+            clouds: 8,
+            mist: mist(0.20, 0.12, 0.09, 0.40),
+            motes: Glow::Signal,
+        },
+        4 => Look {
+            fog: Color::srgb(0.020, 0.016, 0.062),
+            haze: Color::srgb(0.66, 0.60, 1.0),
+            haze_density: 0.022,
+            sun: Color::srgb(0.84, 0.86, 1.0),
+            lux: 5600.0,
+            sky: 1000.0,
+            land: "land_mind",
+            liquid: Liquid::None,
+            props: &[("bg_ganglion", 9, -14.8, (0.7, 1.1)), ("bg_spire", 6, -14.4, (0.8, 1.15))],
+            clouds: 7,
+            mist: mist(0.34, 0.30, 0.66, 0.18),
+            motes: Glow::Signal,
+        },
+        _ => Look {
+            fog: Color::srgb(0.034, 0.040, 0.050),
+            haze: Color::srgb(0.82, 0.92, 1.0),
+            haze_density: 0.020,
+            sun: Color::srgb(1.0, 0.97, 0.92),
+            lux: 11500.0,
+            sky: 1000.0,
+            land: "land_engine",
+            liquid: Liquid::None,
+            props: &[("bg_gears", 9, -15.0, (0.7, 1.2)), ("bg_pistons", 7, -14.8, (0.8, 1.1)), ("bg_lobe", 3, -13.8, (0.7, 1.0))],
+            clouds: 5,
+            mist: mist(0.60, 0.66, 0.74, 0.16),
+            motes: Glow::Signal,
+        },
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GlobalAmbientLight::NONE)
@@ -179,7 +276,6 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Shake>()
         .init_resource::<Theme>()
         .add_systems(Startup, setup)
-        .add_systems(OnExit(Screen::Loading), backdrop)
         .add_systems(
             Update,
             (toggle_quality, apply_quality, retheme, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
@@ -295,13 +391,9 @@ struct Drift {
 #[derive(Component)]
 struct Backdrop;
 
-fn backdrop(mut commands: Commands, art: Res<Art>, mut meshes: ResMut<Assets<Mesh>>, theme: Res<Theme>) {
-    build_backdrop(&mut commands, &art, &mut meshes, *theme);
-}
-
 fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, theme: Theme) {
     let look = look(theme);
-    let mut rng = fastrand::Rng::with_seed(40 + theme.0 as u64);
+    let mut rng = fastrand::Rng::with_seed(40 + theme.1 as u64 + if theme.0 == World::Bionic { 50 } else { 0 });
     // The ground: strips that join seamlessly, all moving at one speed with
     // everything that stands on them.
     const STRIPS: usize = 3;
@@ -321,6 +413,7 @@ fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>,
         Liquid::Reef => Some((art.reef.clone(), 3.2)),
         Liquid::Bog => Some((art.bog.clone(), 0.15)),
         Liquid::Magma => Some((art.magma.clone(), 0.0)),
+        Liquid::Serum => Some((art.serum.clone(), 0.0)),
     };
     if let Some((mat, level)) = surface {
         let plane = Plane3d::new(Vec3::Z, vec2(48.0, 40.0)).mesh().build().with_generated_tangents();
@@ -406,16 +499,19 @@ fn retheme(
     let (mut fog, mut sky) = cam.into_inner();
     fog.color = look.fog;
     sky.intensity = look.sky;
+    let machine = theme.0 == World::Bionic;
+    sky.environment_map = if machine { art.hall.clone() } else { art.studio.clone() };
+    if machine {
+        art.tune(&mut mats, theme.1);
+    }
     clear.0 = look.fog;
     if let Some(mut m) = mats.get_mut(&art.cloud) {
         m.base_color = look.mist;
     }
     sun.color = look.sun;
     sun.illuminance = look.lux;
-    if worn.is_some() {
-        old.iter().for_each(|e| commands.entity(e).despawn());
-        build_backdrop(&mut commands, &art, &mut meshes, *theme);
-    }
+    old.iter().for_each(|e| commands.entity(e).despawn());
+    build_backdrop(&mut commands, &art, &mut meshes, *theme);
     *worn = Some(*theme);
 }
 
@@ -442,6 +538,7 @@ fn flow(clock: Res<Clock>, run: Option<Res<Run>>, art: Res<Art>, theme: Res<Them
         Liquid::Reef => (&art.reef, 3.0),
         Liquid::Bog => (&art.bog, 3.0),
         Liquid::Magma => (&art.magma, 6.0),
+        Liquid::Serum => (&art.serum, 3.0),
     };
     // The plane is 80 units across and its texture repeats `scale` times.
     *at = (*at + run.map_or(1.6, |r| r.scroll_speed.max(1.4)) * clock.dt * scale / 80.0).fract();

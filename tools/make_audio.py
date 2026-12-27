@@ -789,7 +789,402 @@ def sfx():
     fx("dare", fade(noise(0.24, 900, 5200) * sweep_by + 0.55 * np.sin(sweep(520 + 620 * t / 0.24)) * np.exp(-((t - 0.10) * 17) ** 2) * (0.8 + 0.2 * np.sin(2 * np.pi * 38 * t)), 0.004, 0.05), peak=0.7)
 
 
-ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_lava, shop)
+# --- the bionic world -------------------------------------------------------------
+# No swing, no breaks: everything falls on the grid, and what lives in there has to follow.
+
+def anvil(f=310, k=9.0, d=0.5):
+    """Plate struck with plate."""
+    t = tt(d)
+    x = sum(np.sin(2 * np.pi * f * r * t + r) * g * np.exp(-t * k * q) for r, g, q in ((1, 1, 1), (1.47, 0.8, 1.3), (2.09, 0.7, 1.5), (2.56, 0.5, 2.2), (3.93, 0.45, 3), (6.21, 0.3, 5)))
+    return fade(np.tanh(0.8 * x + 0.9 * band(rng.standard_normal(len(t)), 1800, 9000) * np.exp(-t * 130)), 0.0005, 0.03)
+
+
+def relay(f=2900):
+    """A contact closes, and opens again."""
+    t = tt(0.05)
+    hit = lambda at, g: np.where(t >= at, np.exp(-np.maximum(t - at, 0) * 420), 0) * g
+    return fade(band(rng.standard_normal(len(t)), f * 0.6, f * 2.4) * (hit(0, 1) + hit(0.017, 0.55)) * 2.2, 0.0005)
+
+
+def press(d=0.42):
+    """A piston comes down, and lets its air out."""
+    t = tt(d)
+    return fade(np.tanh(2.4 * np.sin(sweep(38 + 90 * np.exp(-t * 30))) * np.exp(-t * 11)) + 0.5 * band(rng.standard_normal(len(t)), 1400, 6500) * np.exp(-np.maximum(t - 0.09, 0) * 13) * (t > 0.09), 0.001, 0.04)
+
+
+def motor(note, d, bite=1.0):
+    """A bass without a finger on it: two oscillators, one bent by the other, cut off square."""
+    t = tt(d)
+    f = hz(note)
+    x = np.sin(2 * np.pi * f * t + (1.0 + 2.6 * bite * np.exp(-t * 18)) * np.sin(2 * np.pi * f * 2 * t)) + 0.5 * np.sin(np.pi * f * 2 * t)
+    return fade(np.tanh(1.7 * x), 0.002, 0.012)
+
+
+def cell(note, d=0.3, index=2.2):
+    """A struck reed of glass and wire: the voice of the machine's own melodies."""
+    t = tt(d)
+    f = hz(note)
+    return fade(np.sin(2 * np.pi * f * t + index * np.exp(-t * 9) * np.sin(2 * np.pi * f * 3.5 * t)) * np.exp(-t * 5.5), 0.001, 0.02) * 0.8
+
+
+def everyone(notes, d, vowel="ah"):
+    """All of them on one vowel, cut off as if by a switch."""
+    x = sum(throat(n + o + c, d, vowel) * g for n in notes for o, g in ((0, 1), (-12, 0.8)) for c in (-0.09, 0.0, 0.08)) / len(notes)
+    t = tt(d)
+    return fade(np.tanh(0.7 * x[:len(t)] * (0.80 + 0.20 * np.sign(np.sin(2 * np.pi * 32 * t)))), 0.02, 0.012) * 0.8
+
+
+def siren(a, b, d):
+    """A servo that turns from one place to another."""
+    t = tt(d)
+    f = hz(a) * (hz(b) / hz(a)) ** (0.5 - 0.5 * np.cos(np.pi * np.clip(t / d * 1.25, 0, 1)))
+    return fade(saw_bank(f, d, 2600, 0.8, (-6, 6), True), 0.02, 0.05) * 0.6
+
+
+def march(s, b, k="x...x...x...x...", c="....x.......x...", r="x.x.x.x.x.x.x.x.", a="", p="", f=310):
+    """Kick, clap of plate, relays, anvil and press, each with a pattern of its own."""
+    for pat, make, gain in ((k, kick, 0.95), (c, snap, 0.85), (r, relay, 0.40), (a, lambda: anvil(f), 0.42), (p, press, 0.80)):
+        for i, x in enumerate(pat):
+            if x in "xo":
+                s.put("drums", b, i, make(), gain * (1 if x == "x" else 0.4))
+
+
+def title_bionic():
+    """The melody of the title, counted in: the same notes, none of them late, and a crowd that knows only one of them."""
+    s = Song(108, 16, 0.0)
+    hook = [(0, 74, 2), (3, 77, 1), (4, 76, 2), (7, 72, 1), (10, 69, 3), (14, 70, 1)]
+    for b in range(16):
+        root = (38, 38, 38, 34)[b % 4]
+        for i in range(16):
+            s.put("bass", b, i, motor(root + (12 if i % 4 == 2 else 0), s.step * 0.8, 0.4 + 0.6 * (i % 4 == 0)), 0.85 if i % 4 else 1.0)
+        if b >= 2:
+            march(s, b, "x...x...x...x..." if b % 8 != 7 else "x...x...x.x.xxxx", "....x.......x..." if b >= 4 else "", a="......x.......x." if b % 2 else "", p="x..............." if b % 4 == 0 else "")
+        else:
+            march(s, b, "x.......x.......", "", "x...x...x...x...")
+        if b % 4 == 0 and b >= 4:
+            s.put("stab", b, 0, everyone((62,), 14 * s.step), 0.9)
+        if b % 4 == 2 and b >= 4:
+            s.put("stab", b, 0, everyone((62, 65), 6 * s.step, "oh"), 0.8)
+            s.put("stab", b, 8, everyone((58, 65), 6 * s.step, "oh"), 0.8)
+        if b >= 6:
+            s.line("lead", b, hook if b % 2 == 0 else [(n[0], n[1] - (5 if n[0] > 6 else 0), n[2]) for n in hook], lambda n, d: cell(n, max(0.3, d * 1.5)), 0.95)
+        if b in (3, 11):
+            s.put("lead", b, 8, siren(62, 74, 8 * s.step), 0.5)
+    s.save("music_title_bionic", {"stab": 0.36, "lead": 0.33})
+
+
+def skin():
+    """The Plated Skin: a march across a hull, E minor. Under it, something still hums to itself."""
+    s = Song(112, 24, 0.0)
+    ch = [(64, 67, 71), (64, 67, 71), (60, 64, 67), (62, 66, 69)]
+    roots = (40, 40, 36, 38)
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        march(s, b, "x...x...x...x..." if c != 3 else "x...x...x..xx.x.", "....x.......x...", "x.xxx.xxx.xxx.xx" if sec else "x.x.x.x.x.x.x.x.", "..........x....." if b % 2 else "......x.........", "x..............." if b % 4 == 0 else "")
+        s.line("bass", b, [(i, roots[c] + o, 0.85, 0.5 + 0.5 * (i % 4 == 0)) for i, o in ((0, 0), (2, 0), (3, 12), (4, 0), (6, 0), (7, 10), (8, 0), (10, 0), (11, 12), (12, 7), (14, 10), (15, 12))], motor)
+        if sec != 1 and b >= 2:
+            for st in (0, 6) if b % 2 else (0, 6, 12):
+                s.put("stab", b, st, stab(ch[c], 0.20, 2600), 0.7)
+        if sec == 1:
+            s.put("stab", b, 0, everyone((ch[c][0], ch[c][2]), 15 * s.step, "oh"), 0.75)
+        if sec != 0:
+            s.line("lead", b, [(0, 76, 3), (4, 79, 1), (6, 78, 1), (8, 76, 3), (12, 71, 3)] if b % 2 == 0 else [(0, 74, 3), (4, 72, 1), (6, 71, 1), (8, 72, 5)], lambda n, d: cell(n, d * 1.6), 0.9)
+        elif b >= 2:
+            for i in range(0, 16, 2):
+                s.put("lead", b, i, cell(ch[c][(i // 2 + b) % 3] + 12, 0.16, 1.2), 0.4)
+    s.save("music_skin")
+
+
+def mains():
+    """The Red Mains: pumps that push in threes against the four of the floor. A minor with a flat second."""
+    s = Song(118, 24, 0.0)
+    roots = (33, 33, 34, 31)
+    ch = [(57, 60, 64), (57, 60, 64), (58, 62, 65), (55, 58, 62)]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        march(s, b, "x...x...x...x...", "....x.......x..x" if c == 3 else "....x.......x...", "..x...x...x...x.", "", "x.....x.....x..." if b % 2 == 0 else "..x.....x.....x.")
+        s.line("bass", b, [(i, roots[c] + (12 if i % 6 == 3 else 0), 1.4, 1.0 if i % 6 == 0 else 0.4) for i in range(0, 16, 3)] + [(14, roots[c] + 7, 1.2, 0.5)], motor, 1.05)
+        for i in range(16):                                         # the flow
+            if (i + b * 16) % 3 != 1:
+                s.put("lead", b, i, drip(ch[c][(i + b * 16) % 3] + 24, 0.14), 0.30 if sec != 1 else 0.5)
+        if sec >= 1:
+            s.line("stab", b, [[(0, 69, 5), (6, 70, 5), (12, 67, 4)], [(0, 64, 11), (12, 65, 3)], [(0, 65, 5), (6, 62, 5), (12, 70, 4)], [(0, 69, 14)]][c], conch, 0.75)
+        if sec != 1 and b >= 2:
+            for st in (4, 12):
+                s.put("stab", b, st, stab(ch[c], 0.24, 3000), 0.7)
+        if c == 3:
+            s.put("lead", b, 8, siren(69, 57, 8 * s.step), 0.45)
+    s.save("music_mains", {"bass": 0.46})
+
+
+def cradle():
+    """The Cradles: a lullaby from a box that nobody winds up. F sharp minor, slow, a little too even."""
+    s = Song(96, 20, 0.0)
+    song = [[(0, 78, 3), (4, 81, 1), (6, 80, 1), (8, 78, 3), (12, 73, 3)], [(0, 74, 3), (4, 76, 1), (6, 74, 1), (8, 73, 6)], [(0, 71, 3), (4, 74, 1), (6, 73, 1), (8, 71, 3), (12, 69, 3)], [(0, 68, 5), (6, 69, 1), (8, 66, 7)]]
+    ch = [(54, 57, 61), (50, 54, 57), (47, 50, 54), (49, 53, 56)]
+    for b in range(20):
+        c, sec = b % 4, b // 4
+        march(s, b, "x.......x......." if sec % 2 == 0 else "x.....x.x.......", "........x......." if sec else "", "x...x...x...x..." if sec < 2 else "x.x.x.x.x.x.x.x.", "", "x..............." if b % 2 == 0 else "")
+        s.put("bass", b, 0, motor(ch[c][0] - 12, 6 * s.step, 0.2), 0.9)
+        s.put("bass", b, 8, motor(ch[c][0] - 12, 3 * s.step, 0.2), 0.8)
+        s.put("bass", b, 12, motor(ch[c][2] - 24, 3 * s.step, 0.2), 0.7)
+        s.put("stab", b, 0, pad(ch[c], 15.5 * s.step) if sec % 2 == 0 else everyone(ch[c][:2], 15 * s.step, "oh"), 0.7)
+        if b >= 2:
+            s.line("lead", b, song[c], lambda n, d: chime(n, max(0.7, d * 2.2)), 1.0)
+        for i in range(0, 16, 2):
+            s.put("lead", b, i, cell(ch[c][(i // 2) % 3] + 24, 0.12, 0.8), 0.28)
+    heartbeat(s, (0, 1, 8, 9), 0.6)
+    s.save("music_cradle", {"lead": 0.40, "stab": 0.26}, ("lead", 6, 0.36))
+
+
+def works():
+    """The Bone Works: anvils in canon over a hammer that never rests. C minor."""
+    s = Song(124, 24, 0.0)
+    roots = (36, 36, 39, 34)
+    ch = [(60, 63, 67), (60, 63, 67), (63, 67, 70), (58, 62, 65)]
+    beats = ("x..x..x...x.x...", "..x..x..x..x..x.", "x.x...x..x..x..x")
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        march(s, b, "x...x...x...x..." if c != 3 else "x...x.x.x...x.xx", "....x.......x...", "x.x.x.x.x.x.x.x.", beats[(b + sec) % 3], "x.......x......." if sec else "x...............", f=(262, 311, 392)[c % 3])
+        for i, x in enumerate(beats[(b + sec + 1) % 3]):
+            if x == "x" and sec:
+                s.put("drums", b, i, anvil((466, 523, 622)[(i + b) % 3], 16, 0.3), 0.26)
+        s.line("bass", b, [(0, roots[c], 1.8), (2, roots[c], 0.8), (4, roots[c] + 12, 0.8), (6, roots[c], 1.5), (8, roots[c], 0.8), (10, roots[c] + 1, 1.2), (12, roots[c] + 12, 0.8), (14, roots[c] + 10, 1.2)], growl, 1.0)
+        if b >= 2 and sec != 1:
+            for st in (0, 3, 6):
+                s.put("stab", b, st, stab(ch[c], 0.22, 3600), 0.8)
+        if sec == 1:
+            s.put("stab", b, 0, everyone((ch[c][0],), 3 * s.step), 0.95)
+            s.put("stab", b, 4, everyone((ch[c][0],), 3 * s.step), 0.95)
+            s.put("stab", b, 8, everyone((ch[c][2],), 7 * s.step), 0.95)
+        if sec >= 1:
+            s.line("lead", b, [(0, 72, 2), (3, 75, 1), (5, 79, 2), (8, 78, 3), (12, 75, 3)] if b % 2 == 0 else [(0, 74, 2), (3, 72, 1), (5, 70, 2), (8, 72, 6)], thick, 0.75)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.5)
+    s.save("music_works", {"drums": 0.66})
+
+
+def mind():
+    """The Quiet Mind: one thought in sevens, turned over until it is smooth. B flat minor and a lot of room."""
+    s = Song(100, 28, 0.0)
+    thought = (70, 77, 73, 80, 77, 72, 75)
+    ch = [(58, 61, 65), (54, 58, 61), (56, 60, 63), (53, 56, 60)]
+    for b in range(28):
+        c, sec = (b // 2) % 4, b // 7
+        march(s, b, "x.......x......." if b % 2 == 0 else "x.....x...x.....", "........x......." if sec else "", "..x...x...x...x.", "", "")
+        s.put("bass", b, 0, motor(ch[c][0] - 24, 7 * s.step, 0.3), 1.0)
+        s.put("bass", b, 10, motor(ch[c][0] - 24 + (12 if b % 2 else 7), 4 * s.step, 0.3), 0.8)
+        for i in range(16):                                         # seven against sixteen comes round after seven bars
+            j = (b * 16 + i) % 7
+            s.put("lead", b, i, cell(thought[j] - (12 if sec % 2 else 0), 0.30, 1.0 + 0.8 * (j == 0)), 0.62 if j == 0 else 0.34)
+        if b % 2 == 0:
+            s.put("stab", b, 0, glass(ch[c][2] + 24, 30 * s.step), 0.55)
+            s.put("stab", b, 0, choir(ch[c], 28 * s.step, "oh"), 0.75 if sec else 0.5)
+        if sec in (1, 3) and b % 2:
+            s.put("stab", b, 8, everyone((ch[c][0],), 4 * s.step), 0.8)
+    s.save("music_mind", {"stab": 0.34, "lead": 0.33}, ("lead", 7, 0.42))
+
+
+def engine():
+    """The Engine Heart: the clock, seen from inside. D minor, and the melody of the title as a memory."""
+    s = Song(130, 32, 0.0)
+    roots = (38, 38, 34, 36)
+    ch = [(62, 65, 69), (62, 65, 69), (58, 62, 65), (60, 64, 67)]
+    hook = [(0, 74, 2), (3, 77, 1), (4, 76, 2), (7, 72, 1), (10, 69, 3), (14, 70, 1)]
+    for b in range(32):
+        c, sec = b % 4, b // 8
+        march(s, b, "x...x...x...x..." if c != 3 else "x...x...x...xx.x", "....x.......x...", "xoxoxoxoxoxoxoxo", "....x.......x..." if sec % 2 else "", "x..............." if b % 2 == 0 else "", f=587)
+        for i in range(16):
+            s.put("bass", b, i, motor(roots[c] + (0, 0, 12, 0, 7, 0, 12, 10)[i % 8], s.step * 0.75, 1.0 if i % 4 == 0 else 0.45), 0.85)
+        if sec in (1, 3):
+            for st in (0, 3, 6, 10):
+                s.put("stab", b, st, stab(ch[c], 0.18, 3800), 0.75)
+        elif b >= 2:
+            s.put("stab", b, 0, everyone(ch[c][:2], 7 * s.step), 0.75)
+            s.put("stab", b, 8, everyone(ch[c][1:], 7 * s.step), 0.75)
+        if sec >= 1:
+            up = 0 if sec < 3 else 12
+            s.line("lead", b, hook if b % 2 == 0 else [(n[0], n[1] - (5 if n[0] > 6 else 0), n[2]) for n in hook], lambda n, d: cell(n + up, max(0.25, d * 1.4), 2.8), 0.85)
+    for b in (8, 16, 24):
+        s.put("drums", b, 0, crash(), 0.5)
+    heartbeat(s, range(8), 0.6)
+    s.save("music_engine", {"bass": 0.44})
+
+
+def boss_skin():
+    """The Unblinking: it sweeps the hull with a light, and the light has a pitch. E minor, pressing."""
+    s = Song(134, 24, 0.0)
+    roots = (40, 41, 40, 38)
+    ch = [(64, 67, 71), (65, 69, 72), (64, 67, 71), (62, 66, 69)]
+    theme = [[(0, 76, 2), (2, 77, 1), (4, 76, 2), (7, 71, 1), (8, 79, 4), (12, 77, 3)], [(0, 76, 2), (3, 74, 1), (4, 72, 2), (7, 74, 1), (8, 71, 7)]]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        march(s, b, "x...x...x...x..." if b % 8 != 7 else "x...x...x.x.xxxx", "....x..o....x.o.", "xoxoxoxoxoxoxoxo", "x..x..x....x..x." if b % 2 else "..x..x....x..x..", "x.......x.......")
+        for i in range(16):
+            s.put("bass", b, i, motor(roots[c] + (12 if i in (3, 6, 11, 14) else 0), s.step * 0.8, 1.2 if i % 4 == 0 else 0.6), 0.9)
+        for st in (0, 6, 11)[: 2 + b % 2]:
+            s.put("stab", b, st, stab(ch[c], 0.26, 4200), 0.8)
+        if b % 2 == 0:
+            s.put("lead", b, 0, siren(64, 76, 16 * s.step), 0.34)
+            s.put("lead", b + 1, 0, siren(76, 64, 16 * s.step), 0.34)
+        if b >= 2 and sec != 1:
+            s.line("lead", b, theme[b % 2], lambda n, d: acid(n, d, 2200), 0.62)
+        if sec == 1:
+            s.put("stab", b, 0, everyone((ch[c][0], ch[c][2]), 7 * s.step), 0.9)
+            s.line("lead", b, theme[b % 2], lambda n, d: cell(n + 12, d * 1.4, 3), 0.8)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_skin", {"lead": 0.33})
+
+
+def boss_mains():
+    """The Siphon: six strokes to the bar, and each takes a little more than it gives. A minor, B flat always near."""
+    s = Song(128, 24, 0.0)
+    roots = (33, 34, 33, 29)
+    ch = [(57, 60, 64), (58, 62, 65), (57, 60, 64), (53, 57, 60)]
+    theme = [[(0, 69, 5), (6, 70, 2), (8, 69, 2), (10, 64, 5)], [(0, 65, 5), (6, 62, 2), (8, 65, 7)], [(0, 72, 5), (6, 70, 2), (8, 69, 2), (10, 76, 5)], [(0, 72, 3), (4, 69, 3), (8, 65, 7)]]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        hold = b in (8, 9)                                          # it breathes in
+        march(s, b, "x.....x.....x..." if hold else "x..x..x..x..x.x.", "" if hold else "....x.......x..o", "x.xx.xx.xx.xx.x.", "", "x.....x.....x..." if b % 2 == 0 else "..x.....x.....x.")
+        for i, (st, f) in enumerate(((0, 72), (3, 96), (6, 72), (9, 110), (12, 84), (14, 128))):
+            s.put("drums", b, st, tom(f), 0.55)
+        s.line("bass", b, [(i, roots[c] + (12 if i % 6 == 3 else 0), 2.4) for i in range(0, 16, 3)], growl, 1.05)
+        if not hold:
+            for st in (0, 6, 12)[: 2 + b % 2]:
+                s.put("stab", b, st, stab(ch[c], 0.26, 3800), 0.8)
+        if b >= 2:
+            s.line("stab", b, theme[c], conch, 0.85 if sec != 1 else 0.6)
+        if sec == 1:
+            s.put("stab", b, 0, everyone(ch[c][:2], 14 * s.step, "oh"), 0.7)
+        for i in range(0, 16, 3):
+            s.put("lead", b, i, drip(ch[c][i % 2 + 1] + 24, 0.18), 0.55)
+        if c == 3:
+            s.put("lead", b, 4, siren(81, 57, 12 * s.step), 0.5)
+    for b in (0, 10, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_mains", {"stab": 0.38})
+
+
+def boss_cradle():
+    """The Midwife: the lullaby again, with the door locked. F sharp minor, twice as fast."""
+    s = Song(140, 24, 0.0)
+    song = [[(0, 78, 2), (3, 81, 1), (4, 80, 2), (7, 78, 1), (8, 73, 4), (12, 78, 3)], [(0, 74, 2), (3, 76, 1), (4, 74, 2), (7, 73, 1), (8, 69, 7)], [(0, 71, 2), (3, 74, 1), (4, 73, 2), (7, 71, 1), (8, 69, 4), (12, 71, 3)], [(0, 68, 3), (4, 71, 3), (8, 73, 7)]]
+    ch = [(54, 57, 61), (50, 54, 57), (47, 50, 54), (49, 53, 56)]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        march(s, b, "x...x...x...x..." if sec != 1 else "x.....x...x.....", "....x.......x..." if c != 3 else "....x..x..x.xoxx", "xoxxxoxxxoxxxoxx", "......x.......x.", "x..............." if b % 2 == 0 else "", f=740)
+        for i in range(0, 16, 1 if sec == 2 else 2):
+            s.put("bass", b, i, motor(ch[c][0] - 12 + (0, 0, 12, 0)[(i // 2) % 4], s.step * (0.8 if sec == 2 else 1.5), 0.9 if i % 4 == 0 else 0.5), 0.9)
+        for st in (0, 3, 6, 11)[: 3 + b % 2]:
+            s.put("stab", b, st, stab([n + 12 for n in ch[c]], 0.20, 4200), 0.72)
+        if b >= 2:
+            s.line("lead", b, song[c], (lambda n, d: chime(n, max(0.5, d * 1.8))) if sec == 1 else (lambda n, d: thick(n, d * 1.1)), 1.0)
+        if sec == 1:
+            s.put("stab", b, 0, everyone(ch[c][:2], 15 * s.step, "oh"), 0.85)
+        elif c == 3:
+            for st in (8, 10, 12, 14):
+                s.put("stab", b, st, everyone((61,), 1.6 * s.step, "eh"), 0.8)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_cradle", {"lead": 0.40})
+
+
+def boss_works():
+    """The Millwheel: it turns, everything else gives way. A hammer on every beat and anvils between, C minor."""
+    s = Song(122, 24, 0.0)
+    roots = (36, 37, 36, 34)
+    ch = [(60, 63, 67), (61, 65, 68), (60, 63, 67), (58, 62, 65)]
+    theme = [[(0, 72, 3), (3, 75, 3), (6, 73, 2), (8, 72, 7)], [(0, 73, 3), (3, 77, 3), (6, 75, 2), (8, 73, 4), (12, 70, 3)], [(0, 72, 3), (3, 75, 3), (6, 79, 2), (8, 78, 7)], [(0, 77, 3), (3, 75, 3), (6, 73, 2), (8, 70, 7)]]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        march(s, b, "x...x...x...x...", "....x.......x...", "", "..x.x.x...x.x.x." if b % 2 else "x.x...x.x.x...x.", "x...x...x...x...", f=(262, 277, 311, 233)[c])
+        for i, x in enumerate("..xx..x..xx...x."):
+            if x == "x":
+                s.put("drums", b, i, anvil((523, 622, 784)[(i + b) % 3], 18, 0.25), 0.30)
+        s.line("bass", b, [(0, roots[c] - 12, 3.5), (4, roots[c], 1.5), (6, roots[c], 1.5), (8, roots[c] - 12, 3.5), (12, roots[c] + 6, 1.5), (14, roots[c], 1.5)], growl, 1.1)
+        for st in (0, 8) if sec == 1 else (0, 3, 8, 11):
+            s.put("stab", b, st, stab(ch[c], 0.30, 3400), 0.85)
+        if b >= 2:
+            s.line("lead", b, theme[c], thick, 1.0)
+        if sec == 1:
+            for st in (0, 4, 8, 12):
+                s.put("stab", b, st, everyone((ch[c][0],), 3 * s.step), 1.0)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_works", {"drums": 0.68, "lead": 0.40})
+
+
+def boss_mind():
+    """The Choir: a thousand mouths and one word. The word is long, short, short, long. B flat minor."""
+    s = Song(116, 24, 0.0)
+    roots = (34, 30, 35, 29)
+    ch = [(58, 61, 65), (54, 58, 61), (59, 62, 66), (53, 57, 60)]
+    top = [(70, 73), (66, 70), (71, 74), (69, 72)]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        march(s, b, "x...x...x...x..." if sec else "x.....x...x.....", "....x.......x..." if b >= 2 else "", "x.xxx.xxx.xxx.xx", "", "x..............." if b % 2 == 0 else "")
+        s.line("bass", b, [(0, roots[c], 3), (4, roots[c], 1), (6, roots[c], 1), (8, roots[c], 3), (11, roots[c] + 12, 1), (12, roots[c] + 7, 1.5), (14, roots[c] + 12, 1.5)], motor, 1.05)
+        for st, ln in ((0, 4), (5, 1), (7, 1), (9, 5)):             # the word
+            s.put("stab", b, st, everyone(ch[c] if sec != 1 else ch[c][:1], ln * s.step, "ah" if b % 2 == 0 else "oh"), 1.0)
+        if b >= 2:
+            for st, n, ln in ((0, top[c][1], 4), (5, top[c][1], 1), (7, top[c][0], 1), (9, top[c][1] + (0 if b % 2 else 3), 6)):
+                s.put("lead", b, st, glass(n + 12, (ln + 1.5) * s.step), 0.9)
+                s.put("lead", b, st, cell(n, max(0.25, ln * s.step), 2.4), 0.75)
+        if sec == 2:
+            for i in range(16):
+                s.put("lead", b, i, cell(ch[c][(i * 7) % 3] + 24, 0.12, 1.0), 0.32)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_mind", {"stab": 0.42, "lead": 0.32}, ("lead", 3, 0.30))
+
+
+def boss_engine():
+    """The Metronome: it decides when you beat. D minor, one tick for every step, and now and then it stops to see who goes on."""
+    s = Song(144, 32, 0.0)
+    roots = (38, 39, 38, 34)
+    ch = [(62, 65, 69), (63, 67, 70), (62, 65, 69), (58, 62, 65)]
+    theme = [[(0, 74, 2), (3, 77, 1), (4, 76, 2), (7, 72, 1), (8, 81, 4), (12, 79, 3)], [(0, 75, 2), (3, 79, 1), (4, 77, 2), (7, 75, 1), (8, 70, 7)],
+             [(0, 74, 2), (3, 77, 1), (4, 76, 2), (7, 72, 1), (8, 69, 4), (12, 74, 3)], [(0, 77, 3), (4, 74, 3), (8, 70, 3), (12, 73, 3)]]
+    for b in range(32):
+        c, sec = b % 4, b // 8
+        still = b in (16, 17)                                       # only the tick is left, and a heart
+        if still:
+            march(s, b, "", "", "x...x...x...x...", "x.......x.......", "", f=880)
+            heartbeat(s, (b,), 1.0)
+            continue
+        march(s, b, "x...x...x...x..." if b % 8 != 7 else "x.x.x.x.xxx.xxxx", "....x..o....x..o", "xxxxxxxxxxxxxxxx", "x.......x......." if b % 2 else "....x.......x...", "x.......x.......", f=587)
+        for i in range(16):
+            s.put("bass", b, i, motor(roots[c] + (0, 0, 12, 0, 0, 12, 0, 7)[i % 8], s.step * 0.8, 1.3 if i % 4 == 0 else 0.7), 0.95)
+        for st in (0, 3, 6, 8, 11, 14)[:: 1 if sec % 2 else 2]:
+            s.put("stab", b, st, stab(ch[c], 0.20, 4600), 0.78)
+        if b >= 2:
+            s.line("lead", b, theme[c], (lambda n, d: cell(n, max(0.3, d * 1.5), 3.2)) if sec % 2 else (lambda n, d: acid(n, d, 2600)), 0.8)
+        if sec in (1, 3):
+            s.put("stab", b, 0, everyone(ch[c][:2], 3 * s.step), 0.9)
+            s.put("stab", b, 8, everyone(ch[c][1:], 3 * s.step), 0.9)
+    for b in (0, 8, 18, 24):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_engine", {"lead": 0.32})
+
+
+def machine_sfx():
+    """What only the bionic world needs."""
+    # The one that kept the time is gone: a wire snaps, and what hung on it runs down.
+    t = tt(0.9)
+    wire = sum(np.sin(sweep(f * (1 + 1.4 * np.exp(-t * 40)) * np.exp(-t * 0.5))) * g for f, g in ((620, 1), (934, 0.7), (1511, 0.5), (2380, 0.3))) * np.exp(-t * 8)
+    down = saw_bank(np.maximum(40, 330 * np.exp(-t * 3.6)), 0.9, 1500, 0.8) * np.exp(-t * 3.2) * np.minimum(t / 0.05, 1)
+    write("sfx_cut", fade(np.tanh(1.3 * (wire + 0.7 * down + 1.2 * band(rng.standard_normal(len(t)), 1500, 9000) * np.exp(-t * 90))), 0.0008, 0.1))
+    # The world turns over on the title screen.
+    x = np.zeros(int(0.9 * SR))
+    for at, clip, g in ((0.0, relay(2400), 0.8), (0.05, press(0.5), 1.0), (0.09, anvil(196, 6, 0.75), 0.6), (0.14, chime(62, 0.7), 0.5)):
+        i = int(at * SR)
+        x[i:i + len(clip)] += clip[: len(x) - i] * g
+    write("sfx_turn", fade(x, 0.001, 0.1))
+
+
+ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_lava, shop,
+       machine_sfx, title_bionic, skin, mains, cradle, works, mind, engine, boss_skin, boss_mains, boss_cradle, boss_works, boss_mind, boss_engine)
 asked = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 for make in ALL:
     if not asked or make.__name__ in asked:

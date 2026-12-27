@@ -9,9 +9,10 @@ use crate::{
     Options,
     design::{Item, Loadout},
     settings::Settings,
+    world::World,
 };
 
-/// Says `assets/audio/voice/<name>.flac`. A new line cuts off the one before.
+/// Says `<name>.flac`, in the voice of the world the player is in. A new line cuts off the one before.
 #[derive(Message, Clone, PartialEq, Debug)]
 pub struct Say(pub String);
 
@@ -34,6 +35,12 @@ impl Say {
     }
 }
 
+/// The living world has an announcer. In the bionic one the machine speaks, with everybody in it.
+fn recording(world: World, line: &str) -> String {
+    let who = if world == World::Living { "" } else { "unison/" };
+    format!("audio/voice/{who}{line}.flac")
+}
+
 /// The line being spoken. The music steps back while there is one.
 #[derive(Component)]
 pub struct Speaking;
@@ -52,7 +59,7 @@ fn speak(mut commands: Commands, server: Res<AssetServer>, settings: Res<Setting
     old.iter().for_each(|e| commands.entity(e).despawn());
     commands.spawn((
         Speaking,
-        AudioPlayer::new(server.load(format!("audio/voice/{line}.flac"))),
+        AudioPlayer::new(server.load(recording(settings.world, line))),
         PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(LOUD * settings.voice as f32 / crate::audio::USUAL), ..default() },
     ));
 }
@@ -60,12 +67,13 @@ fn speak(mut commands: Commands, server: Res<AssetServer>, settings: Res<Setting
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::design::{GIFTS, ITEMS, levels};
+    use crate::design::{GIFTS, ITEMS};
 
     #[test]
     fn every_line_is_recorded() {
-        let mut lines = vec![Say("air".into()), Say("shield".into()), Say("overheat".into())];
-        for level in 0..levels().len() {
+        let mut lines = vec![Say("world".into()), Say("air".into()), Say("shield".into()), Say("overheat".into())];
+        assert!(World::ALL.iter().all(|w| w.levels().len() == 6));
+        for level in 0..6 {
             lines.extend([Say::region(level), Say::guardian(level), Say::boss(level)]);
         }
         lines.push(Say("gift".into()));
@@ -81,9 +89,9 @@ mod tests {
                 lines.push(Say::upgrade(item, now));
             }
         }
-        for Say(line) in lines {
-            let path = format!("{}/assets/audio/voice/{line}.flac", env!("CARGO_MANIFEST_DIR"));
-            assert!(std::path::Path::new(&path).exists(), "nobody says {line}: run tools/make_voice.py");
+        for (Say(line), world) in lines.iter().flat_map(|l| World::ALL.map(|w| (l, w))) {
+            let path = format!("{}/assets/{}", env!("CARGO_MANIFEST_DIR"), recording(world, line));
+            assert!(std::path::Path::new(&path).exists(), "nobody says {line} in {}: run tools/make_voice.py", world.words().name);
         }
     }
 }

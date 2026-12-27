@@ -5,6 +5,8 @@ use bevy::{
     prelude::Component,
 };
 
+use crate::world::World;
+
 /// Half-extents of the playfield in world units. A 16:9 window shows 23.1 to each side.
 pub const HALF_W: f32 = 22.0;
 pub const HALF_H: f32 = 13.0;
@@ -119,6 +121,13 @@ impl Kind {
             "dart" => Kind::Dart,
             "puffball" => Kind::Puffball,
             "gourd" => Kind::Gourd,
+            // The same behaviour in the bionic world, under the names it has there.
+            "mite" => Kind::Spore,
+            "wiremoth" => Kind::Moth,
+            "suture" => Kind::Dangler,
+            "lancet" => Kind::Dart,
+            "node" => Kind::Puffball,
+            "hauler" => Kind::Gourd,
             _ => return None,
         })
     }
@@ -148,12 +157,36 @@ pub enum Ammo {
     Clot,
     /// The heavy one that bursts.
     Seed,
+    // From here on: what the machines of the bionic world throw.
+    Filing,
+    Stitch,
+    Pulse,
+    Slug,
+    Arc,
+    Rivet,
+    Coolant,
+    Larva,
+    Slag,
+    Glyph,
+    Tooth,
+    Lens(usize),
+    Mote(usize),
+    Glance,
+    Dose,
+    Clamp,
+    Cog,
+    Word,
+    Tick,
+    /// Marks where the ship was, and bursts there.
+    Echo,
 }
 
 impl Ammo {
-    pub const MODELS: [&str; 20] = [
+    pub const MODELS: [&str; 40] = [
         "scale", "drop", "spore", "pip", "petal", "thorn", "toadstool", "jelly", "fang", "icicle",
         "cinder", "stamen", "bud", "trap", "gill", "pearl", "bone", "frost", "clot", "seed",
+        "filing", "stitch", "pulse", "slug", "arc", "rivet", "coolant", "larva", "slag", "glyph",
+        "tooth", "lens", "mote", "glance", "dose", "clamp", "cog", "word", "tick", "echo",
     ];
 
     pub fn model(self) -> &'static str {
@@ -178,13 +211,34 @@ impl Ammo {
             Ammo::Frost => "frost",
             Ammo::Clot => "clot",
             Ammo::Seed => "seed",
+            Ammo::Filing => "filing",
+            Ammo::Stitch => "stitch",
+            Ammo::Pulse => "pulse",
+            Ammo::Slug => "slug",
+            Ammo::Arc => "arc",
+            Ammo::Rivet => "rivet",
+            Ammo::Coolant => "coolant",
+            Ammo::Larva => "larva",
+            Ammo::Slag => "slag",
+            Ammo::Glyph => "glyph",
+            Ammo::Tooth => "tooth",
+            Ammo::Lens(_) => "lens",
+            Ammo::Mote(_) => "mote",
+            Ammo::Glance => "glance",
+            Ammo::Dose => "dose",
+            Ammo::Clamp => "clamp",
+            Ammo::Cog => "cog",
+            Ammo::Word => "word",
+            Ammo::Tick => "tick",
+            Ammo::Echo => "echo",
         }
     }
 
-    /// The region whose colour it takes on.
-    pub fn tinted(self) -> Option<usize> {
+    /// The world and the region whose colour it takes on.
+    pub fn tinted(self) -> Option<(World, usize)> {
         match self {
-            Ammo::Stamen(r) | Ammo::Bud(r) => Some(r),
+            Ammo::Stamen(r) | Ammo::Bud(r) => Some((World::Living, r)),
+            Ammo::Lens(r) | Ammo::Mote(r) => Some((World::Bionic, r)),
             _ => None,
         }
     }
@@ -201,6 +255,13 @@ impl Ammo {
             Ammo::Frost => Some(-2.5),
             Ammo::Clot => Some(1.2),
             Ammo::Seed => Some(4.0),
+            Ammo::Pulse => Some(1.0),
+            Ammo::Arc => Some(14.0),
+            Ammo::Glyph => Some(-2.0),
+            Ammo::Tooth => Some(6.0),
+            Ammo::Mote(_) => Some(3.0),
+            Ammo::Cog => Some(-6.0),
+            Ammo::Echo => Some(-3.0),
             _ => None,
         }
     }
@@ -211,6 +272,9 @@ impl Ammo {
             Ammo::Scale => (1.0, 11.0),
             Ammo::Drop => (0.25, 7.0),
             Ammo::Jelly => (0.45, 3.0),
+            Ammo::Larva => (0.50, 9.0),
+            // Machined, so they fly straight.
+            Ammo::Filing | Ammo::Slug | Ammo::Rivet | Ammo::Glance | Ammo::Dose | Ammo::Lens(_) | Ammo::Tick => (0.0, 0.0),
             _ => (0.55, 5.0),
         }
     }
@@ -1083,6 +1147,11 @@ pub fn line_crosses_box(a: Vec2, b: Vec2, center: Vec2, half: Vec2) -> bool {
 mod tests {
     use super::*;
 
+    /// The rules for levels hold in both worlds.
+    fn all_levels() -> Vec<Level> {
+        World::ALL.into_iter().flat_map(World::levels).collect()
+    }
+
     /// Stops ships and shots.
     fn is_block(c: Cell) -> bool {
         matches!(c, Cell::Wall | Cell::Turret | Cell::Gun)
@@ -1126,7 +1195,7 @@ mod tests {
 
     #[test]
     fn built_in_levels_parse_and_have_the_expected_beats() {
-        for l in levels() {
+        for l in all_levels() {
             let cues: Vec<Cue> = l.rows.iter().flat_map(|r| r.cues.clone()).collect();
             let at = |c: Cue| cues.iter().position(|x| *x == c);
             assert!(!l.title.is_empty());
@@ -1138,7 +1207,7 @@ mod tests {
 
     #[test]
     fn every_row_can_be_passed() {
-        for l in levels() {
+        for l in all_levels() {
             for (i, r) in l.rows.iter().enumerate() {
                 let open = r.cells.iter().any(|c| !is_block(*c));
                 assert!(open, "{} row {i} is sealed", l.title);
@@ -1150,7 +1219,7 @@ mod tests {
     #[test]
     fn no_lane_is_a_dead_end() {
         let solid = is_block;
-        for l in levels() {
+        for l in all_levels() {
             for (i, w) in l.rows.windows(2).enumerate() {
                 for c in 0..COLS {
                     if solid(w[0].cells[c]) {
@@ -1212,7 +1281,7 @@ mod tests {
     /// The field is wide, and none of it is there for decoration.
     #[test]
     fn levels_use_the_whole_width() {
-        for level in levels() {
+        for level in all_levels() {
             for c in 0..COLS {
                 assert!(level.rows.iter().any(|r| r.cells[c] != Cell::Open), "{}: nothing ever stands in column {c}", level.title);
             }
@@ -1227,7 +1296,7 @@ mod tests {
     /// Nobody should have to fight a boss through a wall.
     #[test]
     fn arenas_are_open() {
-        for level in levels() {
+        for level in all_levels() {
             for (i, row) in level.rows.iter().enumerate() {
                 if row.cues.iter().any(|c| matches!(c, Cue::Guardian | Cue::Boss)) {
                     let open = level.rows[i - 7..=i].iter().all(|r| r.cells.iter().all(|c| matches!(c, Cell::Open | Cell::Stash)));
@@ -1284,15 +1353,17 @@ mod tests {
             let big = [Kind::MawCore, Kind::CapCore, Kind::MawCore, Kind::HeartCore, Kind::CapCore, Kind::HeartCore][region];
             [Kind::Moth, Kind::Dangler, Kind::Puffball, Kind::Gourd, Kind::Bloom, Kind::Spitter, Kind::Matron, Kind::Bud, big]
         };
-        let mut seen: HashMap<Ammo, (Kind, usize)> = HashMap::new();
-        for region in 0..6 {
-            for kind in shooters(region) {
-                let ammo = kind.ammo(region).unwrap_or_else(|| panic!("{kind:?} throws nothing"));
-                assert!(Ammo::MODELS.contains(&ammo.model()));
-                // The common ones come in every region, and stay the same.
-                let common = kind.ammo(0) == kind.ammo(5);
-                let who = (kind, if common { 0 } else { region });
-                assert_eq!(*seen.entry(ammo).or_insert(who), who, "{ammo:?} is thrown by two");
+        let mut seen: HashMap<Ammo, (World, Kind, usize)> = HashMap::new();
+        for world in World::ALL {
+            for region in 0..6 {
+                for kind in shooters(region) {
+                    let ammo = world.ammo(kind, region).unwrap_or_else(|| panic!("{kind:?} throws nothing"));
+                    assert!(Ammo::MODELS.contains(&ammo.model()));
+                    // The common ones come in every region, and stay the same.
+                    let common = world.ammo(kind, 0) == world.ammo(kind, 5);
+                    let who = (world, kind, if common { 0 } else { region });
+                    assert_eq!(*seen.entry(ammo).or_insert(who), who, "{ammo:?} is thrown by two");
+                }
             }
         }
     }
@@ -1301,18 +1372,20 @@ mod tests {
     #[test]
     fn guns_are_fair() {
         let gun = |c: &Cell| matches!(c, Cell::Turret | Cell::Gun);
-        let mut before = 0;
-        for level in levels() {
-            for (i, row) in level.rows.iter().enumerate() {
-                for c in (0..COLS).filter(|c| gun(&row.cells[*c])) {
-                    assert!(matches!(level.rows[i - 1].cells[c], Cell::Open | Cell::Stash), "{} row {i} column {c}: no shot reaches this gun", level.title);
+        for world in World::ALL {
+            let mut before = 0;
+            for level in world.levels() {
+                for (i, row) in level.rows.iter().enumerate() {
+                    for c in (0..COLS).filter(|c| gun(&row.cells[*c])) {
+                        assert!(matches!(level.rows[i - 1].cells[c], Cell::Open | Cell::Stash), "{} row {i} column {c}: no shot reaches this gun", level.title);
+                    }
+                    let seen: usize = level.rows[i.saturating_sub(5)..=i].iter().map(|r| r.cells.iter().filter(|c| gun(c)).count()).sum();
+                    assert!(seen <= 6, "{} row {i}: {seen} guns on one screen", level.title);
                 }
-                let seen: usize = level.rows[i.saturating_sub(5)..=i].iter().map(|r| r.cells.iter().filter(|c| gun(c)).count()).sum();
-                assert!(seen <= 6, "{} row {i}: {seen} guns on one screen", level.title);
+                let spitters = level.rows.iter().flat_map(|r| r.cells).filter(|c| *c == Cell::Gun).count();
+                assert!(spitters >= before.max(6), "{}: only {spitters} spitters, fewer than before", level.title);
+                before = spitters;
             }
-            let spitters = level.rows.iter().flat_map(|r| r.cells).filter(|c| *c == Cell::Gun).count();
-            assert!(spitters >= before.max(6), "{}: only {spitters} spitters, fewer than before", level.title);
-            before = spitters;
         }
     }
 

@@ -7,6 +7,12 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Added
 
+- **A second world.** Left and right on the title screen, or a click, choose between the living world and the bionic one: a
+  machine that has grown through everything alive and makes it beat as one. It has six regions, six guardians, six bosses with
+  attacks of their own, its own enemies, shots, walls and music, and a high score table to itself. One of your wings is metal there.
+- **Enemies that act as one.** In the bionic world a wave hangs on glowing threads and fires together. Shoot the one in the ring,
+  and the others lose half their strength, tumble and stop firing.
+- **A voice for the machine.** In the bionic world the announcer is a woman with many others speaking in her.
 - **Risk pays.** Every shot that just misses you raises what points are worth, up to five times, and twice as fast while the
   shield is off. A hit ends it, and without near misses it fades. A violet corona around the ship shows how bold you are.
 - **Gifts of the land.** After each boss the healed land offers three mutations out of nine. Each makes your ship better in one way

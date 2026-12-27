@@ -10,6 +10,7 @@ use bevy::{
 use crate::{
     Options,
     bindings::{self, ACTIONS, Bind, FIRE, Keys, LAYOUTS, Pad},
+    world::World,
 };
 
 pub const LOUDEST: u8 = 10;
@@ -34,6 +35,8 @@ pub enum Graphics {
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Settings {
+    /// Chosen on the title screen, and not on a line of the settings.
+    pub world: World,
     pub display: Display,
     pub graphics: Graphics,
     pub music: u8,
@@ -54,7 +57,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { display: Display::default(), graphics: Graphics::default(), music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None }
+        Self { world: World::default(), display: Display::default(), graphics: Graphics::default(), music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None }
     }
 }
 
@@ -156,7 +159,8 @@ impl Settings {
 
     fn write(&self) -> String {
         let mut out = format!(
-            "display = {}\ngraphics = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
+            "world = {}\ndisplay = {}\ngraphics = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
+            self.world.key(),
             name(&Display::ALL, self.display),
             name(&Graphics::ALL, self.graphics),
             self.music,
@@ -184,6 +188,7 @@ impl Settings {
         let volume = |v: &str| v.parse::<u8>().ok().map(|v| v.min(LOUDEST));
         for (key, v) in text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim(), v.trim())) {
             match key {
+                "world" => s.world = World::parse(v).unwrap_or(s.world),
                 "display" => s.display = named(&Display::ALL, v).unwrap_or(s.display),
                 "graphics" => s.graphics = named(&Graphics::ALL, v).unwrap_or(s.graphics),
                 "music" => s.music = volume(v).unwrap_or(s.music),
@@ -304,6 +309,7 @@ mod tests {
             assert_eq!(Settings::read(&s.write()), s);
         }
         assert_ne!(s, Settings::default());
+        s.world = World::Bionic;
         // A full turn of the keys, which is the hardest order to read back.
         s.keys.rotate_left(1);
         s.pad.rotate_left(1);
@@ -336,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_damaged_file_falls_back() {
-        assert_eq!(Settings::read("display = round\nmusic = loud\n???\n"), Settings::default());
+        assert_eq!(Settings::read("world = flat\ndisplay = round\nmusic = loud\n???\n"), Settings::default());
         assert_eq!(Settings::read("sound = 200").sound, LOUDEST);
     }
 

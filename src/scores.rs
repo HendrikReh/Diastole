@@ -12,11 +12,11 @@ use crate::{
     audio::Sfx,
     bindings::{self, Bind},
     controls::Controls,
-    design::levels,
     play::Run,
     scene::{Painter, Stage},
-    settings,
+    settings::{self, Settings},
     ui::{Blink, DIM, HONEY, IVORY, Panel, TEAL, clear, group, text},
+    world::World,
 };
 
 const PLACES: usize = 10;
@@ -25,7 +25,10 @@ const LONGEST: usize = 10;
 const WHEEL: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. ";
 /// Region of a flight that freed the heart.
 const FREED: u8 = 7;
-const FILE: &str = "scores.txt";
+/// Each world keeps its own table.
+fn file(world: World) -> &'static str {
+    if world == World::Living { "scores.txt" } else { "scores_bionic.txt" }
+}
 /// Ends the line of a flight under today's rules. Versions that do not know it leave it out of the name.
 const TODAY: &str = "\t+";
 
@@ -41,6 +44,19 @@ const ELDERS: [(&str, u32, u8); PLACES] = [
     ("GOURD", 20_000, 1),
     ("MOTH", 10_000, 1),
     ("SPORE", 4_000, 1),
+];
+/// The Unison counts everything, and has been at it for a while.
+const MACHINES: [(&str, u32, u8); PLACES] = [
+    ("THE UNISON", 420_000, 6),
+    ("THE CHOIR", 300_000, 5),
+    ("MILLWHEEL", 230_000, 4),
+    ("MIDWIFE", 160_000, 3),
+    ("SIPHON", 100_000, 2),
+    ("UNBLINKING", 55_000, 1),
+    ("WARDEN", 35_000, 1),
+    ("HAULER", 20_000, 1),
+    ("WIRE MOTH", 10_000, 1),
+    ("MITE", 4_000, 1),
 ];
 /// What they had up to 0.2, when daring was worth nothing. In a table from then they move up.
 const ONCE: [u32; PLACES] = [200_000, 150_000, 110_000, 80_000, 55_000, 38_000, 25_000, 15_000, 8_000, 3_000];
@@ -59,6 +75,7 @@ pub struct Entry {
 
 #[derive(Resource)]
 pub struct Scores {
+    world: World,
     pub table: Vec<Entry>,
     /// The line that is being named.
     naming: Option<usize>,
@@ -73,13 +90,13 @@ pub struct Scores {
 }
 
 impl Scores {
-    pub fn load(demo: bool) -> Self {
+    pub fn load(demo: bool, world: World) -> Self {
         let read = |name| settings::file(name).filter(|_| !demo).and_then(|p| std::fs::read_to_string(p).ok());
-        let mut s = Scores { table: read(FILE).and_then(|t| parse(&t)).unwrap_or_default(), naming: None, fresh: None, last: String::new(), keep: !demo, age: 0.0, dirty: false };
+        let mut s = Scores { world, table: read(file(world)).and_then(|t| parse(&t)).unwrap_or_default(), naming: None, fresh: None, last: String::new(), keep: !demo, age: 0.0, dirty: false };
         if s.table.is_empty() {
-            s.table = ELDERS.map(|(name, score, region)| Entry { name: name.into(), score, region, speed: 100, old: false }).into();
+            s.table = if world == World::Living { ELDERS } else { MACHINES }.map(|(name, score, region)| Entry { name: name.into(), score, region, speed: 100, old: false }).into();
             // Before there was a table, only the best score was kept.
-            if let Some(best) = read("best.txt").and_then(|t| t.trim().parse().ok()) {
+            if let Some(best) = read("best.txt").filter(|_| world == World::Living).and_then(|t| t.trim().parse().ok()) {
                 if s.enter(best, 1, 100) {
                     s.fresh.into_iter().for_each(|i| s.table[i].old = true);
                 }
@@ -88,6 +105,13 @@ impl Scores {
             }
         }
         s
+    }
+
+    /// Opens the table of a world. Whoever is flying keeps their name.
+    pub fn turn_to(&mut self, world: World) {
+        if self.world != world {
+            *self = Scores { last: std::mem::take(&mut self.last), age: self.age, dirty: true, ..Scores::load(!self.keep, world) };
+        }
     }
 
     /// While a name is typed, letters are letters and not commands.
@@ -120,7 +144,7 @@ impl Scores {
 
     fn save(&self) {
         if self.keep {
-            settings::keep(FILE, &self.table.iter().map(line).collect::<String>());
+            settings::keep(file(self.world), &self.table.iter().map(line).collect::<String>());
         }
     }
 }
@@ -183,7 +207,8 @@ fn turn(name: &mut String, by: i32) {
 
 pub fn plugin(app: &mut App) {
     let demo = app.world().get_resource::<Options>().is_some_and(|o| o.demo);
-    app.insert_resource(Scores::load(demo))
+    let world = app.world().get_resource::<Settings>().map_or(World::default(), |s| s.world);
+    app.insert_resource(Scores::load(demo, world))
         .add_systems(OnEnter(Screen::Scores), open)
         .add_systems(OnExit(Screen::Scores), (clear::<Panel>, clear::<Stage>))
         .add_systems(Update, (type_name, show, move_in).chain().run_if(in_state(Screen::Scores)));
@@ -240,6 +265,11 @@ fn type_name(
         if input.accept || input.pause || input.back || clicks.just_pressed(MouseButton::Left) || late {
             scores.fresh = None;
             next.set(Screen::Title);
+        } else if input.left || input.right {
+            let other = scores.world.other();
+            scores.fresh = None;
+            scores.turn_to(other);
+            sfx.write(Sfx("move"));
         }
         return;
     };
@@ -302,10 +332,11 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
         Node { position_type: PositionType::Absolute, right: px(52), top: px(34), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: px(4), ..default() },
         children![
             (text("HIGH SCORES", 54.0, IVORY, 13.0), shade(3.0)),
-            (text("Every great flight leaves a ring in the oldest tree.", 15.0, HONEY, 0.0), shade(1.0)),
+            (text(format!("<  {}  >", scores.world.words().name), 17.0, TEAL, 4.0), shade(1.0)),
+            (text(scores.world.words().scores, 15.0, HONEY, 0.0), shade(1.0)),
         ],
     ));
-    let titles: Vec<String> = levels().into_iter().map(|l| l.title.to_uppercase()).collect();
+    let titles: Vec<String> = scores.world.levels().into_iter().map(|l| l.title.to_uppercase()).collect();
     for (i, e) in scores.table.iter().enumerate() {
         let y = FIRST + STEP * i as f32;
         let x = HUB.x + (RIM * RIM - (y - HUB.y).powi(2)).max(0.0).sqrt();
@@ -353,7 +384,7 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
                         n.spawn((Blink, text("_", size, TEAL, 0.0)));
                     }
                 });
-                let far = if e.region >= FREED { "HEART FREED" } else { titles.get(e.region as usize - 1).map_or("", |t| t) };
+                let far = if e.region >= FREED { scores.world.words().freed } else { titles.get(e.region as usize - 1).map_or("", |t| t) };
                 r.spawn((text(far, 13.0, if e.region >= FREED { TEAL } else { DIM }, 2.0), Node { flex_grow: 1.0, flex_basis: px(0), ..default() }));
                 if e.old {
                     r.spawn(text("OLD RULES", 12.0, DIM, 1.0));
@@ -367,7 +398,7 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
     let hint = if scores.typing() {
         if pads.is_empty() { "TYPE YOUR NAME    ENTER done".to_string() } else { format!("UP AND DOWN letter    RIGHT next    LEFT back    {} done", bindings::button_name(GamepadButton::South, bindings::sony(pads.iter()))) }
     } else {
-        "ENTER, CLICK OR CROSS TO GO ON".into()
+        "LEFT AND RIGHT the other world    ENTER, CLICK OR CROSS TO GO ON".into()
     };
     commands.spawn((Panel, Node { position_type: PositionType::Absolute, right: px(52), bottom: px(34), ..default() }, children![(text(hint, 14.0, if scores.typing() { TEAL } else { DIM }, 2.0), shade(1.0))]));
 }
@@ -410,7 +441,7 @@ mod tests {
 
     fn table(scores: &[u32]) -> Scores {
         let table = scores.iter().map(|s| Entry { name: format!("N{s}"), score: *s, region: 1, speed: 100, old: false }).collect();
-        Scores { table, naming: None, fresh: None, last: String::new(), keep: false, age: 0.0, dirty: false }
+        Scores { world: World::Living, table, naming: None, fresh: None, last: String::new(), keep: false, age: 0.0, dirty: false }
     }
 
     #[test]
@@ -435,7 +466,8 @@ mod tests {
     #[test]
     fn the_world_starts_in_order() {
         assert!(ELDERS.windows(2).all(|w| w[0].1 > w[1].1) && ELDERS.iter().zip(ONCE).all(|(e, once)| e.1 > once));
-        assert!(ELDERS.iter().all(|(n, ..)| n.len() <= LONGEST && n.chars().all(|c| WHEEL.contains(c))));
+        assert!(MACHINES.windows(2).all(|w| w[0].1 > w[1].1));
+        assert!(ELDERS.iter().chain(&MACHINES).all(|(n, ..)| n.len() <= LONGEST && n.chars().all(|c| WHEEL.contains(c))));
     }
 
     #[test]

@@ -1,20 +1,22 @@
-"""Renders the pictures of the Grafter's Hollow and of the high score table.
+"""Renders the pictures of the Grafter's Hollow, of the high score table, and of the two worlds on the title screen.
 
 Run:  Blender -b --factory-startup --python-exit-code 1 -P tools/make_pictures.py [-- [--draft] name ...]
 
-Names are the upgrades (thorns, spines, ...), the gifts (bark, bitter, ...), nectar, rings, and who minds the hollow (grafter, widow, bonesetter, leech);
+Names are the upgrades (thorns, spines, ...), the gifts (bark, bitter, ...), nectar, rings, the worlds (living, bionic), and who minds the hollow (grafter, widow, bonesetter, leech);
 without a name all are made.
 --draft renders small and rough, to look at the composition. Everything is built with the helpers
 of make_models.py and wears the same surfaces as the game, so a picture shows what grows on the ship.
 """
 import math
 import os
+import random
 import sys
 
 import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import make_bionic as B
 import make_models as M
 from make_models import BONE, CREAM, DUSK, GOLD, ICE, LEAF, LIME, MAGENTA, PI, PLUM, ROSE, RUST, TAU, Part, fbm, lerp, mushroom, polar, spines, spline, whorl
 
@@ -40,7 +42,7 @@ def surface(name):
     link = nt.links.new
     vc = nt.nodes.new("ShaderNodeVertexColor")
     vc.layer_name = "Col"
-    if emit and name != "lava":
+    if emit and name not in ("lava", "lumen"):
         b.inputs["Base Color"].default_value = (*color, 1)
         b.inputs["Roughness"].default_value = 0.25
         b.inputs["Emission Color"].default_value = (*color, 1)
@@ -68,6 +70,15 @@ def surface(name):
     split = nt.nodes.new("ShaderNodeSeparateColor")
     link(texture("orm", True), split.inputs[0])
     link(split.outputs[1], b.inputs["Roughness"])
+    if name in B.HARD:
+        link(split.outputs[2], b.inputs["Metallic"])
+    if name == "lumen":
+        lit = nt.nodes.new("ShaderNodeVectorMath")
+        lit.operation = "MULTIPLY"
+        lit.inputs[1].default_value = B.M.MATS["glow_signal"][0]
+        link(texture("e", False), lit.inputs[0])
+        link(lit.outputs[0], b.inputs["Emission Color"])
+        b.inputs["Emission Strength"].default_value = 2.5
     bump = nt.nodes.new("ShaderNodeNormalMap")
     link(texture("n", True), bump.inputs["Color"])
     link(bump.outputs[0], b.inputs["Normal"])
@@ -1038,11 +1049,98 @@ def rings():
     shoot("rings")
 
 
-asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *GIFTS, *KEEPERS, "rings"]
+# --- the two worlds --------------------------------------------------------------------
+
+def world(name):
+    """The same heart in the same place twice: once as it grew, once as the machine keeps it."""
+    s = scene(960, 480, 320, False)
+    living = name == "living"
+    rnd = random.Random(12)
+    p, bed = Part(), Part()
+    p.mass("flesh", [(0, -0.6, 0, 1.75), (-1.35, 0.55, 0.0, 1.45), (1.35, 0.55, 0.0, 1.45), (0, 0.8, -0.2, 1.35), (0, -1.75, 0, 0.95),
+                     ([(-0.9, 1.4, 0), (-1.2, 2.5, 0.1), (-2.3, 3.1, 0), (-3.8, 3.2, -0.6)], [0.75, 0.62, 0.55, 0.50]),
+                     ([(0.6, 1.4, 0), (0.75, 2.5, 0), (1.9, 3.1, -0.1), (3.6, 3.3, -0.8)], [0.80, 0.70, 0.60, 0.55])],
+           voxel=0.06, amp=0.10, freq=1.4, tint=(0.62, 0.45, 0.5) if living else (0.50, 0.42, 0.46), tip=(1.0, 0.88, 0.84) if living else (0.86, 0.76, 0.74), smooth=8)
+    for i in range(11):
+        a = -2.7 + i * 0.40
+        q = [Vector((0.3 * math.cos(a), 0.4 + 0.3 * math.sin(a), 1.55))]
+        for k in range(1, 5):
+            r = 0.55 * k
+            q.append(Vector((r * math.cos(a + 0.18 * math.sin(k * 2 + i)), 0.2 + r * 0.92 * math.sin(a + 0.2 * math.sin(k + i)), 1.62 - 0.17 * k * k * 0.55)))
+        p.tube("flesh", q, [0.12, 0.09, 0.07, 0.03], n=8, tint=(0.55, 0.10, 0.22), amp=0.2)
+    verts, faces = [], []
+    if living:
+        n, m = 180, 90
+        for j in range(m + 1):
+            for i in range(n + 1):
+                x, y = -9 + 18 * i / n, -5 + 13 * j / m
+                verts.append(Vector((x, y, -2.0 + 0.7 * fbm((x, y, 0), 0.5, 3) + 0.25 * fbm((x, y, 0), 1.7, 5) + 0.05 * x * x * 0.5)))
+        faces = [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(m) for i in range(n)]
+        bed.add("moss", verts, faces, (0.95, 1.1, 0.7))
+        for i in range(16):
+            a = TAU * i / 16 + 0.1
+            p.tube("bark", [polar(9.0, a, -0.4), polar(5.0, a + 0.12, -0.6), polar(2.9, a + 0.30, 0.45), polar(2.0, a + 0.62, 1.10), polar(1.7, a + 1.0, 1.05)], [0.55, 0.42, 0.26, 0.15, 0.04], n=14, amp=0.18, seed=i, steps=40, tint=(0.95, 0.90, 0.72))
+            p.blob("moss", 0.36, polar(3.6, a + 0.24, 0.30), (1.3, 1.0, 0.6), amp=0.4, freq=3, sub=4, seed=i)
+        for i, (x, y, k, tint, tip) in enumerate(((-4.6, -1.0, 1.25, MAGENTA, ROSE), (4.9, 0.9, 1.35, RUST, GOLD), (-5.9, 2.0, 0.85, ROSE, CREAM), (3.6, -2.5, 0.85, MAGENTA, GOLD), (6.6, -1.6, 0.95, ROSE, CREAM), (-2.9, -2.9, 0.65, RUST, GOLD), (-7.2, -2.3, 0.9, MAGENTA, ROSE))):
+            q = Part("tmp")
+            whorl(q, "petal", 9, 0.22 * k, 1.05 * k, 0.33 * k, 0.0, 0.30, curl=0.12, tint=tint, tip=tip)
+            whorl(q, "petal", 7, 0.16 * k, 0.66 * k, 0.24 * k, 0.12, 0.66, phase=0.5, curl=0.10, tint=tip, tip=CREAM)
+            q.blob("glow_amber", 0.17 * k, (0, 0, 0.28 * k), amp=0.05, sub=3)
+            graft(p, q, Matrix.Translation((x, y, 0.45)) @ Matrix.Rotation(-x * 0.05, 4, "Y"))
+        for i in range(44):
+            a, r = i * 2.4, 3.4 + 4.6 * ((i * 0.618) % 1)
+            q = polar(r, a, -0.7)
+            p.petal("petal", rnd.uniform(1.0, 1.9), rnd.uniform(0.24, 0.40), q, (0.45, 0, a - PI / 2 + rnd.uniform(-.6, .6)), curl=-0.2, tint=LEAF, tip=LIME, seed=i)
+        for i in range(26):
+            p.blob("glow_amber" if i % 3 else "glow_teal", rnd.uniform(0.05, 0.10), polar(3.0 + 4.5 * ((i * 0.618) % 1), i * 2.4, 0.5), amp=0, sub=2)
+    else:
+        pick = lambda x, y, z: ("lumen", (1, 1, 1)) if rnd.random() < 0.30 else ("alloy", B.MID) if rnd.random() < 0.15 else ("plate", rnd.choice(((1, 1, 1), B.MID)))
+        list(B.deck(bed, (-9, -4.8, 9, 8), 0.62, rnd, lambda x, y: -1.9 + 0.022 * x * x + rnd.uniform(0, 0.7), pick, -3.5, 0.05, 0.07))
+        for i in range(16):
+            a = TAU * i / 16 + 0.1
+            B.hose(p, [polar(9.0, a, -0.4), polar(5.0, a + 0.12, -0.5), polar(3.1, a + 0.30, 0.55), polar(2.2, a + 0.52, 1.15), polar(1.9, a + 0.70, 0.95)], 0.24 if i % 2 else 0.15, n=16, clamps=(0.3, 0.55, 0.85), steps=60)
+        for k, (z, r) in enumerate(((1.45, 1.62), (0.45, 2.62))):       # it is held
+            B.gear(p, "alloy" if k else "plate", 28 + 12 * k, r * 0.98, r * 1.10, r * 0.86, z - 0.12, z + 0.12, 0.05, at=(0, -0.05, 0), tint=B.MID)
+        for i in range(8):
+            a = TAU * (i + 0.5) / 8
+            B.box(p, "alloy", (1.15, 0.22, 0.18), polar(2.05, a, 1.02) - Vector((0, 0.05, 0)), (0, 0.78, a), 0.04, tint=B.MID)
+            B.port(p, 0.13, polar(2.62, a, 0.66) - Vector((0, 0.05, 0)))
+        B.port(p, 0.50, (0, -0.05, 1.72), iris=12)
+        for i, (x, y, k) in enumerate(((-4.9, -1.2, 1.25), (5.1, 1.0, 1.35), (-6.5, 1.9, 0.95), (3.9, -2.6, 0.80), (7.0, -1.5, 1.05), (-7.4, -2.4, 0.9))):
+            q = Part("tmp")
+            B.gear(q, "alloy", 22, k * 0.90, k * 1.05, k * 0.55, -0.14, 0.14, 0.05, tint=B.MID if i % 2 else (1, 1, 1))
+            for j in range(3):
+                B.box(q, "alloy", (k * 1.2, 0.16, 0.14), (0, 0, 0), (0, 0, PI * j / 3 + i), 0.03, tint=B.MID)
+            B.port(q, k * 0.17, (0, 0, 0.20))
+            graft(p, q, Matrix.Translation((x, y, 0.30)))
+        B.sharpen(p)
+        B.sharpen(bed)
+    p.build()
+    bed.build()
+    if living:
+        sky((0.36, 0.46, 0.34), 0.45)
+        lamp("AREA", (-5, 7, 8), (1.0, 0.88, 0.62), 1500, 4.0)
+        lamp("AREA", (8, -1, 5), (0.45, 1.0, 0.72), 520, 4.0)
+        lamp("POINT", (0, -3.2, 2.4), (1.0, 0.45, 0.16), 90, 0.5)
+    else:
+        sky((0.20, 0.26, 0.28), 0.40)
+        lamp("AREA", (-5, 7, 8), (0.80, 0.94, 1.0), 1300, 2.0)
+        lamp("AREA", (8, -2, 5), (0.30, 1.0, 0.35), 420, 3.0)
+        lamp("POINT", (0, 0, 3.0), B.M.MATS["glow_signal"][0], 45, 0.4)
+    cam = camera((0, -2.2, 13.0), (0, 0.1, 0))
+    cam.data.sensor_fit, cam.data.angle = "VERTICAL", math.radians(32)
+    cam.data.dof.use_dof, cam.data.dof.focus_distance, cam.data.dof.aperture_fstop = True, 11.8, 0.18
+    shoot("world_" + name)
+
+
+WORLDS = ("living", "bionic")
+asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *GIFTS, *KEEPERS, "rings", *WORLDS]
 for name in asked:
     if name in ITEMS or name in GIFTS:
         item(name)
     elif name in KEEPERS:
         hollow(name)
+    elif name in WORLDS:
+        world(name)
     else:
         rings()
