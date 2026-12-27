@@ -5,7 +5,7 @@ use bevy::{
     camera::Hdr,
     core_pipeline::tonemapping::Tonemapping,
     light::{
-        CascadeShadowConfigBuilder, DirectionalLightShadowMap, FogVolume, GeneratedEnvironmentMapLight,
+        CascadeShadowConfigBuilder, DirectionalLightShadowMap, EnvironmentMapLight, FogVolume, GeneratedEnvironmentMapLight,
         NotShadowCaster, NotShadowReceiver, VolumetricFog, VolumetricLight,
     },
     pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
@@ -23,7 +23,7 @@ use bevy::{
 use crate::{
     Clock, Screen,
     art::{Art, Flap, Glow, Pulse, Spin, Sway},
-    design::{HALF_H, HALF_W},
+    design::{DESERT, HALF_H, HALF_W, JUNGLE, REEF, RIDGE, SWAMP, TRENCH},
     play::{Player, Run},
     settings::{Graphics, Settings},
     world::World,
@@ -31,7 +31,7 @@ use crate::{
 
 /// Camera height above the play plane, and the field of view that makes the
 /// playfield exactly fill the window height.
-const CAM_Z: f32 = 40.0;
+pub const CAM_Z: f32 = 40.0;
 /// How much the land below softens.
 const FIELD_STOP: f32 = 0.11;
 
@@ -85,13 +85,13 @@ fn look(theme: Theme) -> Look {
         return machine_look(theme.1);
     }
     match theme.1 {
-        0 => Look {
+        JUNGLE => Look {
             fog: Color::srgb(0.045, 0.085, 0.045),
             haze: Color::srgb(0.86, 1.0, 0.62),
             haze_density: 0.020,
             sun: Color::srgb(1.0, 0.94, 0.76),
             lux: 13500.0,
-            sky: 1150.0,
+            sky: 1000.0,
             land: "land_jungle",
             liquid: Liquid::Water,
             props: &[("bg_palm", 7, -8.5, (0.8, 1.15)), ("bg_fern", 9, -13.0, (0.55, 0.95)), ("bg_root", 5, -15.0, (0.8, 1.1)), ("bg_vine", 4, -7.0, (0.8, 1.0))],
@@ -99,13 +99,13 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(0.62, 0.80, 0.52, 0.10),
             motes: Glow::Amber,
         },
-        1 => Look {
+        SWAMP => Look {
             fog: Color::srgb(0.050, 0.062, 0.034),
             haze: Color::srgb(0.70, 0.88, 0.55),
             haze_density: 0.036,
             sun: Color::srgb(0.88, 0.95, 0.70),
             lux: 8000.0,
-            sky: 850.0,
+            sky: 1000.0,
             land: "land_swamp",
             liquid: Liquid::Bog,
             props: &[("bg_lily", 11, -16.2, (0.6, 1.0)), ("bg_caps", 7, -12.0, (0.6, 1.0)), ("bg_root", 7, -14.0, (0.8, 1.2)), ("bg_vine", 4, -7.0, (0.8, 1.0))],
@@ -113,13 +113,13 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(0.42, 0.52, 0.34, 0.34),
             motes: Glow::Teal,
         },
-        2 => Look {
+        REEF => Look {
             fog: Color::srgb(0.010, 0.170, 0.240),
             haze: Color::srgb(0.50, 0.95, 1.0),
             haze_density: 0.012,
             sun: Color::srgb(1.0, 0.98, 0.90),
             lux: 13500.0,
-            sky: 1300.0,
+            sky: 1000.0,
             land: "land_water",
             liquid: Liquid::Reef,
             props: &[("bg_coral", 9, -17.5, (0.8, 1.3)), ("bg_weed", 8, -17.5, (0.7, 1.1)), ("bg_lily", 4, -13.6, (0.6, 0.9))],
@@ -127,7 +127,7 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(0.45, 0.95, 1.0, 0.10),
             motes: Glow::Moon,
         },
-        3 => Look {
+        DESERT => Look {
             fog: Color::srgb(0.330, 0.200, 0.120),
             haze: Color::srgb(1.0, 0.76, 0.46),
             haze_density: 0.014,
@@ -146,18 +146,33 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(1.0, 0.70, 0.40, 0.16),
             motes: Glow::Amber,
         },
-        4 => Look {
+        RIDGE => Look {
             fog: Color::srgb(0.190, 0.300, 0.460),
             haze: Color::srgb(0.86, 0.93, 1.0),
             haze_density: 0.022,
             sun: Color::srgb(1.0, 0.88, 0.70),
             lux: 15500.0,
-            sky: 800.0,
+            sky: 1000.0,
             land: "land_mountain",
             liquid: Liquid::None,
             props: &[("bg_pines", 11, -14.5, (0.6, 1.05))],
             clouds: 12,
             mist: Color::srgba(0.90, 0.95, 1.0, 0.42),
+            motes: Glow::Moon,
+        },
+        // Hardly any light comes down here. What can be seen glows, or is close to something that does.
+        TRENCH => Look {
+            fog: Color::srgb(0.004, 0.014, 0.026),
+            haze: Color::srgb(0.10, 0.40, 0.60),
+            haze_density: 0.016,
+            sun: Color::srgb(0.30, 0.58, 1.0),
+            lux: 160.0,
+            sky: 30.0,
+            land: "land_trench",
+            liquid: Liquid::None,
+            props: &[("bg_smoker", 7, -16.4, (0.7, 1.15)), ("bg_worms", 9, -15.6, (0.6, 1.0)), ("bg_sunken", 1, -14.6, (0.95, 1.05)), ("bg_weed", 4, -17.0, (0.6, 0.9))],
+            clouds: 4,
+            mist: Color::srgba(0.02, 0.10, 0.16, 0.30),
             motes: Glow::Moon,
         },
         _ => Look {
@@ -166,7 +181,7 @@ fn look(theme: Theme) -> Look {
             haze_density: 0.024,
             sun: Color::srgb(1.0, 0.72, 0.54),
             lux: 9500.0,
-            sky: 560.0,
+            sky: 1000.0,
             land: "land_lava",
             liquid: Liquid::Magma,
             props: &[("bg_vent", 7, -16.0, (0.7, 1.2)), ("bg_lobe", 6, -13.5, (0.7, 1.1)), ("bg_skull", 1, -14.0, (0.8, 1.0))],
@@ -278,7 +293,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (toggle_quality, apply_quality, retheme, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
+            (toggle_quality, apply_quality, retheme, daylight, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
         )
         .add_systems(PostUpdate, aim_camera.before(TransformSystems::Propagate));
 }
@@ -487,7 +502,6 @@ fn retheme(
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<Backdrop>>,
     cam: Single<(&mut DistanceFog, &mut GeneratedEnvironmentMapLight)>,
-    mut sun: Single<&mut DirectionalLight, With<KeyLight>>,
     mut clear: ResMut<ClearColor>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut worn: Local<Option<Theme>>,
@@ -498,7 +512,6 @@ fn retheme(
     let look = look(*theme);
     let (mut fog, mut sky) = cam.into_inner();
     fog.color = look.fog;
-    sky.intensity = look.sky;
     let machine = theme.0 == World::Bionic;
     sky.environment_map = if machine { art.hall.clone() } else { art.studio.clone() };
     if machine {
@@ -508,11 +521,24 @@ fn retheme(
     if let Some(mut m) = mats.get_mut(&art.cloud) {
         m.base_color = look.mist;
     }
-    sun.color = look.sun;
-    sun.illuminance = look.lux;
     old.iter().for_each(|e| commands.entity(e).despawn());
     build_backdrop(&mut commands, &art, &mut meshes, *theme);
     *worn = Some(*theme);
+}
+
+/// Sun and sky of the region. A stage in front of it brings its own daylight along, or nobody would see the ship on the bench.
+fn daylight(theme: Res<Theme>, stage: Query<(), With<Stage>>, mut sky: Query<&mut EnvironmentMapLight>, mut sun: Single<&mut DirectionalLight, With<KeyLight>>) {
+    let look = look(*theme);
+    let (color, lux, bright) = if stage.is_empty() || look.lux > 5000.0 { (look.sun, look.lux, look.sky) } else { (Color::srgb(1.0, 0.94, 0.84), 9000.0, 1000.0) };
+    if sun.illuminance != lux || sun.color != color {
+        (sun.color, sun.illuminance) = (color, lux);
+    }
+    // Bevy reads the brightness of the generated light only once. From then on, this is the one that counts.
+    for mut s in &mut sky {
+        if s.intensity != bright {
+            s.intensity = bright;
+        }
+    }
 }
 
 fn drift(clock: Res<Clock>, run: Option<Res<Run>>, mut q: Query<(&mut Transform, &Drift)>) {
@@ -679,6 +705,7 @@ fn aim_camera(
     mut shake: ResMut<Shake>,
     player: Query<&Transform, (With<Player>, Without<Camera>)>,
     cam: Single<(&mut Transform, &mut Projection, &Camera, &mut ChromaticAberration, &mut Vignette)>,
+    theme: Res<Theme>,
     mut lean: Local<Vec2>,
 ) {
     let (mut t, mut proj, camera, mut fringe, mut rim) = cam.into_inner();
@@ -707,10 +734,11 @@ fn aim_camera(
     let want = 0.012 * held + s * 0.01;
     let ease = 1.0 - (-9.0 * dt).exp();
     fringe.intensity += (want - fringe.intensity) * ease;
-    let (dark, teal) = (Vec3::ZERO, vec3(0.005, 0.20, 0.17));
+    // In the dark a trace of it is enough, and more would hide what lurks at the sides.
+    let (none, teal) = (Vec3::ZERO, vec3(0.005, 0.20, 0.17) * if theme.0.dark(theme.1) { 0.03 } else { 1.0 });
     rim.intensity += (0.45 + 0.15 * held - rim.intensity) * ease;
     // Low is a narrow rim: the shots to dodge stay as clear as before.
     rim.smoothness += (5.0 - 4.5 * held - rim.smoothness) * ease;
     // The colour waits for the rim to be narrow, or it would flood the picture for a moment.
-    rim.color = LinearRgba::from_vec3(dark.lerp(teal, ((1.6 - rim.smoothness) / 1.0).clamp(0.0, 1.0))).into();
+    rim.color = LinearRgba::from_vec3(none.lerp(teal, ((1.6 - rim.smoothness) / 1.0).clamp(0.0, 1.0))).into();
 }

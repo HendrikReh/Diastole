@@ -38,13 +38,13 @@ HALL = "aresample=48000,highpass=f=70,lowpass=f=9000,equalizer=f=2600:t=o:w=1.2:
 # Who is in it: how much of her is Heart (the rest is Emma), semitones down, loudness, place from left to right, and how many
 # seconds late. The first one leads. More than three semitones down, and a woman turns into a man.
 CROWD = [(0.35, 1.0, 1.00, 0.0, 0.0), (1.0, 0.0, 0.50, -0.8, 0.012), (0.0, 2.2, 0.55, 0.8, 0.018), (0.65, 3.0, 0.50, 0.0, 0.007)]
-NUMBERS = ["zero", "one", "two", "three", "four", "five", "six"]
-GUARDIANS = ["Canopy", "Bog", "Reef", "Dune", "Ridge", "Ember"]
+NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven"]
+GUARDIANS = ["Canopy Matron", "Bog Matron", "Reef Matron", "Dune Matron", "Ridge Matron", "Lantern Jaw", "Ember Matron"]
 WARDENS = ["Plate", "Valve", "Cradle", "Bone", "Mind", "Engine"]
 # The machine says "we".
 MACHINES = ["The Unblinking. We see you.", "The Siphon. We drink for everyone.", "The Midwife. You will be made again.",
             "The Millwheel. What does not fit is ground.", "The Choir. We are one word.", "The Metronome. Your heart will beat with ours."]
-BOSSES = ["The Sunmaw", "The Pale Cap", "The Drowned Lotus", "Old Bones", "The Frost Bloom", "The Overgrown Heart"]
+BOSSES = ["The Sunmaw", "The Pale Cap", "The Drowned Lotus", "Old Bones", "The Frost Bloom", "The Long Chain", "The Overgrown Heart"]
 # File name, what it is called in the shop, first and last level that can be reached by an upgrade.
 GRAFTS = [("thorns", "Gun", 2, 4), ("spines", "Spread", 1, 3), ("backthorn", "Rear gun", 1, 2), ("hornets", "Rockets", 1, 3),
           ("lance", "Laser", 1, 3), ("burrs", "Drones", 1, 2), ("husk", "Shield", 1, 3), ("sap", "Engine", 1, 3), ("breath", "Slow time", 1, 3)]
@@ -61,7 +61,7 @@ def lines(unison):
         title = re.search(r"^title:\s*(.+)$", path.read_text(), re.M).group(1).strip()
         out[f"region_{i}"] = f"Region {NUMBERS[i]}. {title}."
     for i, name in enumerate(WARDENS if unison else GUARDIANS, 1):
-        out[f"guardian_{i}"] = f"You have been counted. {name} Warden." if unison else f"Guardian ahead. {name} Matron."
+        out[f"guardian_{i}"] = f"You have been counted. {name} Warden." if unison else f"Guardian ahead. {name}."
     for i, name in enumerate(MACHINES if unison else BOSSES, 1):
         out[f"boss_{i}"] = name if unison else f"Warning. {name} is awake."
     for key, name, first, last in GRAFTS:

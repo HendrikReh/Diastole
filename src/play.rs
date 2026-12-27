@@ -9,11 +9,12 @@ use crate::{
     art::{Art, Glow},
     audio::Sfx,
     boss::{BossDown, SpawnBoss},
+    burst::{self, Weapon},
     controls::Controls,
     design::*,
-    fx::{Boom, Toast},
+    fx::{Boom, Fallen, Toast, What},
     nerve,
-    scene::{Shake, Theme},
+    scene::{CAM_Z, Shake, Theme},
     settings::Settings,
     shield::{self, JOLT, Veil},
     unison::{self, Cut, Tied},
@@ -26,16 +27,18 @@ pub const HULL: f32 = 100.0;
 /// How many wall blocks each region of the bionic world has.
 const BLOCKS: usize = 2;
 /// The two wall blocks of each region.
-const WALLS: [&[&str]; 6] = [
+const WALLS: [&[&str]; REGIONS] = [
     &["wall_jungle_0", "wall_jungle_1"],
     &["wall_swamp_0", "wall_swamp_1"],
     &["wall_water_0", "wall_water_1"],
     &["wall_desert_0", "wall_desert_1", "wall_desert_2", "wall_desert_3"],
     &["wall_mountain_0", "wall_mountain_1"],
+    &["wall_trench_0", "wall_trench_1"],
     &["wall_lava_0", "wall_lava_1"],
 ];
-const GUNS: [&str; 6] = ["gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_lava"];
-const NUMERALS: [&str; 6] = ["I", "II", "III", "IV", "V", "VI"];
+const GUNS: [&str; REGIONS] = ["gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava"];
+const EDGES: [&str; 3] = ["edge_trench_0", "edge_trench_1", "edge_trench_2"];
+const NUMERALS: [&str; REGIONS] = ["I", "II", "III", "IV", "V", "VI", "VII"];
 
 /// Everything belonging to the current level; cleared between levels.
 #[derive(Component)]
@@ -188,6 +191,11 @@ impl Run {
         &self.levels[self.level]
     }
 
+    /// No daylight gets here.
+    pub fn dark(&self) -> bool {
+        self.world.dark(self.level)
+    }
+
     pub fn is_last(&self) -> bool {
         self.level + 1 == self.levels.len()
     }
@@ -220,6 +228,7 @@ pub struct Player {
     /// Where the mouse has sent the ship.
     steer: Option<Vec2>,
     gun: f32,
+    volley: u8,
     chime: f32,
     tail: f32,
     hornet: f32,
@@ -261,6 +270,14 @@ impl Enemy {
         Enemy { kind, hp: s.hp * grit, max: s.hp * grit, radius: s.radius, armored: false }
     }
 }
+
+/// Which weapon a shot of the player's came from.
+#[derive(Component)]
+pub(crate) struct Fired(pub Weapon);
+
+/// The light that a swimmer carries in the dark. It goes out when the swimmer dies.
+#[derive(Component)]
+struct Wick;
 
 /// Follows a wave path.
 #[derive(Component)]
@@ -311,6 +328,24 @@ struct Spitter {
 #[derive(Component)]
 struct Charge;
 
+/// Hangs still like nectar until the ship comes close.
+#[derive(Component)]
+struct Lure {
+    /// Seconds since it woke up.
+    awake: Option<f32>,
+    /// Where it snaps, and how far out it is.
+    aim: Vec2,
+    out: f32,
+}
+
+/// One half of the jaws around it: the upper one, or the lower.
+#[derive(Component)]
+struct Jaw(f32);
+
+/// The ship's own light. Where no daylight gets, it reaches much further.
+#[derive(Component)]
+struct Lantern;
+
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Pickup {
     Cash(u32),
@@ -353,7 +388,7 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 (keep_pace, fly, spend_breath, fire, arms::laser, arms::throw_bomb, arms::blasts, arms::drones, shield::switch, shield::glow, dress_ship).chain(),
-                (scroll, valves, flyers, turrets, spitters).chain(),
+                (scroll, valves, flyers, turrets, spitters, lures).chain(),
                 (home, move_shots, whirl, shots_vs_world, nerve::near_misses, crumble, ram).chain(),
                 (take_hits, nerve::shine, bury_the_dead, pickups, respawn, outro).chain(),
             )
@@ -379,7 +414,7 @@ fn ensure_player(
     theme.set_if_neq(Theme(run.world, run.level));
     if run.next_row == 0 {
         say.write(Say::region(run.level));
-        toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(5)], run.here().title.to_uppercase())));
+        toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(REGIONS - 1)], run.here().title.to_uppercase())));
     }
     if q.is_empty() {
         spawn_player(&mut commands, &art, run.world, 1.5);
@@ -394,7 +429,7 @@ fn spawn_player(commands: &mut Commands, art: &Art, world: World, invuln: f32) {
             Transform::from_xyz(0.0, -HALF_H - 3.0, 0.0),
             Visibility::default(),
             children![
-                (PointLight { color: Color::srgb(1.0, 0.72, 0.42), intensity: 160_000.0, range: 9.0, ..default() }, Transform::from_xyz(0.0, 0.6, 2.4)),
+                (Lantern, PointLight { color: Color::srgb(1.0, 0.72, 0.42), intensity: 160_000.0, range: 9.0, ..default() }, Transform::from_xyz(0.0, 0.6, 2.4)),
                 shield::veil(art),
                 shield::shine(),
                 nerve::halo(art),
@@ -494,13 +529,22 @@ fn spend_breath(mut clock: ResMut<Clock>, input: Res<Controls>, mut run: ResMut<
     clock.want_slow = use_it;
 }
 
-pub(crate) fn player_shot(commands: &mut Commands, art: &Art, pos: Vec2, angle: f32, speed: f32, damage: f32, glow: Glow) -> Entity {
+/// How bright the ship's light is in the dark.
+const LANTERN: f32 = 13_000_000.0;
+
+pub(crate) fn player_shot(commands: &mut Commands, art: &Art, pos: Vec2, angle: f32, speed: f32, damage: f32, from: Weapon) -> Entity {
+    let glow = match from {
+        Weapon::Spine | Weapon::Burr => Glow::Teal,
+        Weapon::Hornet => Glow::Violet,
+        _ => Glow::Amber,
+    };
     let dir = Vec2::from_angle(angle).rotate(Vec2::Y);
     commands
         .spawn((
             LevelThing,
             NotShadowCaster,
             Shot { vel: dir * speed, damage, radius: 0.22, foe: false, homing: false, splash: 0.0, life: 3.0 },
+            Fired(from),
             Mesh3d(art.bolt.clone()),
             art.glow(glow),
             Transform::from_translation(pos.extend(0.05)).with_rotation(Quat::from_rotation_z(angle)),
@@ -529,29 +573,34 @@ fn fire(
     }
     if p.gun <= 0.0 {
         p.gun = 0.11;
-        for (o, a) in l.thorn_volley() {
-            player_shot(&mut commands, &art, at + o, a, 30.0, 1.0, Glow::Amber);
+        p.volley = (p.volley + 1) % 3;
+        for (i, (o, a)) in l.thorn_volley().into_iter().enumerate() {
+            let e = player_shot(&mut commands, &art, at + o, a, 30.0, 1.0, Weapon::Thorn);
+            // Every third volley carries a light into the dark. One for each shot would be too many.
+            if i == 0 && p.volley == 0 && run.dark() {
+                commands.entity(e).with_child((PointLight { color: Color::srgb(1.0, 0.66, 0.32), intensity: 1_600_000.0, range: 15.0, ..default() }, Transform::from_xyz(0.0, 0.0, 3.0)));
+            }
         }
         sfx.write(Sfx("shot"));
     }
     if l.spines > 0 && p.chime <= 0.0 {
         p.chime = 0.26;
         for (o, a) in l.spine_volley() {
-            player_shot(&mut commands, &art, at + o, a, 25.0, 0.9, Glow::Teal);
+            player_shot(&mut commands, &art, at + o, a, 25.0, 0.9, Weapon::Spine);
         }
     }
     if l.tail > 0 && p.tail <= 0.0 {
         p.tail = 0.24;
         for i in 0..l.tail {
             let a = if l.tail == 1 { 0.0 } else { (i as f32 - 0.5) * 0.4 };
-            player_shot(&mut commands, &art, at - Vec2::Y * 1.2, std::f32::consts::PI + a, 25.0, 1.4, Glow::Amber);
+            player_shot(&mut commands, &art, at - Vec2::Y * 1.2, std::f32::consts::PI + a, 25.0, 1.4, Weapon::Backthorn);
         }
     }
     if l.hornets > 0 && p.hornet <= 0.0 {
         p.hornet = 0.95;
         for i in 0..l.hornets * 2 {
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-            let e = player_shot(&mut commands, &art, at + vec2(side * 1.16, -0.2), -side * (0.5 + 0.3 * (i / 2) as f32), 13.0, 2.2, Glow::Violet);
+            let e = player_shot(&mut commands, &art, at + vec2(side * 1.16, -0.2), -side * (0.5 + 0.3 * (i / 2) as f32), 13.0, 2.2, Weapon::Hornet);
             commands.entity(e).entry::<Shot>().and_modify(|mut s| {
                 s.homing = true;
                 s.splash = 1.9;
@@ -569,7 +618,15 @@ fn dress_ship(
     player: Query<&Player>,
     mut mounts: Query<(&Mount, &mut Visibility), Without<Hull>>,
     mut hull: Query<&mut Visibility, With<Hull>>,
+    mut lantern: Query<(&mut PointLight, &mut Transform), With<Lantern>>,
 ) {
+    for (mut l, mut t) in &mut lantern {
+        // Held higher, it reaches the walls around and not only the ship.
+        let (power, range, high) = if run.dark() { (LANTERN, 36.0, 9.0) } else { (160_000.0, 9.0, 2.4) };
+        if l.range != range {
+            (l.intensity, l.range, t.translation.z) = (power, range, high);
+        }
+    }
     let mut loadout = run.loadout;
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     for (m, mut v) in &mut mounts {
@@ -621,6 +678,13 @@ fn scroll(
     run.next_row += 1;
     for (c, cell) in row.cells.iter().enumerate() {
         spawn_cell(&mut commands, &art, *cell, run.world, run.level, column_x(c), y, run.grit());
+        // Where it is dark, polyps along the open edges show how far a block reaches.
+        if run.dark() && cell.blocks() {
+            for side in open_sides(&run.here().rows, run.next_row - 1, c) {
+                let turned = Quat::from_rotation_z(side as f32 * std::f32::consts::FRAC_PI_2);
+                commands.spawn((LevelThing, Fixed, art.model(EDGES[fastrand::usize(..EDGES.len())]), Transform::from_xyz(column_x(c), y, 0.0).with_rotation(turned)));
+            }
+        }
     }
     for cue in row.cues {
         match cue {
@@ -633,7 +697,7 @@ fn scroll(
                     toast.write(Toast::small("BEHIND YOU"));
                 }
                 for i in 0..count {
-                    let mut flyer = spawn_flyer(&mut commands, &art, run.world, kind, path, x, i, id, run.grit());
+                    let mut flyer = spawn_flyer(&mut commands, &art, &run, kind, path, x, i, id);
                     if let Some(k) = keeper {
                         flyer.insert(Tied { wave: id, keeper: i == k, adrift: None });
                     }
@@ -687,6 +751,13 @@ fn spawn_cell(commands: &mut Commands, art: &Art, cell: Cell, world: World, regi
             for (dx, dy) in [(-0.9, 0.0), (0.9, 0.0), (0.0, 1.0), (0.0, -1.0)] {
                 commands.spawn((LevelThing, Fixed, Pickup::Cash(25), art.model("bignectar"), Transform::from_xyz(x + dx, y + dy, 0.0)));
             }
+        }
+        Cell::Lure => {
+            commands.spawn((LevelThing, Fixed, Enemy::new(Kind::Lure, grit), Lure { awake: None, aim: Vec2::NEG_Y, out: 0.0 }, art.model(Kind::Lure.stats().model), at)).with_children(|c| {
+                for (side, model) in [(-1.0, "lurejaw_left"), (1.0, "lurejaw_right")] {
+                    c.spawn((Jaw(side), art.model(model), Transform::from_xyz(0.0, 1.15, LURE_DEEP)));
+                }
+            });
         }
     }
 }
@@ -788,17 +859,72 @@ fn spitters(
     }
 }
 
+/// How far below its light the mouth waits.
+const LURE_DEEP: f32 = -3.4;
+
+/// What looks like nectar is held by jaws. They come up out of the dark when the ship is near, follow it, and snap.
+fn lures(
+    clock: Res<Clock>,
+    player: Query<&Transform, (With<Player>, Without<Lure>, Without<Jaw>)>,
+    mut q: Query<(&mut Transform, &mut Lure, &Children), Without<Jaw>>,
+    mut jaws: Query<(&mut Transform, &Jaw), Without<Lure>>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let ship = player.single().ok().map(|t| t.translation.truncate());
+    for (mut t, mut l, children) in &mut q {
+        let home = t.translation.truncate() - l.aim * l.out;
+        let to = ship.map_or(Vec2::NEG_Y * 99.0, |s| s - home);
+        if l.awake.is_none() && to.length() < LURE_NEAR && home.y.abs() < HALF_H {
+            l.awake = Some(0.0);
+            l.aim = to.normalize_or(Vec2::NEG_Y);
+            sfx.write(Sfx("hiss"));
+        }
+        let mut open = 0.0;
+        if let Some(was) = l.awake {
+            let now = was + clock.dt;
+            if now < LURE_TELL {
+                let turn = l.aim.angle_to(to.normalize_or(Vec2::NEG_Y)).clamp(-5.0 * clock.dt, 5.0 * clock.dt);
+                l.aim = Vec2::from_angle(turn).rotate(l.aim);
+            } else if was < LURE_TELL {
+                sfx.write(Sfx("spit"));
+            }
+            (open, l.out) = lure(now);
+            l.awake = (now < LURE_REST).then_some(now);
+        }
+        // Asleep it only swings a little, as if in a current.
+        let swing = 0.14 * (clock.t * 1.1 + home.x).sin();
+        t.translation = (home + l.aim * l.out).extend(0.0);
+        t.rotation = Quat::from_rotation_z(if l.awake.is_some() { l.aim.to_angle() + std::f32::consts::FRAC_PI_2 } else { swing });
+        // What lies deeper looks closer to the middle of the picture. The jaws stay behind their light all the same.
+        let behind = t.rotation.inverse() * (t.translation / CAM_Z);
+        let up = l.awake.map_or(0.0, |a| smooth(a / (0.6 * LURE_TELL)) * (1.0 - smooth((a - 0.75 * LURE_REST) / (0.25 * LURE_REST))));
+        for c in children {
+            if let Ok((mut j, side)) = jaws.get_mut(*c) {
+                let deep = LURE_DEEP * (1.0 - up) - 0.25;
+                j.translation = vec3(0.0, 1.15, deep) - behind * deep;
+                j.rotation = Quat::from_rotation_z(side.0 * (0.16 + 0.75 * open));
+                j.scale = Vec3::splat(0.75 + 0.25 * up);
+            }
+        }
+    }
+}
+
 // --- waves -----------------------------------------------------------------------
 
-fn spawn_flyer<'a>(commands: &'a mut Commands, art: &Art, world: World, kind: Kind, path: Path, x0: f32, index: u32, wave: u32, grit: f32) -> EntityCommands<'a> {
+fn spawn_flyer<'a>(commands: &'a mut Commands, art: &Art, run: &Run, kind: Kind, path: Path, x0: f32, index: u32, wave: u32) -> EntityCommands<'a> {
     let x0 = path.lane(x0, index);
-    commands.spawn((
+    let mut e = commands.spawn((
         LevelThing,
-        Enemy::new(kind, grit),
+        Enemy::new(kind, run.grit()),
         Flyer { path, x0, index, age: -path.interval() * index as f32, cd: 1.0 + fastrand::f32() * 1.6, wave, lunge: None },
-        art.model(world.body(kind)),
+        art.model(run.world.body(kind)),
         Transform::from_xyz(0.0, 60.0, 0.0),
-    ))
+    ));
+    if run.dark() {
+        // Whatever swims down here has brought its own light.
+        e.with_child((Wick, PointLight { color: Color::srgb(0.55, 0.85, 1.0), intensity: 420_000.0, range: 7.0, ..default() }, Transform::from_xyz(0.0, 0.0, 2.6)));
+    }
+    e
 }
 
 /// Divers that a boss lets out. Nothing ties them: they only want the ship.
@@ -806,7 +932,7 @@ pub fn brood(commands: &mut Commands, art: &Art, run: &mut Run, kind: Kind, coun
     run.wave_id += 1;
     run.waves.insert(run.wave_id, (count, count));
     for i in 0..count {
-        spawn_flyer(commands, art, run.world, kind, Path::Dive, x, i, run.wave_id, run.grit());
+        spawn_flyer(commands, art, run, kind, Path::Dive, x, i, run.wave_id);
     }
 }
 
@@ -968,16 +1094,17 @@ fn move_shots(mut commands: Commands, clock: Res<Clock>, run: Res<Run>, mut q: Q
 fn shots_vs_world(
     mut commands: Commands,
     run: Res<Run>,
-    shots: Query<(Entity, &Transform, &Shot)>,
+    shots: Query<(Entity, &Transform, &Shot, Option<&Fired>)>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy)>,
-    mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>)>,
+    mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>, Has<Valve>)>,
     player: Query<(&Transform, &Player)>,
     mut hits: MessageWriter<HitPlayer>,
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    'shots: for (e, t, s) in &shots {
+    'shots: for (e, t, s, from) in &shots {
         let at = t.translation.truncate();
+        let by = from.map_or(Weapon::Thorn, |f| f.0);
         let bite = s.damage * run.nature.bite;
         if s.foe {
             if let Ok((pt, _)) = player.single()
@@ -994,12 +1121,12 @@ fn shots_vs_world(
                     continue;
                 }
                 if en.armored {
-                    boom.write(Boom::spark(at, Glow::Moon));
+                    boom.write(Boom::small(at, What::Glance(s.vel)).over(et.translation.z));
                     sfx.write(Sfx("thud"));
                 } else {
                     en.hp -= bite;
                     commands.entity(ee).insert_if_new(Flash(0.05));
-                    boom.write(Boom::spark(at, Glow::Amber));
+                    boom.write(Boom::hit(at, by, s.vel, bite, Some(burst::of(en.kind, run.world, run.level))).over(et.translation.z));
                     sfx.write(Sfx("hit"));
                 }
                 struck = true;
@@ -1007,21 +1134,24 @@ fn shots_vs_world(
             }
             if struck {
                 if s.splash > 0.0 {
-                    boom.write(Boom::new(at, 0.7));
+                    let mut high = 0.0f32;
                     for (_, et, mut en) in &mut enemies {
                         if !en.armored && et.translation.truncate().distance(at) < en.radius + s.splash {
                             en.hp -= bite * 0.6;
+                            high = high.max(et.translation.z);
                         }
                     }
+                    boom.write(Boom::large(at, 0.7, What::Sting).over(high));
                 }
                 commands.entity(e).despawn();
                 continue;
             }
         }
-        for (se, st, solid, scab) in &mut solids {
+        for (se, st, solid, scab, valve) in &mut solids {
             if !solid.active || circle_vs_box(at, s.radius * 0.5, st.translation.truncate(), solid.half).is_none() {
                 continue;
             }
+            let on = if scab.is_some() { Some(burst::plug(run.world)) } else { valve.then(|| burst::valve(run.world)) };
             if let Some(mut p) = scab
                 && !s.foe
             {
@@ -1031,13 +1161,15 @@ fn shots_vs_world(
             // What grows on the block feels it.
             let on_it = |t: &Transform| t.translation.truncate().distance_squared(st.translation.truncate()) < 1.0;
             if !s.foe
-                && let Some((ge, _, mut gun)) = enemies.iter_mut().find(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt))
+                && let Some((ge, gt, mut gun)) = enemies.iter_mut().find(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt))
             {
                 gun.hp -= bite;
                 commands.entity(ge).insert_if_new(Flash(0.05));
+                let edge = gt.translation.truncate() - s.vel.normalize_or_zero() * gun.radius * 0.7;
+                boom.write(Boom::hit(edge, by, s.vel, bite, Some(burst::of(gun.kind, run.world, run.level))).over(gt.translation.z));
                 sfx.write(Sfx("hit"));
             }
-            boom.write(Boom::spark(at, if s.foe { Glow::Ruby } else { Glow::Amber }));
+            boom.write(if s.foe { Boom::spark(at, Glow::Ruby) } else { Boom::hit(at, by, s.vel, bite, on) });
             commands.entity(e).despawn();
             continue 'shots;
         }
@@ -1045,13 +1177,13 @@ fn shots_vs_world(
 }
 
 /// Resin plugs give way, whatever wore them down, and spill what they held.
-fn crumble(mut commands: Commands, q: Query<(Entity, &Transform, &Scab)>, art: Res<Art>, mut boom: MessageWriter<Boom>) {
+fn crumble(mut commands: Commands, run: Res<Run>, q: Query<(Entity, &Transform, &Scab)>, art: Res<Art>, mut boom: MessageWriter<Boom>) {
     for (e, t, s) in &q {
         if s.0 > 0.0 {
             continue;
         }
         let at = t.translation.truncate();
-        boom.write(Boom::new(at, 1.4));
+        boom.write(Boom::large(at, 1.4, What::Made(burst::plug(run.world))).over(0.4));
         commands.entity(e).despawn();
         for _ in 0..3 {
             spawn_pickup(&mut commands, &art, at, Pickup::Cash(10));
@@ -1102,11 +1234,11 @@ fn take_hits(
             p.invuln = JOLT;
             veil.iter_mut().for_each(|mut v| v.strike(h.1 - at));
             shake.0 = (shake.0 + 0.3).min(1.0);
-            boom.write(Boom::spark(at, Glow::Amber));
+            boom.write(Boom::small(at, What::Shield(h.1 - at, run.shield.heat)));
             sfx.write(Sfx("lance"));
             if run.shield.burst {
                 p.invuln = 0.9;
-                boom.write(Boom::new(at, 1.3));
+                boom.write(Boom::large(at, 1.3, What::Torn));
                 toast.write(Toast::small("SHIELD OVERHEATED"));
                 say.write(Say("overheat".into()));
                 sfx.write(Sfx("hiss"));
@@ -1119,9 +1251,9 @@ fn take_hits(
             run.hull = (run.hull - h.0 * run.nature.hurt).max(0.0);
         }
         sfx.write(Sfx("hurt"));
-        boom.write(Boom::spark(at, Glow::Ruby));
+        boom.write(Boom::small(at, What::Hurt(h.1 - at)));
         if run.hull <= 0.0 {
-            boom.write(Boom::new(at, 3.0));
+            boom.write(Boom::large(at, 3.0, What::Lost));
             shake.0 = 1.0;
             commands.entity(e).despawn();
             run.lives = run.lives.saturating_sub(1);
@@ -1137,6 +1269,7 @@ fn bury_the_dead(
     mut run: ResMut<Run>,
     art: Res<Art>,
     q: Query<(Entity, &Transform, &Enemy, Option<&Flyer>, Option<&Tied>)>,
+    wicks: Query<(Entity, &ChildOf), With<Wick>>,
     mut killed: MessageWriter<Killed>,
     mut cuts: MessageWriter<Cut>,
     mut boom: MessageWriter<Boom>,
@@ -1157,7 +1290,7 @@ fn bury_the_dead(
             run.heal(feast);
         }
         killed.write(Killed { entity: e, kind: en.kind, pos: at });
-        boom.write(Boom::new(at, (s.radius * 1.1 + s.hp * 0.012).min(3.0)));
+        boom.write(Boom::dead(t.translation, en.kind, run.world, run.level));
         shake.0 = (shake.0 + s.hp * 0.012).min(0.9);
         let (big, small) = (s.cash / 25, s.cash % 25 / 5);
         (0..big).for_each(|_| spawn_pickup(&mut commands, &art, at, Pickup::Cash(25)));
@@ -1171,7 +1304,13 @@ fn bury_the_dead(
                 spawn_pickup(&mut commands, &art, at, Pickup::Capsule);
             }
         }
-        commands.entity(e).despawn();
+        // Now and then the whole body falls out of the burst and down to the ground.
+        if flyer.is_some() && fastrand::u8(..5) < 2 {
+            commands.entity(e).remove::<(Enemy, Flyer, Tied)>().insert(Fallen::new(Vec2::NEG_Y * 3.0));
+            wicks.iter().filter(|(_, of)| of.parent() == e).for_each(|(w, _)| commands.entity(w).despawn());
+        } else {
+            commands.entity(e).despawn();
+        }
     }
 }
 
@@ -1313,7 +1452,7 @@ fn outro(
         info!("{} of region {} beaten, {} points, {} near misses, at best x{:.1}", if d.guardian { "guardian" } else { "boss" }, run.level + 1, run.score, run.dared.1, run.dared.0);
         run.dared = (1.0, 0);
         for (e, t, _) in shots.iter().filter(|(.., s)| s.foe) {
-            boom.write(Boom::spark(t.translation.truncate(), Glow::Teal));
+            boom.write(Boom::small(t.translation.truncate(), What::Flower));
             commands.entity(e).despawn();
         }
         if d.guardian {
@@ -1338,7 +1477,8 @@ fn flash(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    mut roots: Query<(Entity, &mut Flash)>,
+    // What has fallen stays dark.
+    mut roots: Query<(Entity, &mut Flash), Without<Fallen>>,
     children: Query<&Children>,
     mut mats: Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&TrueMaterial>)>,
 ) {

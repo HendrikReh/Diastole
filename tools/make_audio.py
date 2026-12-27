@@ -467,6 +467,34 @@ def mountain():
     s.save("music_mountain", {"stab": 0.28})
 
 
+def trench():
+    """The Midnight Trench: no daylight and a very long way down. Half-time in F minor. Something calls, and much later something
+    answers. A sweet little tune promises nectar, and is a hair out of tune."""
+    s = Song(100, 24, 0.08)
+    ch = [(53, 56, 60), (49, 53, 56), (51, 54, 58), (48, 52, 55)]
+    roots = (29, 37, 34, 36)
+    calls = [[(0, 60, 9)], [(6, 56, 8)], [(0, 58, 5), (6, 61, 8)], [(4, 55, 11)]]
+    bait = [(0, 84, 1), (1.5, 87, 1), (3, 91, 1.5), (6, 89, 1), (8, 87, 3)]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        s.drums(b, "x.....o...x.....", "........x......o" if c != 3 else "........x..o.o.x", "..x...x...x...x." if sec else "......x.......x.", "", 0.85)
+        s.line("bass", b, [(0, roots[c], 7), (7, roots[c] + 12, 1), (8, roots[c], 3), (11, roots[c] + 7, 2), (14, roots[c] - (1 if c == 2 else 0), 2)], bass, 1.05)
+        s.put("stab", b, 0, choir(ch[c], 15.5 * s.step), 0.55)
+        for i in range(7):                                  # small lights, no two bars alike
+            st = (i * 5 + b * 3) % 16
+            s.put("lead", b, st, drip(ch[c][(i * 2 + b) % 3] + 24 + 12 * (i % 3 == 1), 0.3), 0.50 if i % 3 else 0.72)
+        if sec != 1:
+            s.line("stab", b, calls[c], conch, 0.75)
+        if sec == 1 or c == 3:
+            s.line("lead", b, bait, lambda n, d: chime(n, d * 3) + 0.6 * chime(n + 0.22, d * 3), 0.62)
+        if sec == 2 and c % 2:
+            s.put("stab", b, 4, throat(41, 10 * s.step, "oh"), 0.55)
+    heartbeat(s, range(12, 16), 0.6)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.4)
+    s.save("music_trench", {"stab": 0.36, "lead": 0.34, "bass": 0.48}, ("lead", 3, 0.46))
+
+
 # --- the fights -----------------------------------------------------------------
 # One for each region, for its guardian and its boss. Each stays in the key of its region and is
 # faster than it, so that the change is heard as the same place getting dangerous.
@@ -619,6 +647,40 @@ def boss_mountain():
     for b in (0, 8, 16, 24):
         s.put("drums", b, 0, crash(), 0.65)
     s.save("music_boss_mountain", {"lead": 0.36, "stab": 0.30}, ("lead", 3, 0.34))
+
+
+def boss_trench():
+    """The Long Chain: twelve links, and a light that runs up them. A run of twelve against bars of sixteen, so that it starts
+    somewhere else each time. F minor, and at the end of every fourth bar it bites into G flat."""
+    s = Song(134, 24, 0.0)
+    links = (53, 56, 60, 61, 65, 68, 72, 73, 77, 80, 84, 85)
+    ch = [(65, 68, 72), (61, 65, 68), (63, 66, 70), (66, 70, 73)]
+    roots = (29, 37, 34, 30)
+    theme = [[(0, 72, 3), (3, 73, 1), (4, 72, 2), (6, 68, 2), (8, 65, 6), (14, 68, 2)], [(0, 73, 6), (6, 72, 2), (8, 68, 7)],
+             [(0, 70, 3), (3, 73, 3), (6, 75, 2), (8, 77, 6), (14, 75, 2)], [(0, 78, 6), (6, 77, 2), (8, 73, 3), (11, 72, 5)]]
+    for b in range(24):
+        c, sec = b % 4, b // 8
+        s.drums(b, *(FILL if b % 8 == 7 else BREAKS[(0, 2, 3, 1)[(b + sec) % 4]]))
+        for st, f in ((0, 96), (3, 96), (6, 128), (10, 96), (13, 160))[: 5 if b % 2 else 3]:
+            s.put("drums", b, st, tom(f), 0.45)
+        r = roots[c]
+        s.line("bass", b, [(0, r, 1.6, 1.3), (2, r, 0.8), (3, r + 12, 1.2), (5, r, 0.8), (6, r, 1.6), (8, r, 1.2, 1.3), (10, r + 12, 0.8), (11, r + 13 if c == 3 else r + 7, 1.6), (13, r, 0.8), (14, r + 12, 1.6)], growl, 1.0)
+        for i in range(16):                                 # the light
+            j = (b * 16 + i) % 12
+            s.put("lead", b, i, chime(links[j] + (0 if sec != 1 else 12), 0.32), 0.30 + 0.036 * j)
+            if j == 11:                                     # it has reached the head
+                s.put("stab", b, i, stab(ch[c], 0.30, 4800), 0.95)
+        s.put("stab", b, 0, pad(ch[c], 15 * s.step), 0.45)
+        if sec != 1 and b >= 2 or b >= 12:
+            s.line("lead", b, theme[c], thick, 1.05)
+        if sec == 1:
+            for st, v in ((2, "ah"), (6, "oh"), (10, "ah"), (12, "eh"))[: 4 if b % 2 else 2]:
+                s.put("stab", b, st, throat(53 + (1 if c == 3 else 0), 1.6 * s.step, v), 0.7)
+        if b % 8 == 6:
+            s.put("lead", b, 8, scratch([0, 1, .3, .8, .1, .6, 0], 8 * s.step), 0.7)
+    for b in (0, 8, 16):
+        s.put("drums", b, 0, crash(), 0.6)
+    s.save("music_boss_trench", {"stab": 0.34, "lead": 0.36, "bass": 0.42}, ("lead", 3, 0.24))
 
 
 def boss_lava():
@@ -1183,8 +1245,45 @@ def machine_sfx():
     write("sfx_turn", fade(x, 0.001, 0.1))
 
 
-ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_lava, shop,
-       machine_sfx, title_bionic, skin, mains, cradle, works, mind, engine, boss_skin, boss_mains, boss_cradle, boss_works, boss_mind, boss_engine)
+def wrecks():
+    """Machines that burst, in three sizes: plate tears, what was inside falls out and rings, a current looks for a way out."""
+    for size, name in enumerate(("wreck_small", "wreck_big", "wreck_boss")):
+        d = (0.55, 1.2, 2.6)[size]
+        t = tt(d)
+        x = np.zeros(len(t))
+
+        def put(at, clip, gain):
+            i = int(at * SR)
+            n = min(len(clip), len(x) - i)
+            if n > 0:
+                x[i:i + n] += clip[:n] * gain
+
+        def tear(at, gain):
+            u = tt(d - at)
+            k = (11, 6, 3.2)[size]
+            body = 1.5 * np.sin(sweep((62, 46, 34)[size] * (1 + 3.2 * np.exp(-u * 30)))) * np.exp(-u * k)
+            for lo, hi, level, fall in ((120, 700, 1.6, 1.6), (700, 2600, 1.5, 2.6), (2600, 7500, 0.9, 5.0)):
+                # Plate does not tear evenly: it sticks and slips.
+                rough = 0.55 + 0.45 * np.sign(np.sin(sweep(70 + 90 * np.exp(-u * 6))))
+                body = body + level * 2.6 * band(rng.standard_normal(len(u)), lo, hi) * rough * np.exp(-u * k * fall)
+            put(at, body, gain)
+
+        for at, gain in ((0.0, 1.0), (0.26, 0.8), (0.62, 0.95))[:3 if size == 2 else 1]:
+            tear(at, gain)
+            put(at, anvil(rng.uniform(130, 190) / (1 + 0.35 * size), 7 - 1.6 * size, min(0.5 + 0.4 * size, d - at)), 0.75 * gain)
+        for _ in range((4, 11, 30)[size]):                          # bolts and wheels hit the ground
+            put(0.04 + d * 0.72 * rng.random() ** 1.3, anvil(rng.uniform(700, 2300), rng.uniform(16, 34), 0.16), rng.uniform(0.10, 0.26))
+        for _ in range((1, 3, 7)[size]):                            # and sparks jump
+            u = tt(rng.uniform(0.03, 0.09))
+            put(0.03 + d * 0.5 * rng.random(), band(rng.standard_normal(len(u)), 2200, 8500) * (np.sin(2 * np.pi * 100 * u) > 0.2) * np.exp(-u * 18), 0.8)
+        if size == 2:                                               # last of all, everything that turned runs down
+            run = saw_bank(np.maximum(24, 170 * np.exp(-t * 1.25)), d, 900, 0.7)
+            x += 0.9 * run / np.abs(run).max() * np.exp(-t * 0.9) * np.minimum(t / 0.1, 1)
+        write("sfx_" + name, fade(band(np.tanh(x * 0.8), 28, 8000), 0.0008, d * 0.22), 0.8)
+
+
+ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, trench, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_trench, boss_lava, shop,
+       machine_sfx, title_bionic, skin, mains, cradle, works, mind, engine, boss_skin, boss_mains, boss_cradle, boss_works, boss_mind, boss_engine, wrecks)
 asked = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 for make in ALL:
     if not asked or make.__name__ in asked:

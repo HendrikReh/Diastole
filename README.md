@@ -5,10 +5,10 @@
 A vertical shooter over two worlds, one alive and one taken over by a machine, for Apple silicon Macs. Written in Rust with [Bevy](https://bevy.org) 0.20, with
 every model grown by a script in Blender.
 
-You are a samara, a winged seed. Something is choking the heart of the world, and you fly there over six regions: jungle,
-swamp, reef, desert, mountains and lava. The field fills the whole wide picture, so there is usually more than one way
-through. Collect nectar and have the Grafter turn it into rockets, a laser, drones, bombs and a shield. When it gets too
-tight, hold your breath: the world slows down, and you do not.
+You are a samara, a winged seed. Something is choking the heart of the world, and you fly there over seven regions:
+jungle, swamp, reef, desert, mountains, a deep sea trench and lava. The field fills the whole wide picture, so there is
+usually more than one way through. Collect nectar and have the Grafter turn it into rockets, a laser, drones, bombs and a
+shield. When it gets too tight, hold your breath: the world slows down, and you do not.
 
 Or fly over the bionic world. There a machine has grown through everything alive and makes it beat as one. Left and right on
 the title screen choose between the two.
@@ -122,13 +122,15 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | --- | --- |
 | `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |
 | `src/world.rs`, `src/unison.rs` | What differs between the two worlds; the waves that hang on one keeper |
-| `assets/levels/` | The regions as text files, those of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
+| `assets/levels/` | The seven regions as text files, and the six of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs and drones |
 | `src/nerve.rs`, `src/nerve.wesl` | Near misses, and the corona that shows what they are worth |
 | `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |
 | `src/boss.rs` | Guardians and bosses |
 | `src/scene.rs` | Camera, light, water, fog and the land of each region |
-| `src/art.rs`, `src/fx.rs` | Models and materials; explosions and sparks |
+| `src/art.rs` | Models and materials |
+| `src/burst.rs` | What everything is made of, and how it looks when it is struck or bursts, with tests |
+| `src/fx.rs`, `src/fx.wesl` | Hits and explosions: drawings of light, flying pieces and lamps; the shader that draws them |
 | `src/ui.rs`, `src/about.rs` | Title, menus and end screens; what the About dialog and the bug report say |
 | `src/setup.rs` | The settings screen with its four pages |
 | `src/gift.rs` | The three gifts after a boss |

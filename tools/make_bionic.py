@@ -1081,6 +1081,74 @@ def shots():
     export("shot_echo", p)
 
 
+def bits():
+    """What flies off when a machine is struck or bursts. As in make_models.py: one part and one material each, about half a unit
+    long and light, since the game throws them by the hundred. `BITS` in src/art.rs says what each is made of."""
+    def bent(k):
+        return lambda v: V(v.x, v.y, v.z + k * (v.x * 0.6 + v.y) ** 2)
+
+    p = Part()                                                      # hull plate, torn along one side, with the holes of its bolts
+    o = [(-0.26, -0.22), (0.24, -0.26), (0.28, 0.12), (0.12, 0.08), (0.10, 0.27), (-0.04, 0.16), (-0.24, 0.24)]
+    prism(p, "plate", o, -0.03, 0.035, 0.03, warp=bent(0.9), tint=(1.25, 1.27, 1.3), foot=0.8)
+    for x, y in ((-0.18, -0.14), (0.17, -0.17), (-0.16, 0.14)):
+        p.blob("plate", 0.040, bent(0.9)(V(x, y, 0.04)), (1, 1, 0.6), amp=0, sub=1, tint=(1.9, 1.9, 1.95))
+    export("bit_plating", p)
+    p = Part()                                                      # a crumpled lump
+    p.blob("plate", 0.21, (0, 0, 0), (1.1, 1.3, 0.7), amp=0.9, freq=2.6, sub=2, tint=(1.3, 1.15, 1.05))
+    export("bit_scrap", p)
+    p = Part()                                                      # a rivet with its head
+    turn(p, "alloy", [(0.055, -0.26), (0.055, 0.06), (0.14, 0.07), (0.13, 0.15), (0.07, 0.20), (0.0, 0.21)], rot=(-PI / 2, 0, 0), n=10, tint=BRASS)
+    export("bit_rivet", p)
+    p = Part()
+    gear(p, "alloy", 8, 0.18, 0.27, 0.09, -0.05, 0.05, 0.02, tint=BRASS)
+    export("bit_cog", p)
+    p = Part()
+    hoop(p, "alloy", ngon(16, 0.19), ngon(16, 0.10), -0.03, 0.03, 0.015, tint=MID)
+    export("bit_washer", p)
+    p = Part()                                                      # a spring that has let go at one end
+    coil = [V(0.12 * math.cos(b), -0.30 + 0.021 * b * (1 + 0.03 * b), 0.12 * math.sin(b)) for b in (i * TAU / 7 for i in range(26))]
+    p.tube("alloy", coil, [0.026, 0.026], n=5, amp=0.0, steps=52, tint=COPPER)
+    export("bit_spring", p)
+    p = Part()                                                      # a blade of a shutter, or a leg
+    prism(p, "alloy", [(-0.02, -0.36), (0.10, -0.16), (0.12, 0.10), (0.02, 0.38), (-0.07, 0.12), (-0.08, -0.14)], -0.02, 0.02, 0.018, warp=bent(0.35), tint=(1.1, 1.1, 1.12), foot=0.85)
+    export("bit_blade", p)
+    p = Part()                                                      # a curved needle with its eye
+    arc = [V(0.26 * math.cos(b) - 0.14, 0.34 * math.sin(b), 0) for b in (-1.35, -0.7, 0.0, 0.7, 1.45)]
+    p.tube("alloy", arc, [0.045, 0.045, 0.04, 0.03, 0.004], n=6, steps=12, amp=0.0)
+    export("bit_needle", p)
+    p = Part()                                                      # a girder, twisted off
+    for s in (-1, 1):
+        box(p, "alloy", (0.045, 0.62, 0.15), (s * 0.075, 0, 0), (0, 0, s * 0.03), 0.012, tint=MID)
+    for y in (-0.20, 0.0, 0.20):
+        box(p, "alloy", (0.15, 0.04, 0.04), (0, y, 0), (0, 0, 0.75), 0.01, tint=RUSTY)
+    export("bit_strut", p)
+    p = Part()                                                      # the metal wing of the ship
+    for i, (a, l, k) in enumerate(((1.40, 1.20, 0.15), (1.16, 1.38, 0.16), (0.92, 1.10, 0.15))):
+        prism(p, "alloy", [(0.10, -k * 0.5), (l * 0.72, -k), (l, -k * 0.25), (l * 0.82, k * 0.55), (0.10, k * 0.5)], -0.03, 0.03, 0.02, at=(-0.18, -0.62, -0.03 * i), rot=(0, 0, a), tint=(1.0, 0.93, 0.80), foot=0.8)
+    turn(p, "alloy", [(0.15, -0.05), (0.15, 0.08), (0.10, 0.12), (0.01, 0.12)], (-0.18, -0.62, 0), n=12, tint=BRASS)
+    export("bit_vane", p)
+    p = Part()                                                      # a torn cable, its strands apart
+    p.tube("cable", [(-0.12, -0.36, 0), (0.10, -0.14, 0.05), (-0.06, 0.08, 0), (0.05, 0.22, 0)], [0.050, 0.050], n=6, steps=12, amp=0.0, tint=(2.6, 2.6, 2.7))
+    for i in range(4):
+        d = polar(0.12, TAU * i / 4 + 0.4)
+        p.tube("cable", [(0.05, 0.20, 0), (0.05 + d.x * 0.5, 0.30, d.y * 0.5), (0.05 + d.x, 0.42, d.y)], [0.018, 0.006], n=4, steps=3, amp=0.0, tint=(12.0, 7.5, 4.0))
+    export("bit_wire", p)
+    p = Part()                                                      # a broken board; the light in it goes on for a while
+    prism(p, "lumen", [(-0.21, -0.25), (0.19, -0.25), (0.19, 0.05), (0.08, 0.12), (0.11, 0.24), (-0.07, 0.19), (-0.21, 0.27)], -0.025, 0.025, 0.02, tint=(1.3, 1.3, 1.3), foot=0.9)
+    export("bit_chip", p)
+    p = Part()                                                      # a lamp without its collar
+    p.blob("glow_signal", 0.105, (0, 0, 0), (1, 1, 0.8), amp=0.0, sub=2)
+    export("bit_lamp", p)
+    p = Part()                                                      # what grew over it
+    p.petal("hide", 0.56, 0.24, (0, -0.28, -0.06), curl=0.5, cup=0.45, ruffle=0.12, waves=3, belly=0.5, thick=0.05, nu=9, nv=5, tint=RAW, tip=PALE)
+    export("bit_skin", p)
+
+    p = Part()                                                      # a shard of a lens or a vat. The game picks its colour
+    for k, o in enumerate(([(-0.10, -0.30), (0.14, -0.12), (0.02, 0.36)], [(0.10, -0.24), (0.22, -0.20), (0.17, 0.02)])):
+        prism(p, "glow_teal", o, -0.022, 0.022, 0.018, foot=0.7)
+    export("bit_glass", p)
+
+
 # --- scenery ------------------------------------------------------------------
 
 def bulkhead(rnd, tints, lit=0.16, least=0.72, low=0.30, high=0.92):
@@ -1510,9 +1578,9 @@ def logo():
     export("logo_bionic", p)
 
 
-NEAR = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, logo)
+NEAR = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, bits, logo)
 DEEP = (lands, props)
-ALL = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, shots, walls, lands, props, barriers, logo)
+ALL = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, shots, bits, walls, lands, props, barriers, logo)
 
 if __name__ == "__main__":
     for o in list(bpy.data.objects):

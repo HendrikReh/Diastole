@@ -12,15 +12,25 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   attacks of their own, its own enemies, shots, walls and music, and a high score table to itself. One of your wings is metal there.
 - **Enemies that act as one.** In the bionic world a wave hangs on glowing threads and fires together. Shoot the one in the ring,
   and the others lose half their strength, tumble and stop firing.
+- **Machines burst like machines.** Shutters fly open, wheels lose their teeth, cells go out one by one, clocks stop and sparks jump.
+  Springs, rivets, glass and scraps of skin fly off, everything in the light of its region, and it sounds like tearing plate.
 - **A voice for the machine.** In the bionic world the announcer is a woman with many others speaking in her.
+- **A seventh region: the Midnight Trench.** It lies between the High Ridge and the Lava Field, so deep that no daylight gets there.
+  Your ship lights its surroundings, your shots carry light ahead, and the walls glow only along their edges. Some of the nectar
+  down there has teeth. Lantern Jaw, its guardian, puts its light out and is somewhere else when it comes back. At the end
+  swims the Long Chain: twelve links that are all alive, and a light that runs along them and makes each one fire.
 - **Risk pays.** Every shot that just misses you raises what points are worth, up to five times, and twice as fast while the
   shield is off. A hit ends it, and without near misses it fades. A violet corona around the ship shows how bold you are.
 - **Gifts of the land.** After each boss the healed land offers three mutations out of nine. Each makes your ship better in one way
   and worse in another, for the rest of the flight. Take one, or none. You see what you have at the top right, and small
   signs in the pause menu show what it does.
-- **Six new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
+- **Eight new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
   one short loop.
-- **A demo.** Choose it on the title screen, and the computer plays the complete game: all six regions, the shop and every boss.
+- **Everything bursts in its own way.** Moths leave the ghost of their wings, puffballs clouds of spores, bones crack, ice shoots
+  out in needles and lava burns away from the middle. Each has at least three looks that take turns, and petals, seeds, splinters
+  or embers fly off it. You can see what a shot struck and which weapon it came from. The larger the enemy, the larger the burst:
+  a boss ends in one that fills half the picture, and its shots turn into blossoms.
+- **A demo.** Choose it on the title screen, and the computer plays the complete game: every region, the shop and every boss.
 - **All the music, whenever you like.** Settings has a page that plays every piece in the game: the regions, the fights, the
   title, the Grafter’s Hollow and the two short ones.
 

@@ -12,6 +12,7 @@ use crate::{
     audio::Sfx,
     bindings::{self, Bind},
     controls::Controls,
+    design::REGIONS,
     play::Run,
     scene::{Painter, Stage},
     settings::{self, Settings},
@@ -23,8 +24,17 @@ const PLACES: usize = 10;
 const LONGEST: usize = 10;
 /// What a controller can choose from, a step up or down at a time.
 const WHEEL: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. ";
-/// Region of a flight that freed the heart.
+/// How the file calls the regions, in the order they are flown. The numbers are those from when there were six of them:
+/// one that was added later gets the next free number, so that old flights stay where they ended.
+const PLACE: [u8; REGIONS] = [1, 2, 3, 4, 5, 8, 6];
+/// The same for the bionic world.
+const MACHINE_PLACE: [u8; 6] = [1, 2, 3, 4, 5, 6];
+/// The same for a flight that freed the heart.
 const FREED: u8 = 7;
+fn numbers(world: World) -> &'static [u8] {
+    if world == World::Living { &PLACE } else { &MACHINE_PLACE }
+}
+
 /// Each world keeps its own table.
 fn file(world: World) -> &'static str {
     if world == World::Living { "scores.txt" } else { "scores_bionic.txt" }
@@ -65,7 +75,7 @@ const ONCE: [u32; PLACES] = [200_000, 150_000, 110_000, 80_000, 55_000, 38_000, 
 pub struct Entry {
     pub name: String,
     pub score: u32,
-    /// How far the flight went, from 1.
+    /// How far the flight went, as in [`PLACE`].
     region: u8,
     /// Game speed in percent.
     speed: u8,
@@ -163,7 +173,7 @@ fn parse(text: &str) -> Option<Vec<Entry>> {
         // The elders do not fly, so no rule is too old for them.
         let elder = ELDERS.iter().zip(ONCE).find(|(e, once)| e.0 == name && (score == e.1 || score == *once)).map(|(e, _)| e.1);
         let old = !l.ends_with(TODAY) && elder.is_none();
-        Some(Entry { name, score: elder.unwrap_or(score), region: u8::clamp(region, 1, FREED), speed, old })
+        Some(Entry { name, score: elder.unwrap_or(score), region: if PLACE.contains(&region) { region } else { region.clamp(1, FREED) }, speed, old })
     };
     let mut table: Vec<Entry> = text.lines().filter_map(line).collect();
     table.sort_by_key(|e| std::cmp::Reverse(e.score));
@@ -384,8 +394,8 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
                         n.spawn((Blink, text("_", size, TEAL, 0.0)));
                     }
                 });
-                let far = if e.region >= FREED { scores.world.words().freed } else { titles.get(e.region as usize - 1).map_or("", |t| t) };
-                r.spawn((text(far, 13.0, if e.region >= FREED { TEAL } else { DIM }, 2.0), Node { flex_grow: 1.0, flex_basis: px(0), ..default() }));
+                let far = numbers(scores.world).iter().position(|p| *p == e.region).and_then(|i| titles.get(i)).map_or(scores.world.words().freed, |t| t);
+                r.spawn((text(far, 13.0, if e.region == FREED { TEAL } else { DIM }, 2.0), Node { flex_grow: 1.0, flex_basis: px(0), ..default() }));
                 if e.old {
                     r.spawn(text("OLD RULES", 12.0, DIM, 1.0));
                 }
@@ -432,7 +442,7 @@ fn move_in(time: Res<Time>, scores: Res<Scores>, mut rings: Query<(&Ring, &mut N
 
 /// How this flight goes into the table: how far it went and at what speed.
 pub fn flight(run: &Run, won: bool) -> (u32, u8, u8) {
-    (run.score, if won { FREED } else { run.level as u8 + 1 }, (run.pace * 100.0).round() as u8)
+    (run.score, if won { FREED } else { numbers(run.world)[run.level] }, (run.pace * 100.0).round() as u8)
 }
 
 #[cfg(test)]
@@ -475,6 +485,26 @@ mod tests {
         let t = parse("5\t1\t100\tLOW\nnonsense\n70\t9\t150\tHigh One\n6\t1\t100\n").unwrap();
         assert_eq!(t.iter().map(|e| (e.name.as_str(), e.score, e.region)).collect::<Vec<_>>(), [("HIGH ONE", 70, FREED), ("LOW", 5, 1)]);
         assert_eq!(parse("rubbish"), None);
+    }
+
+    /// A region that comes in between must not move the flights that are in the table already.
+    #[test]
+    fn old_flights_stay_in_their_region() {
+        let titles = World::Living.levels();
+        let title = |place: u8| PLACE.iter().position(|p| *p == place).map(|i| titles[i].title.as_str());
+        assert_eq!([1, 5, 6, FREED].map(title), [Some("The Canopy"), Some("The High Ridge"), Some("The Lava Field"), None]);
+        assert!(PLACE.iter().enumerate().all(|(i, p)| *p != FREED && !PLACE[..i].contains(p)), "two regions with one number");
+        let mut run = Run::new(crate::design::TRENCH);
+        run.score = 9;
+        let (score, region, speed) = flight(&run, false);
+        let e = Entry { name: "DEEP".into(), score, region, speed, old: false };
+        assert_eq!(parse(&line(&e)).unwrap(), [e]);
+        assert_eq!((title(region), flight(&run, true).1), (Some("The Midnight Trench"), FREED));
+        for world in World::ALL {
+            let n = numbers(world);
+            assert!(n.len() == world.regions() && !n.contains(&FREED), "{world:?}");
+            assert_eq!(flight(&Run::in_world(world, 5), false).1, n[5]);
+        }
     }
 
     #[test]

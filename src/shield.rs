@@ -170,7 +170,9 @@ pub(crate) fn glow(
     for mut l in &mut shine {
         let c = shield_tint(s.heat);
         l.color = Color::linear_rgb(c.x, c.y, c.z);
-        l.intensity = 260_000.0 * warmth;
+        // Where there is no other light, it is the ship's second lantern.
+        let (power, range) = if run.dark() { (2_400_000.0, 24.0) } else { (260_000.0, 8.0) };
+        (l.intensity, l.range) = (power * warmth, range);
     }
 }
 

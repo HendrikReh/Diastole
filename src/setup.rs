@@ -15,6 +15,7 @@ use crate::{
     audio::{self, BANDS, Heard, Listening, Sfx},
     bindings::{self, ACTIONS, BOMB, BREATH, Bind, DOWN, FIRE, LEFT, RIGHT, SHIELD, UP},
     controls::Controls,
+    design::REGIONS,
     play::Run,
     scene::{Painter, Stage},
     settings::{Dial, Settings},
@@ -31,8 +32,8 @@ const GROUPS: [(&str, Color); 4] = [("DISPLAY", TEAL), ("SOUND", ORCHID), ("DIFF
 const SIGNS: [&str; 8] = ["sign_eye", "sign_fern", "sign_note", "sign_star", "sign_call", "sign_comet", "sign_shell", "sign_mouse"];
 /// Actions in a line of the keyboard page.
 const COLUMNS: usize = 4;
-/// Pieces of music in a line: one from each region of a world, and their fights below them.
-const TUNES: usize = audio::REGIONS.len();
+/// Most pieces of music in a line: one from each region of a world, and their fights below them.
+const TUNES: usize = REGIONS;
 /// Lines on the music page, with the colours of their frames: regions and fights of each world, and the rest.
 const SHELVES: [Color; 5] = [LEAF, RUBY, FROST, RUBY, HONEY];
 /// The longest name on the music page needs this much in one line.
@@ -214,6 +215,26 @@ fn grid(at: usize, n: usize, columns: usize, below: usize, go: &Controls) -> usi
     }
 }
 
+/// Through the lines of the music page, which are not equally long, with one button under them.
+fn shelves(at: usize, rows: &[usize], go: &Controls) -> usize {
+    let n: usize = rows.iter().sum();
+    let start = |r: usize| rows[..r].iter().sum::<usize>();
+    if at >= n {
+        return if go.up { start(rows.len() - 1) } else if go.down { 0 } else { at };
+    }
+    let r = (0..rows.len()).rfind(|r| start(*r) <= at).unwrap_or(0);
+    let (col, wide) = (at - start(r), rows[r]);
+    match at {
+        _ if go.right => start(r) + (col + 1) % wide,
+        _ if go.left => start(r) + (col + wide - 1) % wide,
+        _ if go.down && r + 1 < rows.len() => start(r + 1) + col.min(rows[r + 1] - 1),
+        _ if go.down => n,
+        _ if go.up && r > 0 => start(r - 1) + col.min(rows[r - 1] - 1),
+        _ if go.up => n,
+        _ => at,
+    }
+}
+
 /// Where the cursor goes. Left and right belong to the values on the first page, and to the layout on the controller's.
 fn walk(page: Page, at: usize, places: usize, go: &Controls) -> usize {
     let line = || (at + if go.down { 1 } else if go.up { places - 1 } else { 0 }) % places;
@@ -223,7 +244,7 @@ fn walk(page: Page, at: usize, places: usize, go: &Controls) -> usize {
         Page::Pad if at == 0 || at == 1 + bindings::PAD_ACTIONS => line(),
         Page::Pad if go.up => 0,
         Page::Pad => 1 + grid(at - 1, bindings::PAD_ACTIONS, bindings::PAD_ACTIONS, 1, go),
-        Page::Music => grid(at, places - 1, TUNES, 1, go),
+        Page::Music => shelves(at, &audio::rows(), go),
     }
 }
 
@@ -1007,9 +1028,11 @@ fn records(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, playing: Opt
     let room = wide * SHELF / TUNES as f32;
     // All else on the page needs this much, and more where the names take two lines.
     let across = (room - 10.0).min((tall - if room < NAME { 585.0 } else { 515.0 }) / SHELVES.len() as f32).clamp(40.0, 116.0);
-    let mut above = "";
+    let (mut above, mut first) = ("", 0);
     body.spawn(Node { width: percent(SHELF * 100.0), margin: UiRect::new(auto(), px(0), px(if tight { 2 } else { 8 }), px(0)), ..column(if tight { 2.0 } else { 5.0 }) }).with_children(|shelf| {
-        for (r, row) in all.chunks(TUNES).enumerate() {
+        for (r, count) in audio::rows().into_iter().enumerate() {
+            let (row, start) = (&all[first..first + count], first);
+            first += count;
             let hue = SHELVES[r.min(SHELVES.len() - 1)];
             shelf.spawn((Grow(1 + r, vec2(1200.0, 0.0)), column(4.0))).with_children(|s| {
                 // In front of the light of what is chosen below it.
@@ -1019,7 +1042,7 @@ fn records(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, playing: Opt
                 }
                 s.spawn(Node { width: percent(100), ..default() }).with_children(|line| {
                     for (c, (_, label, name)) in row.iter().enumerate() {
-                        let at = r * TUNES + c;
+                        let at = start + c;
                         let (on, plays) = (at == desk.at, playing == Some(name));
                         line.spawn((Row(at), Node { width: percent(100.0 / TUNES as f32), align_items: AlignItems::Center, padding: UiRect::new(px(2), px(2), px(7), px(2)), ..column(7.0) })).with_children(|p| {
                             let edge = if plays { TEAL } else if on { HONEY } else { hue.with_alpha(0.35) };
@@ -1235,7 +1258,11 @@ mod tests {
         for (_, label, name) in audio::pieces() {
             assert!(dir.join(format!("{}.png", cover(name).0)).exists(), "{label} has no picture. A region gets its two from LANDS in tools/make_pictures.py.");
         }
-        assert!(audio::pieces().chunks(TUNES).all(|row| row.iter().all(|p| p.0 == row[0].0)), "no line has pieces of two headings");
-        assert_eq!(audio::pieces().chunks(TUNES).count(), SHELVES.len());
+        let (all, rows) = (audio::pieces(), audio::rows());
+        assert!(rows.len() == SHELVES.len() && rows.iter().all(|n| (1..=TUNES).contains(n)) && rows.iter().sum::<usize>() == all.len(), "{rows:?}");
+        for r in 0..rows.len() {
+            let row = &all[rows[..r].iter().sum()..rows[..=r].iter().sum()];
+            assert!(row.iter().all(|p| p.0 == row[0].0), "line {r} has pieces of two headings");
+        }
     }
 }

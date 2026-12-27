@@ -6,7 +6,7 @@ use bevy::{
     math::{Vec2, vec2},
 };
 
-use crate::design::{Ammo, HALF_H, HALF_W, Kind, Level, levels, parse_level};
+use crate::design::{Ammo, HALF_H, HALF_W, Kind, Level, REGIONS, TRENCH, levels, parse_level};
 
 /// Where a flight takes place. The player chooses on the title screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
@@ -73,7 +73,7 @@ const LEVELS: [&str; 6] = [
 ];
 
 /// Endings of the names of models that every region has its own of.
-const LIVING_LANDS: [&str; 6] = ["jungle", "swamp", "water", "desert", "mountain", "lava"];
+const LIVING_LANDS: [&str; REGIONS] = ["jungle", "swamp", "water", "desert", "mountain", "trench", "lava"];
 pub const BIONIC_LANDS: [&str; 6] = ["skin", "mains", "cradle", "works", "mind", "engine"];
 
 impl World {
@@ -107,6 +107,19 @@ impl World {
             World::Living => levels(),
             World::Bionic => LEVELS.iter().map(|s| parse_level(s).expect("built-in levels are covered by tests")).collect(),
         }
+    }
+
+    /// How many regions there are to fly over.
+    pub fn regions(self) -> usize {
+        match self {
+            World::Living => LIVING_LANDS.len(),
+            World::Bionic => BIONIC_LANDS.len(),
+        }
+    }
+
+    /// No daylight gets there. The ship, its shield and its shots have to light the way.
+    pub fn dark(self, region: usize) -> bool {
+        self == World::Living && region == TRENCH
     }
 
     /// What a region is called in the names of its models.
@@ -193,7 +206,7 @@ impl World {
             Kind::Matron => Ammo::Lens(region),
             Kind::Bud => Ammo::Mote(region),
             Kind::MawCore | Kind::Sac | Kind::CapCore | Kind::Puff | Kind::HeartCore | Kind::Club => [Ammo::Glance, Ammo::Dose, Ammo::Clamp, Ammo::Cog, Ammo::Word, Ammo::Tick][region],
-            Kind::Spore | Kind::Dart => return None,
+            Kind::Spore | Kind::Dart | Kind::Lure | Kind::Bell | Kind::ChainHead => return None,
         })
     }
 
@@ -281,6 +294,7 @@ mod tests {
             assert!(w.words().about.len() < 60 && w.words().about.ends_with('.'));
         }
         assert_eq!(World::parse("other"), None);
+        assert!(World::ALL.iter().all(|w| w.levels().len() == w.regions()));
     }
 
     #[test]
@@ -288,7 +302,7 @@ mod tests {
         let titles: Vec<String> = World::ALL.iter().flat_map(|w| w.levels()).map(|l| l.title).collect();
         assert!((0..titles.len()).all(|i| !titles[..i].contains(&titles[i])), "{titles:?}");
         let kinds = [Kind::Moth, Kind::Dangler, Kind::Puffball, Kind::Gourd, Kind::Bloom, Kind::Spitter, Kind::Matron, Kind::Bud, Kind::MawCore];
-        for region in 0..6 {
+        for region in 0..World::Bionic.regions() {
             for k in kinds {
                 assert_ne!(World::Living.ammo(k, region), World::Bionic.ammo(k, region), "{k:?}");
             }

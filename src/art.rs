@@ -16,20 +16,21 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, design::Ammo, nerve::Corona, shield::Membrane, world::{self, World}};
+use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, shield::Membrane, world::{self, BIONIC_LANDS, World}};
 
-const MODELS: [&str; 111] = [
+const MODELS: [&str; 130] = [
     "samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
-    "puffball", "gourd", "bloom", "gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_lava", "matron_jungle",
-    "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_lava", "limb_vine", "limb_trap", "limb_thread",
-    "frostcore", "lid_frost", "lotuscore", "limb_cap", "limb_tentacle", "limb_ribs", "limb_tail", "limb_frost", "limb_vessel", "bud", "sunmaw", "mawcore", "sac", "stinger", "palecap", "capcore", "lid",
-    "puff", "heart", "heartcore", "club", "lotus", "oldbones", "bonecore", "bonecrown", "bonewrist", "bonearm", "boneclaw", "frostbloom", "nectar", "bignectar",
+    "puffball", "gourd", "bloom", "gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava", "matron_jungle",
+    "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_trench", "lantern", "matron_lava", "limb_vine", "limb_trap", "limb_thread",
+    "frostcore", "lid_frost", "lotuscore", "limb_cap", "limb_tentacle", "limb_ribs", "limb_tail", "limb_frost", "limb_stem", "limb_vessel", "bud", "sunmaw", "mawcore", "sac", "stinger", "palecap", "capcore", "lid",
+    "puff", "heart", "heartcore", "club", "lotus", "oldbones", "bonecore", "bonecrown", "bonewrist", "bonearm", "boneclaw", "frostbloom", "chainhead", "chainlight", "bell",
+    "lure", "lurejaw_left", "lurejaw_right", "nectar", "bignectar",
     "capsule", "pod", "salve", "scab", "valve", "wall_jungle_0", "wall_jungle_1", "wall_swamp_0", "wall_swamp_1",
     "wall_water_0", "wall_water_1", "wall_desert_0", "wall_desert_1", "wall_desert_2", "wall_desert_3", "wall_mountain_0", "wall_mountain_1",
-    "wall_lava_0", "wall_lava_1", "land_jungle", "land_swamp", "land_water", "land_desert", "land_mountain",
+    "wall_trench_0", "wall_trench_1", "edge_trench_0", "edge_trench_1", "edge_trench_2", "wall_lava_0", "wall_lava_1", "land_jungle", "land_swamp", "land_water", "land_desert", "land_mountain", "land_trench",
     "land_lava", "bones_hunter", "bones_longneck", "bones_horned", "bones_plated", "bones_flyer", "bones_swimmer",
     "bg_frill", "bg_ribs", "bg_nest", "bg_shell", "bg_root", "bg_fern", "bg_palm", "bg_vine", "bg_lily", "bg_caps", "bg_coral", "bg_weed",
-    "bg_cactus", "bg_skull", "bg_pines", "bg_lobe", "bg_vent", "logo",
+    "bg_cactus", "bg_skull", "bg_pines", "bg_smoker", "bg_worms", "bg_sunken", "bg_lobe", "bg_vent", "logo",
     // The settings: the heart, the controller and what plays the music.
     "chambers", "handful", "trumpet",
 ];
@@ -50,15 +51,27 @@ const MACHINE_LANDS: [&str; 15] = [
     "land_mind", "land_engine", "bg_trunk", "bg_vents", "bg_graft", "bg_pipes", "bg_sluice", "bg_vat", "bg_racks", "bg_crucible",
     "bg_press", "bg_ganglion", "bg_spire", "bg_gears", "bg_pistons",
 ];
+/// What flies off when something is struck or bursts, `bit_` models, and the surface each of them has. Without one it is
+/// a drop, filled with the colour of the burst.
+pub const BITS: [(&str, &str); 46] = [
+    ("petal", "petal"), ("sunpetal", "petal"), ("bluepetal", "petal"), ("leaf", "petal"), ("ember", "petal"), ("frost", "petal"), ("gill", "petal"), ("wing", "petal"),
+    ("samara", "petal"), ("spine", "petal"), ("pip", "petal"), ("tuft", "petal"), ("rind", "chitin"), ("splinter", "bark"), ("twig", "bark"), ("cap", "petal"),
+    ("crumb", "pith"), ("drop", ""), ("feeler", "petal"), ("coral", "pith"), ("bone", "bone"), ("sliver", "bone"), ("tooth", "bone"), ("ice", "snow"),
+    ("amber", "resin"), ("flint", "rock"), ("snow", "snow"), ("clod", "sand"), ("coal", "lava"), ("gob", "flesh"), ("vessel", "flesh"),
+    // Of the machines, from `tools/make_bionic.py`.
+    ("plating", "near_plate"), ("scrap", "near_plate"), ("rivet", "near_alloy"), ("cog", "near_alloy"), ("washer", "near_alloy"), ("spring", "near_alloy"),
+    ("blade", "near_alloy"), ("needle", "near_alloy"), ("strut", "near_alloy"), ("vane", "near_alloy"), ("wire", "near_cable"), ("chip", "near_lumen"),
+    ("lamp", "near_glow_signal"), ("skin", "near_hide"), ("glass", ""),
+];
 /// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, the hollow with each of its keepers, and the settings.
-const PICTURES: [&str; 80] = [
+const PICTURES: [&str; 82] = [
     "sign_heart", "sign_hurt", "sign_wing", "sign_thorn", "sign_volley", "sign_lungs", "sign_again", "sign_frost", "sign_flame", "sign_comet", "sign_flower", "sign_drop", "sign_seed", "sign_spike", "sign_star",
     "sign_eye", "sign_fern", "sign_note", "sign_call", "sign_record", "sign_shell", "sign_mouse", "sign_keys", "sign_pad", "sign_go",
     "bark", "bitter", "lungs", "blood", "nerves", "tooth", "bones", "snail", "spores",
     "thorns", "spines", "backthorn", "hornets", "lance", "burrs", "bomb", "husk", "sap", "breath", "repair", "life", "nectar", "rings",
     "hollow_grafter", "hollow_widow", "hollow_bonesetter", "hollow_leech",
-    "hollow_roots", "cap", "bead", "way", "tune_jungle", "tune_swamp", "tune_water", "tune_desert", "tune_mountain", "tune_lava",
-    "tune_boss_jungle", "tune_boss_swamp", "tune_boss_water", "tune_boss_desert", "tune_boss_mountain", "tune_boss_lava",
+    "hollow_roots", "cap", "bead", "way", "tune_jungle", "tune_swamp", "tune_water", "tune_desert", "tune_mountain", "tune_trench", "tune_lava",
+    "tune_boss_jungle", "tune_boss_swamp", "tune_boss_water", "tune_boss_desert", "tune_boss_mountain", "tune_boss_trench", "tune_boss_lava",
     "tune_skin", "tune_mains", "tune_cradle", "tune_works", "tune_mind", "tune_engine",
     "tune_boss_skin", "tune_boss_mains", "tune_boss_cradle", "tune_boss_works", "tune_boss_mind", "tune_boss_engine",
 ];
@@ -75,7 +88,9 @@ const MACHINED: [(&str, f32, f32); 5] = [("plate", 0.25, 0.0), ("alloy", 0.35, 0
 /// Each of them twice more: for what flies, and for the land.
 const DEPTHS: [(&str, &str, &str); 5] =
     [("plate", "near_plate", "deep_plate"), ("alloy", "near_alloy", "deep_alloy"), ("hide", "near_hide", "deep_hide"), ("cable", "near_cable", "deep_cable"), ("lumen", "near_lumen", "deep_lumen")];
-pub const RING_STEPS: usize = 10;
+
+/// Colours of light for shots: a plain one, and one for each region of each world.
+const EMBERS: usize = 1 + REGIONS + BIONIC_LANDS.len();
 
 /// Emissive palette. Amber is yours, ruby and violet are theirs. Signal belongs to the bionic world and changes with its regions.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -110,11 +125,15 @@ pub struct Art {
     materials: HashMap<&'static str, Handle<StandardMaterial>>,
     textures: Vec<Handle<Image>>,
     glows: HashMap<Glow, Handle<StandardMaterial>>,
-    /// Shockwave materials from bright to faded, stepped through over its life.
-    pub rings: Vec<Handle<StandardMaterial>>,
     pub flash: Handle<StandardMaterial>,
-    /// Dark husk fragments.
-    pub husk: Handle<StandardMaterial>,
+    /// A body on its way down.
+    pub dead: Handle<StandardMaterial>,
+    /// What flies off, and for each [`Tint`] what fills a drop and what glowing dust is made of.
+    bits: HashMap<&'static str, Handle<Mesh>>,
+    juices: Vec<Handle<StandardMaterial>>,
+    motes: Vec<Handle<StandardMaterial>>,
+    /// What bursts are drawn with, on [`Art::square`].
+    pub paint: Handle<Paint>,
     /// Scrolling liquids: clear water, bog water and molten rock.
     pub water: Handle<StandardMaterial>,
     pub reef: Handle<StandardMaterial>,
@@ -129,8 +148,8 @@ pub struct Art {
     pub orb: Handle<Mesh>,
     /// What enemies throw, and the light it is made of: plain, then one for each region of each world.
     foes: HashMap<&'static str, Handle<Mesh>>,
-    embers: [Handle<StandardMaterial>; 13],
-    pub shard: Handle<Mesh>,
+    embers: [Handle<StandardMaterial>; EMBERS],
+    /// Around whoever keeps the time for a wave.
     pub ring: Handle<Mesh>,
     pub sphere: Handle<Mesh>,
     /// The shield's skin.
@@ -154,7 +173,19 @@ impl Art {
 
     /// The body of an enemy's shot.
     pub fn foe(&self, a: Ammo) -> (Mesh3d, MeshMaterial3d<StandardMaterial>) {
-        (Mesh3d(self.foes[a.model()].clone()), MeshMaterial3d(self.embers[a.tinted().map_or(0, |(w, r)| r.min(5) + if w == World::Living { 1 } else { 7 })].clone()))
+        let ember = a.tinted().map_or(0, |(w, r)| 1 + r.min(w.regions() - 1) + if w == World::Living { 0 } else { REGIONS });
+        (Mesh3d(self.foes[a.model()].clone()), MeshMaterial3d(self.embers[ember].clone()))
+    }
+
+    /// A piece of something, by its name in [`BITS`].
+    pub fn bit(&self, name: &str, tint: Tint) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+        let surface = BITS.iter().find(|b| b.0 == name).map_or("", |b| b.1);
+        let mesh = self.bits.get(name).unwrap_or_else(|| panic!("unknown piece {name}")).clone();
+        (mesh, self.materials.get(surface).unwrap_or(&self.juices[tint.row()]).clone())
+    }
+
+    pub fn mote(&self, tint: Tint) -> Handle<StandardMaterial> {
+        self.motes[tint.row()].clone()
     }
 
     /// Gives everything that glows in the bionic world the colour of a region.
@@ -197,6 +228,7 @@ fn load(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut skins: ResMut<Assets<Membrane>>,
     mut lights: ResMut<Assets<Corona>>,
+    mut paints: ResMut<Assets<Paint>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -284,18 +316,15 @@ fn load(
         };
         materials.insert(name, mats.add(gland));
     }
-    let rings = (0..RING_STEPS)
-        .map(|i| {
-            let k = (1.0 - i as f32 / RING_STEPS as f32).powi(2);
-            mats.add(StandardMaterial {
-                base_color: Color::BLACK,
-                emissive: LinearRgba::rgb(7.0, 3.6, 1.3) * k,
-                alpha_mode: AlphaMode::Add,
-                fog_enabled: false,
-                ..default()
+    let mut tinted = |body: f32, light: f32| -> Vec<_> {
+        Tint::all()
+            .map(|t| {
+                let c = LinearRgba::from_vec3(t.rgb()[1]);
+                mats.add(StandardMaterial { base_color: (c * body).into(), emissive: c * light, perceptual_roughness: 0.18, ..default() })
             })
-        })
-        .collect();
+            .into()
+    };
+    let (juices, motes) = (tinted(1.0, 0.7), tinted(0.0, 7.0));
 
     commands.insert_resource(Art {
         models: MODELS
@@ -305,7 +334,6 @@ fn load(
             .map(|m| (*m, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{m}.glb")))))
             .collect(),
         pictures,
-        husk: materials["bark"].clone(),
         water: liquid(&mut mats, Color::srgba(0.05, 0.42, 0.44, 0.55)),
         reef: {
             let sea = liquid(&mut mats, Color::srgba(0.0, 0.50, 0.66, 0.60));
@@ -332,16 +360,23 @@ fn load(
         materials,
         textures,
         glows,
-        rings,
+        juices,
+        motes,
+        bits: BITS.iter().map(|b| (b.0, only_mesh(&server, &format!("bit_{}", b.0)))).collect(),
+        paint: paints.add(Paint::default()),
         flash: mats.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(1.2, 1.0, 0.8), ..default() }),
+        dead: mats.add(StandardMaterial { base_color: Color::linear_rgb(0.05, 0.036, 0.03), perceptual_roughness: 1.0, reflectance: 0.1, ..default() }),
         bolt: meshes.add(Capsule3d::new(0.095, 0.62)),
         ray: meshes.add(Cylinder::new(1.0, 1.0)),
         orb: meshes.add(Sphere::new(0.24).mesh().ico(3).expect("valid subdivision")),
         // Only their meshes: a scene for every shot would cost far more than the shot.
-        foes: Ammo::MODELS.into_iter().map(|name| (name, shot(&server, name))).collect(),
-        embers: [(1.0, 1.0, 1.0), (1.0, 0.22, 0.42), (1.0, 0.36, 0.06), (0.62, 0.24, 1.0), (1.0, 0.15, 0.08), (0.30, 0.66, 1.0), (1.0, 0.52, 0.06), (0.55, 1.0, 0.10), (1.0, 0.14, 0.20), (0.10, 1.0, 0.82), (1.0, 0.45, 0.08), (0.84, 0.62, 1.0), (0.72, 0.90, 1.0)]
+        foes: Ammo::MODELS.into_iter().map(|name| (name, only_mesh(&server, &format!("shot_{name}")))).collect(),
+        embers: [
+            (1.0, 1.0, 1.0),
+            (1.0, 0.22, 0.42), (1.0, 0.36, 0.06), (0.62, 0.24, 1.0), (1.0, 0.15, 0.08), (0.30, 0.66, 1.0), (0.74, 1.0, 0.10), (1.0, 0.52, 0.06),
+            (0.55, 1.0, 0.10), (1.0, 0.14, 0.20), (0.10, 1.0, 0.82), (1.0, 0.45, 0.08), (0.84, 0.62, 1.0), (0.72, 0.90, 1.0),
+        ]
             .map(|(r, g, b)| mats.add(StandardMaterial { base_color: (LinearRgba::rgb(r, g, b) * 3.4).into(), unlit: true, fog_enabled: false, ..default() })),
-        shard: meshes.add(Cuboid::new(0.10, 0.30, 0.10)),
         ring: meshes.add(Torus::new(0.94, 1.0)),
         sphere: meshes.add(Sphere::new(1.0).mesh().ico(5).expect("valid subdivision")),
         membrane: skins.add(Membrane::default()),
@@ -366,8 +401,9 @@ fn load(
     });
 }
 
-fn shot(server: &AssetServer, name: &str) -> Handle<Mesh> {
-    server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("models/shot_{name}.glb")))
+/// For what flies by the hundred: a scene for every shot would cost far more than the shot.
+fn only_mesh(server: &AssetServer, name: &str) -> Handle<Mesh> {
+    server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("models/{name}.glb")))
 }
 
 fn finish_loading(
@@ -379,7 +415,7 @@ fn finish_loading(
 ) {
     let ready = art.models.values().all(|h| server.is_loaded_with_dependencies(h))
         && art.textures.iter().all(|h| server.is_loaded_with_dependencies(h))
-        && art.foes.values().all(|h| server.is_loaded_with_dependencies(h));
+        && art.foes.values().chain(art.bits.values()).all(|h| server.is_loaded_with_dependencies(h));
     if ready {
         for h in &art.textures {
             if let Some(mut img) = images.get_mut(h) {
@@ -508,5 +544,23 @@ fn find_moving_parts(mut commands: Commands, q: Query<(Entity, &Name, &Transform
             "pulse" => commands.entity(e).insert(Pulse { rate: rate * std::f32::consts::TAU, phase: fastrand::f32() * 6.0 }),
             _ => continue,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The game waits for all of them, so one that is missing would keep it on the loading screen for ever.
+    #[test]
+    fn every_file_is_there() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let models = MODELS.iter().chain(&MACHINES).chain(&MACHINE_LANDS).map(|m| format!("models/{m}.glb"));
+        let small = BITS.iter().map(|b| format!("models/bit_{}.glb", b.0)).chain(Ammo::MODELS.iter().map(|m| format!("models/shot_{m}.glb")));
+        for file in models.chain(small).chain(PICTURES.iter().chain(&WORLDS).map(|p| format!("pictures/{p}.png"))) {
+            assert!(assets.join(&file).exists(), "{file} is missing. The scripts in tools make it.");
+        }
+        let known = |s: &str| s.is_empty() || s == "near_glow_signal" || SURFACES.iter().chain(&MACHINED).any(|m| m.0 == s) || DEPTHS.iter().any(|d| d.1 == s || d.2 == s);
+        assert!(BITS.iter().all(|b| known(b.1)), "a piece has a surface that does not exist");
     }
 }

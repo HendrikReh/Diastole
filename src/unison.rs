@@ -9,8 +9,9 @@ use crate::{
     Clock, Screen,
     art::{Art, Glow},
     audio::Sfx,
+    burst,
     design::{HALF_H, HALF_W},
-    fx::{Boom, Toast},
+    fx::{Boom, Toast, What},
     play::{Enemy, Flash, LevelThing, PlaySet, Run},
     world,
 };
@@ -88,7 +89,7 @@ fn cut(
         }
         if lost > 0 {
             run.earn(CUT);
-            boom.write(Boom::new(*at, 1.5));
+            boom.write(Boom::large(*at, 1.5, What::Made(burst::beat(run.level))));
             sfx.write(Sfx("cut"));
             toast.write(Toast::small("OUT OF STEP"));
         }
@@ -107,7 +108,7 @@ fn threads(
     clock: Res<Clock>,
     run: Res<Run>,
     members: Query<(&Transform, &Tied), Without<Thread>>,
-    mut halos: Query<(&mut Transform, &ChildOf), (With<Halo>, Without<Thread>, Without<Tied>)>,
+    mut halos: Query<(Entity, &mut Transform, &ChildOf), (With<Halo>, Without<Thread>, Without<Tied>)>,
     mut q: Query<(Entity, &Thread, &mut Transform), Without<Tied>>,
 ) {
     let keepers: HashMap<u32, Vec3> = members.iter().filter(|(_, tied)| tied.keeper).map(|(t, tied)| (tied.wave, t.translation)).collect();
@@ -130,8 +131,12 @@ fn threads(
         t.rotation = Quat::from_rotation_arc(Vec3::Y, way.normalize());
         t.scale = vec3(thick, way.length(), thick);
     }
-    for (mut t, of) in &mut halos {
-        let Ok((_, tied)) = members.get(of.parent()) else { continue };
+    for (e, mut t, of) in &mut halos {
+        // Its keeper may be shot down, and only fall.
+        let Ok((_, tied)) = members.get(of.parent()) else {
+            commands.entity(e).despawn();
+            continue;
+        };
         let beat = swell(tied.wave);
         t.scale = Vec3::new(1.0, 1.0, 1.0) * (1.75 - 0.45 * beat);
         t.rotation = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_y(clock.t * 2.0);
@@ -144,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_wave_shoots_once_per_beat() {
-        for region in 0..6 {
+        for region in 0..world::World::Bionic.regions() {
             let (dt, secs) = (1.0 / 60.0, 60.0);
             let n = (1..(secs / dt) as u32).filter(|i| strikes(*i as f32 * dt, dt, 3, region)).count() as f32;
             assert!((n - secs / world::beat(region)).abs() <= 1.0, "region {region}: {n} shots in a minute");

@@ -7,9 +7,10 @@ use crate::{
     Clock,
     art::{Art, Glow},
     audio::Sfx,
+    burst::{self, Weapon},
     controls::Controls,
     design::*,
-    fx::Boom,
+    fx::{Boom, What},
     play::{Enemy, Flash, LevelThing, Player, Run, Scab, Shot, Solid, player_shot},
     scene::Shake,
 };
@@ -93,18 +94,21 @@ pub(crate) fn laser(
             commands.entity(e).insert_if_new(Flash(0.04));
         }
         if glint {
-            boom.write(Boom::spark(vec2(nose.x, p.y - en.radius * 0.6), Glow::Moon));
+            let at = vec2(nose.x, p.y - en.radius * 0.6);
+            boom.write(if en.armored { Boom::small(at, What::Glance(Vec2::Y)) } else { Boom::hit(at, Weapon::Lance, Vec2::Y, 0.5 * level as f32, Some(burst::of(en.kind, run.world, run.level))) }.over(p.z));
         }
     }
     if let Some((e, y, _)) = wall
         && y <= HALF_H
     {
+        let mut on = None;
         if let Ok((_, _, _, Some(mut scab))) = solids.get_mut(e) {
+            on = Some(burst::plug(run.world));
             scab.0 -= hurt;
             commands.entity(e).insert_if_new(Flash(0.04));
         }
         if glint {
-            boom.write(Boom::spark(vec2(nose.x, y), Glow::Moon));
+            boom.write(Boom::hit(vec2(nose.x, y), Weapon::Lance, Vec2::Y, 0.5 * level as f32, on));
         }
     }
     // Swells on, thins out.
@@ -162,9 +166,7 @@ pub(crate) fn throw_bomb(
             let at = t.translation.truncate();
             commands.entity(e).despawn();
             commands.spawn((LevelThing, Blast { age: 0.0, hurt: vec![] }, Transform::from_translation(at.extend(0.0))));
-            for (o, size) in [(Vec2::ZERO, 4.2), (vec2(2.0, 1.2), 2.2), (vec2(-2.1, 0.6), 2.2), (vec2(0.4, -2.3), 2.0)] {
-                boom.write(Boom::new(at + o, size));
-            }
+            boom.write(Boom::large(at, 4.2, What::Bomb));
             sfx.write(Sfx("boom_boss"));
             shake.0 = 1.0;
         }
@@ -178,6 +180,7 @@ pub(crate) fn blasts(
     shots: Query<(Entity, &Transform, &Shot)>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy)>,
     mut scabs: Query<(&Transform, &mut Scab)>,
+    run: Res<Run>,
     mut boom: MessageWriter<Boom>,
 ) {
     for (e, t, mut b) in &mut blasts {
@@ -194,6 +197,8 @@ pub(crate) fn blasts(
             if !en.armored && et.translation.truncate().distance(at) < r + en.radius && !b.hurt.contains(&ee) {
                 b.hurt.push(ee);
                 en.hp -= BOMB_DAMAGE;
+                let p = et.translation;
+                boom.write(Boom::hit(p.truncate(), Weapon::Bomb, p.truncate() - at, BOMB_DAMAGE, Some(burst::of(en.kind, run.world, run.level))).over(p.z));
                 commands.entity(ee).insert_if_new(Flash(0.12));
             }
         }
@@ -246,7 +251,7 @@ pub(crate) fn drones(
         d.gun -= clock.real * run.nature.rate;
         if input.fire && d.gun <= 0.0 {
             d.gun = 0.42;
-            player_shot(&mut commands, &art, at + Vec2::Y * 0.5, 0.0, 27.0, 0.8, Glow::Teal);
+            player_shot(&mut commands, &art, at + Vec2::Y * 0.5, 0.0, 27.0, 0.8, Weapon::Burr);
         }
         for (e, st, s) in &shots {
             if s.foe && st.translation.truncate().distance(at) < 0.5 + s.radius {
@@ -257,6 +262,11 @@ pub(crate) fn drones(
         for (et, mut en) in &mut enemies {
             if !en.armored && et.translation.truncate().distance(at) < 0.45 + en.radius {
                 en.hp -= 9.0 * run.nature.bite * clock.real;
+                // It scratches all the time, which shows a few times in a second.
+                if fastrand::f32() < 9.0 * clock.real {
+                    let way = et.translation.truncate() - at;
+                    boom.write(Boom::hit(at + way.normalize_or_zero() * 0.45, Weapon::Burr, way, 0.8, Some(burst::of(en.kind, run.world, run.level))).over(et.translation.z));
+                }
             }
         }
     }

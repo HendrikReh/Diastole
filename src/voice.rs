@@ -72,10 +72,6 @@ mod tests {
     #[test]
     fn every_line_is_recorded() {
         let mut lines = vec![Say("world".into()), Say("air".into()), Say("shield".into()), Say("overheat".into())];
-        assert!(World::ALL.iter().all(|w| w.levels().len() == 6));
-        for level in 0..6 {
-            lines.extend([Say::region(level), Say::guardian(level), Say::boss(level)]);
-        }
         lines.push(Say("gift".into()));
         lines.extend(GIFTS.map(|g| Say(g.key().into())));
         for item in ITEMS {
@@ -89,8 +85,10 @@ mod tests {
                 lines.push(Say::upgrade(item, now));
             }
         }
-        for (Say(line), world) in lines.iter().flat_map(|l| World::ALL.map(|w| (l, w))) {
-            let path = format!("{}/assets/{}", env!("CARGO_MANIFEST_DIR"), recording(world, line));
+        let everywhere = lines.iter().cloned().flat_map(|l| World::ALL.map(|w| (l.clone(), w)));
+        let there = World::ALL.into_iter().flat_map(|w| (0..w.regions()).flat_map(move |r| [Say::region(r), Say::guardian(r), Say::boss(r)].map(|l| (l, w))));
+        for (Say(line), world) in everywhere.chain(there) {
+            let path = format!("{}/assets/{}", env!("CARGO_MANIFEST_DIR"), recording(world, &line));
             assert!(std::path::Path::new(&path).exists(), "nobody says {line} in {}: run tools/make_voice.py", world.words().name);
         }
     }

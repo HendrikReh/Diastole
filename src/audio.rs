@@ -8,26 +8,27 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 
-use crate::{Clock, Options, Screen, boss::{self, Boss}, play::Run, scores::Scores, settings::Settings, voice::Speaking, world::World};
+use crate::{Clock, Options, Screen, boss::{self, Boss}, design, play::Run, scores::Scores, settings::Settings, voice::Speaking, world::World};
 
 /// Plays `assets/audio/sfx_<name>.flac`.
 #[derive(Message, Clone, Copy)]
 pub struct Sfx(pub &'static str);
 
 /// Effect names with their mix level and the shortest gap between repeats.
-const EFFECTS: [(&str, f32, f32); 27] = [
+const EFFECTS: [(&str, f32, f32); 30] = [
     ("shot", 0.16, 0.05), ("lance", 0.30, 0.08), ("hornet", 0.26, 0.1), ("hit", 0.20, 0.04), ("thud", 0.28, 0.07),
     ("boom_small", 0.55, 0.05), ("boom_big", 0.80, 0.09), ("boom_boss", 0.85, 0.5), ("nectar", 0.26, 0.045), ("power", 0.50, 0.1),
     ("hurt", 0.65, 0.1), ("slow_in", 0.45, 0.1), ("slow_out", 0.40, 0.1), ("move", 0.35, 0.02), ("buy", 0.50, 0.05),
     ("deny", 0.35, 0.1), ("warning", 0.55, 0.5), ("heart", 0.60, 0.3),
     ("spit", 0.30, 0.06), ("roar", 0.85, 0.8), ("ray", 0.55, 0.5), ("hiss", 0.50, 0.3),
     ("shield_on", 0.42, 0.1), ("shield_off", 0.36, 0.1), ("dare", 0.30, 0.06),
-    ("cut", 0.60, 0.1), ("turn", 0.55, 0.1),
+    ("cut", 0.60, 0.1), ("turn", 0.55, 0.1), ("wreck_small", 0.55, 0.05), ("wreck_big", 0.80, 0.09), ("wreck_boss", 0.85, 0.5),
 ];
 /// What each region sounds like while it scrolls, and while its guardian or its boss is there.
-pub const REGIONS: [(&str, &str); 6] = [
+const REGIONS: [(&str, &str); design::REGIONS] = [
     ("music_jungle", "music_boss_jungle"), ("music_swamp", "music_boss_swamp"), ("music_water", "music_boss_water"),
-    ("music_desert", "music_boss_desert"), ("music_mountain", "music_boss_mountain"), ("music_lava", "music_boss_lava"),
+    ("music_desert", "music_boss_desert"), ("music_mountain", "music_boss_mountain"),
+    ("music_trench", "music_boss_trench"), ("music_lava", "music_boss_lava"),
 ];
 /// The same in the bionic world.
 const BIONIC: [(&str, &str); 6] = [
@@ -88,26 +89,31 @@ pub fn plugin(app: &mut App) {
     app.add_message::<Sfx>().init_resource::<Listening>().init_resource::<Heard>().add_systems(PreStartup, load).add_systems(Update, ((choose, mix).chain(), hear.run_if(in_state(Screen::Settings)))).add_systems(PostUpdate, effects);
 }
 
-fn regions(world: World) -> [(&'static str, &'static str); 6] {
-    if world == World::Living { REGIONS } else { BIONIC }
+fn regions(world: World) -> &'static [(&'static str, &'static str)] {
+    if world == World::Living { &REGIONS } else { &BIONIC }
 }
 
 /// Every piece of music there is.
 fn music() -> impl Iterator<Item = &'static str> {
-    TRACKS.into_iter().chain(World::ALL.into_iter().flat_map(regions).flat_map(|(calm, fight)| [calm, fight]))
+    TRACKS.into_iter().chain(World::ALL.into_iter().flat_map(regions).flat_map(|(calm, fight)| [*calm, *fight]))
 }
 
 /// The same for the settings, first the regions of a world and then its fights: the heading it is listed under, what it is called there, and its name.
 pub fn pieces() -> Vec<(&'static str, String, &'static str)> {
     let worlds = World::ALL.into_iter().flat_map(|world| {
         let head = world.words().name;
-        let lands = world.levels().into_iter().zip(regions(world)).map(move |(l, (calm, _))| (head, l.title.to_uppercase(), calm));
+        let lands = world.levels().into_iter().zip(regions(world)).map(move |(l, (calm, _))| (head, l.title.to_uppercase(), *calm));
         // A boss may be called like the region it lives in.
-        let fights = regions(world).into_iter().enumerate().map(move |(i, (_, tune))| (head, boss::name(world, i).into(), tune));
+        let fights = regions(world).iter().enumerate().map(move |(i, (_, tune))| (head, boss::name(world, i).into(), *tune));
         lands.chain(fights).collect::<Vec<_>>()
     });
     let rest = TRACKS.into_iter().zip(["TITLE SCREEN", "TITLE, BIONIC", "THE GRAFTER'S HOLLOW", "BOSS BEATEN", "FALLEN"]).map(|(name, label)| ("OTHER", label.into(), name));
     worlds.chain(rest).collect()
+}
+
+/// How many of them stand in each line there: a world's regions, its fights, and the rest.
+pub fn rows() -> Vec<usize> {
+    World::ALL.into_iter().flat_map(|w| [w.regions(); 2]).chain([TRACKS.len()]).collect()
 }
 
 fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
@@ -132,7 +138,8 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, settings: Res<Sett
         Screen::Playing => match run {
             Some(r) if r.outro.is_some() => "jingle_win",
             Some(r) => {
-                let (calm, fight) = regions(r.world)[r.level.min(5)];
+                let own = regions(r.world);
+                let (calm, fight) = own[r.level.min(own.len() - 1)];
                 if boss.is_empty() { calm } else { fight }
             }
             None => return,
