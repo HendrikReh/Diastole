@@ -66,6 +66,7 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    `--bold` instead of `--demo` flies close past shots without the shield. It gets to x2 to x5 in a region, the careful one mostly
    to x1.2 to x3. With `--god` and no `--kit` both get to x5.
 4. The log ends with frame times. At 1920×1080 on an M4 Pro the median is 16.7 ms, and the 99th percentile stays below 25.
+   Time it only on a quiet Mac: builds and other programs that keep the CPU busy push it past 33 with nothing wrong in the game.
 
 With `--shots` the game draws into an image and shows that in its window, so pictures also come out behind other windows and
 while the screen is locked. Take frame times from a run without it.
