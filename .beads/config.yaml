@@ -73,3 +73,5 @@
 
 dolt:
     auto-push: false
+sync:
+    remote: "git+https://github.com/HendrikReh/Diastole.git"
