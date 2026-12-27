@@ -15,7 +15,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   shield is off. A hit ends it, and without near misses it fades. A violet corona around the ship shows how bold you are.
 - **Gifts of the land.** After each boss the healed land offers three mutations out of nine. Each makes your ship better in one way
   and worse in another, for the rest of the flight. Take one, or none. You see what you have at the top right, and small
-  signs in the pause menu show what it does.
+  signs in the pause menu show what it does. The gifts lie in three great flowers that grow up over the healed land and open for
+  whichever you look at. Your ship comes to fetch the one you choose.
 - **Eight new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
   one short loop.
 - **Everything bursts in its own way.** Moths leave the ghost of their wings, puffballs clouds of spores, bones crack, ice shoots
