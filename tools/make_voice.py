@@ -38,10 +38,14 @@ BOSSES = ["The Sunmaw", "The Pale Cap", "The Drowned Lotus", "Old Bones", "The F
 GRAFTS = [("thorns", "Gun", 2, 4), ("spines", "Spread", 1, 3), ("backthorn", "Rear gun", 1, 2), ("hornets", "Rockets", 1, 3),
           ("lance", "Laser", 1, 3), ("burrs", "Drones", 1, 2), ("husk", "Shield", 1, 3), ("sap", "Engine", 1, 3), ("breath", "Slow time", 1, 3)]
 
+GIFTS = {"bark": "Thick bark", "bitter": "Bitter thorns", "lungs": "Kelp lungs", "blood": "Cold blood", "nerves": "Bare nerves",
+         "tooth": "Sweet tooth", "bones": "Hollow bones", "snail": "Snail's pulse", "spores": "Hungry spores"}
+
 
 def lines():
     out = {"bomb": "One more bomb.", "repair": "Life restored.", "life": "One more life.", "air": "Breath restored.",
            "shield": "Shield ready.", "overheat": "Shield overheated."}
+    out |= {"gift": "The land is grateful. Choose a gift."} | {key: f"{name}." for key, name in GIFTS.items()}
     for i, path in enumerate(sorted((ROOT / "assets/levels").glob("*.txt")), 1):
         title = re.search(r"^title:\s*(.+)$", path.read_text(), re.M).group(1).strip()
         out[f"region_{i}"] = f"Region {NUMBERS[i]}. {title}."

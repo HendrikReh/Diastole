@@ -31,8 +31,10 @@ const MODELS: [&str; 108] = [
     "bg_frill", "bg_ribs", "bg_nest", "bg_shell", "bg_root", "bg_fern", "bg_palm", "bg_vine", "bg_lily", "bg_caps", "bg_coral", "bg_weed",
     "bg_cactus", "bg_skull", "bg_pines", "bg_lobe", "bg_vent", "logo",
 ];
-/// Painted by `tools/make_pictures.py`: the upgrades, the old tree's rings, and the hollow with each of its keepers.
-const PICTURES: [&str; 18] = [
+/// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, and the hollow with each of its keepers.
+const PICTURES: [&str; 42] = [
+    "sign_heart", "sign_hurt", "sign_wing", "sign_thorn", "sign_volley", "sign_lungs", "sign_again", "sign_frost", "sign_flame", "sign_comet", "sign_flower", "sign_drop", "sign_seed", "sign_spike", "sign_star",
+    "bark", "bitter", "lungs", "blood", "nerves", "tooth", "bones", "snail", "spores",
     "thorns", "spines", "backthorn", "hornets", "lance", "burrs", "bomb", "husk", "sap", "breath", "repair", "life", "nectar", "rings",
     "hollow_grafter", "hollow_widow", "hollow_bonesetter", "hollow_leech",
 ];

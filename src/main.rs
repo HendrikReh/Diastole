@@ -9,6 +9,7 @@ mod boss;
 mod controls;
 mod design;
 mod fx;
+mod gift;
 mod nerve;
 mod play;
 mod scene;
@@ -44,6 +45,8 @@ pub enum Screen {
     About,
     /// The high score table, where a good flight is named.
     Scores,
+    /// Healed land offers something, before the shop.
+    Gift,
     Shop,
     GameOver,
     Victory,
@@ -78,6 +81,8 @@ pub struct Options {
     pub warp: f32,
     /// Start with every graft at this level.
     pub kit: u8,
+    /// Gifts to start with.
+    pub gifts: Vec<design::Gift>,
     /// Nectar to start with.
     pub nectar: u32,
     /// Skip ahead to this cue of the first level.
@@ -118,6 +123,7 @@ const HELP: &str = "DIASTOLE
   --quit-after <s>    exit after this many seconds
   --warp <x>          run the simulation x times faster
   --kit <0-4>         start with every graft at this level
+  --gifts <list>      start with these gifts, such as bark,nerves
   --nectar <n>        start with this much nectar
   --at <cue>          skip to the guardian, shop or boss
   --size <w>x<h>      window size, instead of the display setting
@@ -153,6 +159,11 @@ fn options() -> Result<Options, String> {
                 }
             }
             "--kit" => o.kit = number(value()?)? as u8,
+            "--gifts" => {
+                for name in value()?.split(',') {
+                    o.gifts.push(design::GIFTS.into_iter().find(|g| g.key() == name).ok_or(format!("unknown gift {name}"))?);
+                }
+            }
             "--nectar" => o.nectar = number(value()?)? as u32,
             "--at" => {
                 o.at = Some(match value()?.as_str() {
@@ -200,7 +211,7 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .init_state::<Screen>()
         .init_resource::<Clock>()
-        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, shop::plugin, scores::plugin, settings::plugin, shield::plugin, voice::plugin))
+        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, gift::plugin, shop::plugin, scores::plugin, settings::plugin, shield::plugin, voice::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()

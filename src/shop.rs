@@ -268,7 +268,7 @@ fn trade(
                     }
                 }
             }
-            run.breath = run.loadout.breath_max();
+            run.breath = run.breath_max();
             bench.say(format!("{} {}", item.name(), keeper(&run).taken));
             bench.joy = 1.0;
             ship.iter().for_each(|e| {

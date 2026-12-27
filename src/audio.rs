@@ -88,7 +88,7 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, run: Option<Res<Ru
         Screen::Loading => return,
         Screen::Title | Screen::Scores => "music_title",
         Screen::Paused | Screen::Settings | Screen::About => deck.place,
-        Screen::Shop => "music_shop",
+        Screen::Gift | Screen::Shop => "music_shop",
         Screen::GameOver => "jingle_over",
         Screen::Victory => "jingle_win",
         Screen::Playing => match run {

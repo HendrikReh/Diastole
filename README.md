@@ -72,7 +72,7 @@ The table shows the Classic layout. Settings, Controller has three more, and you
 keepers take turns behind the bench. They look worse than they are. The Hollow sells a stronger gun, a
 spread, a rear gun, rockets, a laser, drones, bombs, a stronger shield, a faster engine, more breath, repairs and
 lives, each with a picture, and shows on your ship what you are about to buy. Give an upgrade back and you get half of
-its price. Shooting down a whole formation leaves a capsule with a random gift, sometimes a gun level.
+its price. Shooting down a whole formation leaves a capsule with a surprise, sometimes a gun level.
 
 **The shield** is there from the start and keeps off whatever hits it. Every hit heats it up, and its colour shows how hot
 it is: blue, green, amber, red. It cools only while it is switched off. Let it get too hot and it bursts, and stays away
@@ -81,6 +81,10 @@ until it is cold. Every upgrade lets it take more hits and cool faster.
 **Risk pays.** Every shot that just misses you makes all points worth more, up to five times, and twice as fast while the
 shield is off. Any hit ends it, also one that the shield takes, and after a few seconds without a near miss it begins to
 fade. The number next to your score and the violet corona around the ship show how bold you are.
+
+**Gifts of the land.** After each boss the healed land offers three mutations, and you take one or none. Each has its price and
+stays until the flight ends: thick bark makes hits hurt less but slows you down, bare nerves make near misses count double but
+your shield heats up faster. There are nine, and none comes twice.
 
 **Walls** push the ship along. If it has nowhere left to go, between a wall and the edge of the picture, it is crushed.
 
@@ -117,11 +121,13 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | `src/scene.rs` | Camera, light, water, fog and the land of each region |
 | `src/art.rs`, `src/fx.rs` | Models and materials; explosions and sparks |
 | `src/ui.rs`, `src/about.rs` | Title, menus, settings and end screens; what the About dialog and the bug report say |
+| `src/gift.rs` | The three gifts after a boss |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
 | `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
 | `tools/make_models.py`, `tools/make_textures.py` | Grow the models and the surfaces |
-| `tools/make_pictures.py` | Renders the pictures in the shop and the high scores from those models |
+| `tools/make_pictures.py` | Renders the pictures in the shop, of the gifts and the high scores from those models |
+| `tools/make_signs.py` | Draws the small signs that say what a gift changes |
 | `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |

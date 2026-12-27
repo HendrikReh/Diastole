@@ -167,7 +167,7 @@ fn autopilot(
 ) {
     let Ok(t) = player.single() else { return };
     let me = t.translation.truncate();
-    let speed = run.loadout.speed();
+    let speed = run.speed();
     let blocked = |p: Vec2| {
         solids.iter().any(|(st, s)| s.active && circle_vs_box(p, 0.8, st.translation.truncate(), s.half).is_some())
     };

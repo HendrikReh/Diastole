@@ -9,6 +9,9 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 - **Risk pays.** Every shot that just misses you raises what points are worth, up to five times, and twice as fast while the
   shield is off. A hit ends it, and without near misses it fades. A violet corona around the ship shows how bold you are.
+- **Gifts of the land.** After each boss the healed land offers three mutations out of nine. Each makes your ship better in one way
+  and worse in another, for the rest of the flight. Take one, or none. You see what you have at the top right, and small
+  signs in the pause menu show what it does.
 - **Six new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
   one short loop.
 - **A demo.** Choose it on the title screen, and the computer plays the complete game: all six regions, the shop and every boss.

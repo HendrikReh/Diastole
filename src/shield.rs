@@ -136,7 +136,8 @@ pub(crate) fn switch(clock: Res<Clock>, input: Res<Controls>, mut run: ResMut<Ru
     }
     // By the ship's own time: whoever holds their breath gains some.
     let level = run.loadout.husk;
-    if run.shield.cool(clock.real, level) {
+    let cooling = run.nature.cooling;
+    if run.shield.cool(clock.real * cooling, level) {
         toast.write(Toast::small("SHIELD READY"));
         say.write(Say("shield".into()));
         sfx.write(Sfx("power"));

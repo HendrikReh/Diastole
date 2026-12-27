@@ -54,7 +54,7 @@ pub(crate) fn laser(
         return;
     };
     let dt = clock.real;
-    r.rest -= dt;
+    r.rest -= dt * run.nature.rate;
     r.on -= dt;
     let ship = player.single().ok().map(|t| t.translation.truncate());
     if ship.is_some() && level > 0 && input.fire && r.rest <= 0.0 {
@@ -75,7 +75,7 @@ pub(crate) fn laser(
         .map(|(e, st, s, _)| (e, st.translation.y - s.half.y, st.translation.truncate()))
         .min_by(|a, b| a.1.total_cmp(&b.1));
     let end = wall.map_or(HALF_H + 1.0, |w| w.1).clamp(nose.y, HALF_H + 1.0);
-    let hurt = laser_dps(level) * dt;
+    let hurt = laser_dps(level) * run.nature.bite * dt;
     r.spark -= dt;
     let glint = r.spark <= 0.0;
     if glint {
@@ -243,7 +243,7 @@ pub(crate) fn drones(
         let a = clock.t_real * 2.6 + d.index as f32 / have as f32 * std::f32::consts::TAU;
         let at = p.translation.truncate() + Vec2::from_angle(a) * 2.35;
         t.translation = at.extend(0.1);
-        d.gun -= clock.real;
+        d.gun -= clock.real * run.nature.rate;
         if input.fire && d.gun <= 0.0 {
             d.gun = 0.42;
             player_shot(&mut commands, &art, at + Vec2::Y * 0.5, 0.0, 27.0, 0.8, Glow::Teal);
@@ -256,7 +256,7 @@ pub(crate) fn drones(
         }
         for (et, mut en) in &mut enemies {
             if !en.armored && et.translation.truncate().distance(at) < 0.45 + en.radius {
-                en.hp -= 9.0 * clock.real;
+                en.hp -= 9.0 * run.nature.bite * clock.real;
             }
         }
     }

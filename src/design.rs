@@ -647,8 +647,9 @@ impl Default for Nerve {
 }
 
 impl Nerve {
-    pub fn near_miss(&mut self, shielded: bool) {
-        self.worth = (self.worth + if shielded { THRILL } else { 2.0 * THRILL }).min(BOLDEST);
+    /// `thrill` is what gifts make of it, usually 1.
+    pub fn near_miss(&mut self, shielded: bool, thrill: f32) {
+        self.worth = (self.worth + thrill * if shielded { THRILL } else { 2.0 * THRILL }).min(BOLDEST);
         self.calm = 0.0;
     }
 
@@ -870,6 +871,160 @@ impl Loadout {
     }
 }
 
+// --- gifts ---------------------------------------------------------------------
+
+/// What healed land offers. Each makes the ship better in one way and worse in another, until the flight ends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Gift {
+    Bark,
+    Bitter,
+    Lungs,
+    Blood,
+    Nerves,
+    Tooth,
+    Bones,
+    Snail,
+    Spores,
+}
+
+pub const GIFTS: [Gift; 9] = [Gift::Bark, Gift::Bitter, Gift::Lungs, Gift::Blood, Gift::Nerves, Gift::Tooth, Gift::Bones, Gift::Snail, Gift::Spores];
+/// How many there are to choose from.
+pub const OFFER: usize = 3;
+
+/// Everything gifts can change. All are factors, except `feast`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Nature {
+    /// What a hit takes from the body.
+    pub hurt: f32,
+    /// How far from its middle the ship can be hit.
+    pub size: f32,
+    pub speed: f32,
+    /// What the ship's weapons do, and how fast they fire.
+    pub bite: f32,
+    pub rate: f32,
+    /// Length of a full breath, and how fast it comes back.
+    pub breath: f32,
+    pub refill: f32,
+    /// How fast the shield cools, and how much a hit heats it.
+    pub cooling: f32,
+    pub heating: f32,
+    /// What a near miss adds.
+    pub thrill: f32,
+    pub nectar: f32,
+    pub points: f32,
+    /// What healing drops do.
+    pub salve: f32,
+    /// Life for every kill.
+    pub feast: f32,
+    /// Speed of enemy shots.
+    pub shots: f32,
+}
+
+impl Default for Nature {
+    fn default() -> Self {
+        Nature { hurt: 1.0, size: 1.0, speed: 1.0, bite: 1.0, rate: 1.0, breath: 1.0, refill: 1.0, cooling: 1.0, heating: 1.0, thrill: 1.0, nectar: 1.0, points: 1.0, salve: 1.0, feast: 0.0, shots: 1.0 }
+    }
+}
+
+/// One thing that is no longer as usual: its sign, by how much, and whether that is good.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Change {
+    pub sign: &'static str,
+    pub amount: String,
+    pub good: bool,
+}
+
+impl Nature {
+    /// What is better than usual, then what is worse.
+    pub fn changes(&self) -> Vec<Change> {
+        // The last column: whether more of it is good.
+        let factors = [
+            ("sign_hurt", self.hurt, false), ("sign_seed", self.size, false), ("sign_wing", self.speed, true), ("sign_thorn", self.bite, true), ("sign_volley", self.rate, true),
+            ("sign_lungs", self.breath, true), ("sign_again", self.refill, true), ("sign_frost", self.cooling, true), ("sign_flame", self.heating, false), ("sign_comet", self.thrill, true),
+            ("sign_flower", self.nectar, true), ("sign_star", self.points, true), ("sign_drop", self.salve, true), ("sign_spike", self.shots, false),
+        ];
+        let amount = |f: f32| if f == 2.0 { "x2".into() } else { format!("{:+.0}%", (f - 1.0) * 100.0) };
+        let mut all: Vec<_> = factors.into_iter().filter(|(_, f, _)| *f != 1.0).map(|(sign, f, more)| Change { sign, amount: amount(f), good: (f > 1.0) == more }).collect();
+        if self.feast > 0.0 {
+            all.push(Change { sign: "sign_heart", amount: format!("+{}", self.feast), good: true });
+        }
+        all.sort_by_key(|c| !c.good);
+        all
+    }
+
+    pub fn of(gifts: &[Gift]) -> Self {
+        let mut n = Nature::default();
+        gifts.iter().for_each(|g| g.change(&mut n));
+        n
+    }
+}
+
+impl Gift {
+    fn change(self, n: &mut Nature) {
+        match self {
+            Gift::Bark => (n.hurt, n.speed) = (n.hurt * 0.65, n.speed * 0.85),
+            Gift::Bitter => (n.bite, n.hurt) = (n.bite * 1.35, n.hurt * 1.25),
+            Gift::Lungs => (n.breath, n.refill) = (n.breath * 2.0, n.refill * 0.7),
+            Gift::Blood => (n.cooling, n.rate) = (n.cooling * 2.0, n.rate * 0.85),
+            Gift::Nerves => (n.thrill, n.heating) = (n.thrill * 2.0, n.heating * 1.5),
+            Gift::Tooth => (n.nectar, n.salve) = (n.nectar * 1.5, n.salve * 0.5),
+            Gift::Bones => (n.speed, n.size, n.hurt) = (n.speed * 1.2, n.size * 0.7, n.hurt * 1.35),
+            Gift::Snail => (n.shots, n.points) = (n.shots * 0.8, n.points * 0.8),
+            Gift::Spores => (n.feast, n.nectar) = (n.feast + 1.0, n.nectar * 0.8),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Gift::Bark => "Thick Bark",
+            Gift::Bitter => "Bitter Thorns",
+            Gift::Lungs => "Kelp Lungs",
+            Gift::Blood => "Cold Blood",
+            Gift::Nerves => "Bare Nerves",
+            Gift::Tooth => "Sweet Tooth",
+            Gift::Bones => "Hollow Bones",
+            Gift::Snail => "Snail's Pulse",
+            Gift::Spores => "Hungry Spores",
+        }
+    }
+
+    /// Its picture, and how `--gifts` calls it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Gift::Bark => "bark",
+            Gift::Bitter => "bitter",
+            Gift::Lungs => "lungs",
+            Gift::Blood => "blood",
+            Gift::Nerves => "nerves",
+            Gift::Tooth => "tooth",
+            Gift::Bones => "bones",
+            Gift::Snail => "snail",
+            Gift::Spores => "spores",
+        }
+    }
+
+    /// What it gives, and what it takes for that.
+    pub fn terms(self) -> [&'static str; 2] {
+        match self {
+            Gift::Bark => ["Hits hurt a third less.", "You fly a little slower."],
+            Gift::Bitter => ["Your weapons hit a third harder.", "Hits hurt you a quarter more."],
+            Gift::Lungs => ["Your breath lasts twice as long.", "It comes back more slowly."],
+            Gift::Blood => ["Your shield cools twice as fast.", "Your weapons fire a little slower."],
+            Gift::Nerves => ["Near misses count double.", "Your shield heats up faster."],
+            Gift::Tooth => ["Nectar pays half as much again.", "Healing drops do half."],
+            Gift::Bones => ["You are faster and harder to hit.", "Hits hurt a third more."],
+            Gift::Snail => ["Enemy shots fly a fifth slower.", "All points count a fifth less."],
+            Gift::Spores => ["Every kill heals you a little.", "Nectar pays a fifth less."],
+        }
+    }
+
+    /// Different gifts the ship does not have yet. `roll` picks a number below the one it is given.
+    pub fn offer(have: &[Gift], mut roll: impl FnMut(usize) -> usize) -> Vec<Gift> {
+        let mut left: Vec<_> = GIFTS.into_iter().filter(|g| !have.contains(g)).collect();
+        (0..OFFER.min(left.len())).map(|_| left.remove(roll(left.len()))).collect()
+    }
+}
+
 // --- geometry ----------------------------------------------------------------
 
 /// Shortest push that moves a circle out of a box, or `None` if they are apart.
@@ -951,7 +1106,7 @@ mod tests {
     fn daring_grows_twice_as_fast_without_the_shield() {
         let after = |n: u32, shielded| {
             let mut v = Nerve::default();
-            (0..n).for_each(|_| v.near_miss(shielded));
+            (0..n).for_each(|_| v.near_miss(shielded, 1.0));
             v.worth
         };
         assert!((after(5, false) - 1.0 - 2.0 * (after(5, true) - 1.0)).abs() < 1e-4);
@@ -1280,5 +1435,57 @@ mod tests {
     fn forecast_stops_at_the_next_shop() {
         let l = parse_level("........... spore sine 3 0\n..b........\n........... moth rise 2 0\n........... shop\n........... dart dive 2 0").unwrap();
         assert_eq!(forecast(&l.rows), (vec![Kind::Spore, Kind::Bloom, Kind::Moth], true));
+    }
+
+    #[test]
+    fn every_gift_has_its_price() {
+        assert_eq!(Nature::default().changes(), []);
+        let mut signs = std::collections::HashSet::new();
+        for g in GIFTS {
+            let changes = Nature::of(&[g]).changes();
+            assert!(changes[0].good, "{g:?} gives nothing");
+            assert!(!changes.last().unwrap().good, "{g:?} costs nothing");
+            assert!(changes.len() <= 3, "{g:?} has too much to show");
+            signs.extend(changes.iter().map(|c| c.sign));
+        }
+        assert_eq!(signs.len(), 15, "every sign is used");
+    }
+
+    #[test]
+    fn signs_show_what_the_rules_do() {
+        let shown = |g| Nature::of(&[g]).changes().into_iter().map(|c| format!("{} {}", c.sign, c.amount)).collect::<Vec<_>>();
+        assert_eq!(shown(Gift::Bark), ["sign_hurt -35%", "sign_wing -15%"]);
+        assert_eq!(shown(Gift::Nerves), ["sign_comet x2", "sign_flame +50%"]);
+        assert_eq!(shown(Gift::Spores), ["sign_heart +1", "sign_flower -20%"]);
+    }
+
+    #[test]
+    fn gifts_add_up_in_any_order() {
+        let mut all = GIFTS;
+        let n = Nature::of(&all);
+        all.reverse();
+        let m = Nature::of(&all);
+        assert!((n.hurt - m.hurt).abs() < 1e-5 && (n.speed - m.speed).abs() < 1e-5 && (n.nectar - m.nectar).abs() < 1e-5);
+        assert!((0.5..2.0).contains(&n.hurt) && (0.7..1.5).contains(&n.speed), "even all of them leave a ship that can be flown: {n:?}");
+    }
+
+    #[test]
+    fn three_new_gifts_after_every_boss() {
+        let mut have = vec![];
+        for region in 1..levels().len() {
+            let offer = Gift::offer(&have, |n| (region * 7) % n);
+            assert_eq!(offer.len(), OFFER, "after region {region}");
+            for (i, g) in offer.iter().enumerate() {
+                assert!(!have.contains(g) && !offer[..i].contains(g), "{g:?} twice, after region {region}");
+            }
+            have.push(offer[region % OFFER]);
+        }
+    }
+
+    #[test]
+    fn what_a_gift_says_fits_its_card() {
+        for g in GIFTS {
+            assert!(g.name().len() <= 14 && g.terms().iter().all(|t| t.len() <= 34 && t.ends_with('.')), "{g:?}");
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 Run:  Blender -b --factory-startup --python-exit-code 1 -P tools/make_pictures.py [-- [--draft] name ...]
 
-Names are the upgrades (thorns, spines, ...), nectar, rings, and who minds the hollow (grafter, widow, bonesetter, leech);
+Names are the upgrades (thorns, spines, ...), the gifts (bark, bitter, ...), nectar, rings, and who minds the hollow (grafter, widow, bonesetter, leech);
 without a name all are made.
 --draft renders small and rough, to look at the composition. Everything is built with the helpers
 of make_models.py and wears the same surfaces as the game, so a picture shows what grows on the ship.
@@ -347,6 +347,187 @@ ITEMS = {"thorns": thorns, "spines": spines_, "backthorn": backthorn, "hornets":
          "husk": husk, "sap": sap, "breath": breath, "repair": repair, "life": life, "nectar": nectar}
 
 
+# --- mutations ----------------------------------------------------------------
+# Gifts of the healed land. Each is tempting and a little wrong.
+M.MATS["glow_violet"] = ((0.62, 0.20, 1.0), 0.4, 5)
+M.MATS.setdefault("glow_blood", ((0.62, 0.0, 0.008), 0.2, 4))
+
+def bark():
+    """A seed in armour: plates of bark, grown thick and close."""
+    p = Part()
+    p.blob("bark", 0.80, (0, 0, 0), (0.80, 1.20, 0.75), amp=0.12, freq=2.0, tint=(0.42, 0.32, 0.24))
+    for row in range(6):
+        y = 0.95 - row * 0.40
+        r = 0.80 * math.sqrt(max(0.05, 1 - (y / 1.18) ** 2)) + 0.06
+        n = 6 + (row % 2)
+        for i in range(n):
+            a = (i - (n - 1) / 2) / n * 3.6 + 0.08 * row
+            p.petal("bark", 0.62, 0.30, (r * math.sin(a), y + 0.20, r * math.cos(a) * 0.85), (0.62, 0, PI + a * 0.55), curl=-0.30, cup=0.35, belly=0.6, ruffle=0.06, tint=(0.95, 0.72, 0.50), tip=(0.45, 0.32, 0.24), vein=0.10, thick=0.09, nu=16, nv=8, seed=i + row * 9)
+    for i in range(7):                       # sap shines through the gaps
+        a = i * 2.4
+        p.blob("glow_amber", 0.05, (0.55 * math.sin(a), 0.75 - 0.24 * i, 0.72), (1.6, 0.6, 0.6), amp=0.1, sub=2)
+    p.petal("petal", 0.75, 0.22, (0.02, 1.10, 0.15), (0.35, 0, -0.55), curl=0.25, tint=LEAF, tip=LIME)
+    p.petal("petal", 0.55, 0.17, (-0.02, 1.10, 0.15), (0.35, 0, 0.65), curl=0.25, tint=LEAF, tip=LIME)
+    return [p], (0.10, 0.10, 1)
+
+
+def bitter():
+    """Thorns that sweat poison."""
+    p = Part()
+    p.blob("bark", 0.42, (0, -0.55, 0), (1.2, 0.8, 0.9), amp=0.25, tint=(0.50, 0.38, 0.42))
+    for i, (a, l, lean) in enumerate(((0.0, 1.95, 0.10), (0.42, 1.55, 0.25), (-0.40, 1.65, 0.20), (0.88, 1.15, 0.30), (-0.86, 1.20, 0.35), (1.35, 0.85, 0.2), (-1.38, 0.80, 0.25))):
+        d = Vector((math.sin(a), math.cos(a), lean)).normalized()
+        q = Vector((0.30 * math.sin(a), -0.50 + 0.15 * math.cos(a), 0.12))
+        bend = Vector((-0.10 * math.sin(a * 2), 0.05, 0))
+        p.tube("chitin", [q, q + d * l * 0.45 + bend, q + d * l * 0.80 + bend * 0.6, q + d * l], [0.19, 0.15, 0.07, 0.006], n=14, amp=0.06, seed=i, tint=(0.55, 0.20, 0.50), tip=(1.6, 0.50, 1.2))
+        tip = q + d * l * 0.93
+        p.blob("glow_violet", 0.050, tip + Vector((0, -0.05, 0.05)), (0.8, 1.5, 0.8), amp=0, sub=2)
+        if i < 5:
+            p.blob("glow_violet", 0.034, tip + Vector((0.01, -0.26 - 0.05 * i, 0.06)), (0.8, 1.7, 0.8), amp=0, sub=2)
+    spines(p, "chitin", 60, 0.44, 0.22, 0.020, (0, -0.55, 0), tint=(0.5, 0.22, 0.42), tip=(1.6, 0.6, 1.2))
+    return [p], (0.10, 0.05, 1)
+
+
+def lungs():
+    """Bladders of kelp, full to bursting."""
+    p = Part()
+    p.tube("bark", [(0.05, -1.35, -0.1), (-0.05, -0.55, 0.0), (0.05, 0.25, 0.0), (0.0, 1.25, -0.05)], [0.10, 0.13, 0.12, 0.05], tint=(0.75, 0.9, 0.5))
+    pods = []
+    for i, (x, y, r) in enumerate(((-0.62, 0.42, 0.56), (0.62, 0.28, 0.60), (-0.46, -0.62, 0.42), (0.50, -0.78, 0.36), (0.12, 1.12, 0.30))):
+        p.tube("bark", [(0, y - 0.25, 0), (x * 0.45, y - 0.18, 0.06), (x * 0.75, y - 0.05, 0.05)], [0.08, 0.06, 0.07], n=10, tint=(0.75, 0.9, 0.5))
+        p.blob("glow_teal", r * 0.30, (x, y, 0.05), (1, 1.15, 1), amp=0.10, sub=3)
+        pod = Part("pod")
+        pod.blob("resin", r, (x, y, 0.05), (0.95, 1.12, 0.95), amp=0.03, sub=5)
+        pods.append((pod, amber_skin(f"lung{i}", (0.10, 0.62, 0.52), dense=1.4)))
+    for x, y, a, l in ((-0.10, 0.90, 0.9, 0.95), (0.10, -0.15, -1.1, 0.85), (-0.05, -1.10, 1.2, 0.80), (0.05, -1.15, -0.8, 0.70)):
+        p.petal("petal", l, 0.20, (x, y, -0.18), (0.2, 0, a), curl=0.3, ruffle=0.18, waves=6, tint=(0.10, 0.35, 0.22), tip=(0.40, 0.75, 0.45))
+    return [p, *pods], (0.0, 0.0, 1)
+
+
+def blood():
+    """One drop, so cold that it grows needles."""
+    p = Part()
+    for i in range(34):
+        a, b = i * 2.399, math.acos(1 - 2 * (i + 0.5) / 34)
+        d = Vector((math.sin(b) * math.cos(a), math.cos(b) * 0.9 - 0.15, math.sin(b) * math.sin(a)))
+        q, l = Vector((0, -0.38, 0)) + d * 0.62, 0.22 + 0.34 * math.sin(i * 1.7) ** 2
+        if d.y < 0.62:
+            p.tube("snow", [q - d * 0.10, q + d * l * 0.5, q + d * l], [0.052, 0.038, 0.003], n=6, steps=5, amp=0.0, tint=(0.40, 0.66, 1.0), tip=(0.95, 1.0, 1.0))
+    p.blob("glow_moon", 0.22, (0.0, -0.38, 0), amp=0.15, sub=3)
+    drop = Part("drop")
+    prof = [(max(0.0, q.x), q.y) for q in M.spline([(x, y, 0) for x, y in ((0.0, 0.0), (0.04, 0.10), (0.12, 0.42), (0.34, 0.92), (0.60, 1.36), (0.70, 1.72), (0.56, 2.04), (0.30, 2.20), (0.0, 2.25))], 60)]
+    drop.dish("resin", prof, (0.0, 1.35, 0.0), (PI / 2, 0, 0), n=48, amp=0.01)
+    return [p, (drop, amber_skin("blood", (0.10, 0.34, 1.0), dense=1.6))], (0.12, 0.10, 1)
+
+
+def nerves():
+    """A nerve laid bare, with the light still running through it."""
+    p = Part()
+    p.blob("flesh", 0.36, (0, 0.05, 0), (1.1, 1.0, 0.8), amp=0.25, freq=2.0, tint=(0.85, 0.45, 0.75), tip=(1.2, 0.8, 1.1))
+    p.blob("glow_blood", 0.12, (0.0, 0.05, 0.24), amp=0.1, sub=3)
+
+    def branch(q, a, l, r, depth, seed):
+        d = Vector((math.cos(a), math.sin(a), 0.25 * math.sin(seed * 2.1)))
+        mid = q + d * l * 0.5 + Vector((-d.y, d.x, 0)) * 0.14 * l * math.sin(seed * 1.3)
+        end = q + d * l
+        p.tube("flesh", [q, mid, end], [r, r * 0.72, r * 0.45], n=9, amp=0.18, seed=seed, tint=(0.75, 0.38, 0.80), tip=(1.3, 0.8, 1.4))
+        if depth == 0:
+            p.blob("glow_violet", 0.036, end, amp=0, sub=2)
+            return
+        for k, turn in enumerate((-0.50, 0.42)):
+            branch(end, a + turn + 0.15 * math.sin(seed + k), l * 0.66, r * 0.50, depth - 1, seed * 2 + k + 1)
+    for i in range(7):
+        a = TAU * i / 7 + 0.3
+        branch(Vector((0.28 * math.cos(a), 0.05 + 0.26 * math.sin(a), 0.05)), a, 0.56 + 0.10 * math.sin(i * 2.2), 0.105, 2, i + 1)
+    return [p], (0.05, 0.05, 1)
+
+
+def tooth():
+    """A flower that smells of honey and has teeth."""
+    p = Part()
+    for i in range(9):
+        a = TAU * i / 9
+        p.petal("petal", 1.05, 0.34, (0.42 * math.cos(a), 0.42 * math.sin(a), -0.05), (0.42, 0, a - PI / 2), curl=0.35, cup=0.25, ruffle=0.10, tint=(0.95, 0.45, 0.06), tip=(1.0, 0.86, 0.40), nu=22, nv=10, seed=i)
+    p.dish("flesh", [(0.62, 0.02), (0.60, 0.16), (0.48, 0.16), (0.40, 0.0), (0.30, -0.25), (0.02, -0.40)], (0, 0, 0.10), n=60, amp=0.05, lobes=9, lobe=0.05, tint=(0.75, 0.12, 0.14), tip=(1.0, 0.5, 0.4))
+    p.blob("glow_amber", 0.20, (0, 0, -0.02), (1, 1, 0.6), amp=0.08, sub=3)
+    for i in range(13):
+        a = TAU * (i + 0.5) / 13
+        q, inward = Vector((0.53 * math.cos(a), 0.53 * math.sin(a), 0.22)), Vector((-math.cos(a), -math.sin(a), 0))
+        l = 0.30 + 0.10 * math.sin(i * 2.7) ** 2
+        p.tube("pith", [q, q + inward * l * 0.35 + Vector((0, 0, 0.16)), q + inward * l + Vector((0, 0, 0.20))], [0.062, 0.045, 0.004], n=8, steps=7, tint=BONE, tip=(1.1, 1.05, 0.95))
+    for x, y, l in ((0.16, -0.72, 0.36), (-0.24, -0.66, 0.26)):
+        p.tube("resin", [(x, y + 0.12, 0.30), (x, y - l * 0.4, 0.34), (x, y - l, 0.32)], [0.035, 0.030, 0.055], n=10, tint=(1.0, 0.6, 0.12))
+    return [p], (0.05, -0.12, 1)
+
+
+def bones():
+    """A wing with nothing left on it that weighs."""
+    p = Part()
+    old = dict(tint=(0.92, 0.82, 0.66), tip=(1.1, 1.02, 0.88))
+    joints = [Vector(q) for q in ((-1.15, -0.85, 0), (-0.55, 0.10, 0.10), (0.05, 0.62, 0.06), (0.55, 0.88, 0.0))]
+    for a, b, r in zip(joints, joints[1:], (0.13, 0.10, 0.075)):
+        for off in ((-0.05, 0.05) if r == 0.10 else (0,)):
+            o = Vector((off, -off, off * 0.5))
+            p.tube("bone", [a + o, (a + b) / 2 + o * 2.0, b + o], [r, r * 0.58, r * 0.95], n=12, amp=0.10, **old)
+        p.blob("bone", r * 1.35, b, amp=0.12, sub=3, tint=old["tint"])
+    p.blob("bone", 0.19, joints[0], amp=0.15, sub=3, tint=old["tint"])
+    for i in range(11):                      # quills, and what is left of the vanes
+        k = i / 10
+        root = joints[1].lerp(joints[3], k * 1.15) if k > 0.3 else joints[0].lerp(joints[1], 0.35 + k * 2.1)
+        a = -2.05 + 2.10 * k
+        l = 1.05 + 0.55 * math.sin(k * PI) + 0.25 * k
+        d = Vector((math.cos(a), math.sin(a), 0))
+        p.tube("bone", [root, root + d * l * 0.5 + Vector((0.05, 0.02, 0.05)), root + d * l], [0.034, 0.024, 0.005], n=7, amp=0.05, **old)
+        p.petal("petal", l * 0.62, 0.105, root + d * l * 0.36 + Vector((0, 0, -0.03)), (0.05, 0, a - PI / 2), curl=0.05, ruffle=0.22, waves=9, tint=(0.42, 0.62, 0.66), tip=(0.80, 0.95, 0.98), vein=0.03, thick=0.012, nu=20, nv=6, seed=i)
+    return [p], (0.05, 0.0, 1)
+
+
+def snail():
+    """The world in no hurry at all."""
+    p = Part()
+    p.mass("flesh", [([(-1.15, -0.72, 0), (-0.4, -0.78, 0.05), (0.45, -0.72, 0.05), (0.98, -0.42, 0.08), (1.10, 0.05, 0.10)], [0.10, 0.26, 0.30, 0.24, 0.20])], voxel=0.05, amp=0.05, freq=3.0, tint=(0.40, 0.55, 0.48), tip=(0.85, 0.95, 0.80))
+    for s, l in ((-1, 0.48), (1, 0.55)):
+        p.tube("flesh", [(1.08, -0.02, 0.10 + s * 0.08), (1.17 + s * 0.05, 0.36, 0.12 + s * 0.12), (1.16 + s * 0.14, 0.15 + l, 0.12 + s * 0.14)], [0.060, 0.042, 0.036], n=9, tint=(0.55, 0.70, 0.60))
+        p.blob("glow_teal", 0.060, (1.16 + s * 0.14, 0.17 + l, 0.12 + s * 0.14), amp=0, sub=3)
+    turns, c = 3.1, Vector((-0.18, 0.12, 0.0))
+    pts, radii = [], []
+    for i in range(121):
+        k = i / 120
+        a = -PI / 2 - 0.35 + k * turns * TAU
+        r = 0.80 * (1 - k) ** 1.15
+        pts.append(c + Vector((r * math.cos(a), r * math.sin(a), 0.05 + 0.50 * k)))
+        radii.append(max(0.035, 0.46 * (1 - k) ** 1.05) * (1.04 if i % 4 < 2 else 0.97))
+    p.tube("chitin", pts, radii, n=26, amp=0.03, steps=360, tint=(0.95, 0.62, 0.36), tip=(1.5, 1.15, 0.75))
+    for i in range(9):
+        a = 0.4 + i * 0.32
+        p.blob("moss", 0.13 + 0.05 * math.sin(i * 2.0), c + Vector((0.90 * math.cos(a) + 0.04, 0.94 * math.sin(a), 0.16)), (1.2, 0.8, 1.0), amp=0.3, seed=i, tint=(0.9, 1.3, 0.6))
+    return [p], (0.05, 0.05, 1)
+
+
+def spores():
+    """What you kill feeds you."""
+    p = Part()
+    mush = (((0.0, -0.95), 1.30, 0.62), ((-0.62, -1.00), 0.78, 0.36), ((0.64, -1.02), 0.92, 0.42))
+    for i, ((x, y), h, r) in enumerate(mush):
+        p.tube("flesh", [(x, y, 0), (x * 1.06, y + h * 0.5, 0.05), (x * 1.12, y + h, 0.02)], [r * 0.30, r * 0.22, r * 0.26], n=16, amp=0.12, seed=i, tint=(0.95, 0.80, 0.72))
+        p.dish("flesh", [(0.02, r * 0.72), (r * 0.5, r * 0.62), (r * 0.92, r * 0.25), (r * 1.05, -0.05), (r * 0.94, -0.12), (r * 0.4, 0.0), (0.05, 0.02)], (x * 1.12, y + h, 0.02), (-PI / 2 + 0.25, 0, 0), n=48, amp=0.05, seed=i, tint=(0.62, 0.05, 0.09), tip=(1.0, 0.22, 0.20))
+        for k in range(int(11 * r / 0.62)):       # the rim has teeth
+            a = -1.45 + 2.9 * k / max(1, int(11 * r / 0.62) - 1)
+            q = Vector((x * 1.12 + r * 0.98 * math.sin(a), y + h - 0.06, 0.05 + r * 0.92 * math.cos(a)))
+            p.tube("pith", [q, q + Vector((0, -r * 0.16, 0.02)), q + Vector((-0.02 * math.sin(a), -r * 0.36, -0.02))], [0.045 * r / 0.5, 0.032 * r / 0.5, 0.003], n=7, steps=5, tint=BONE, tip=(1.1, 1.0, 0.9))
+        for k in range(7):
+            a = k * 2.4 + i
+            p.blob("glow_blood", r * 0.085, (x * 1.12 + r * 0.62 * math.sin(a) * (0.4 + 0.08 * k), y + h + r * (0.50 - 0.045 * k), 0.10 + r * (0.45 + 0.06 * k)), (1, 0.8, 0.8), amp=0, sub=2)
+    for i in range(16):                       # they rise
+        a = i * 2.399
+        p.blob("glow_blood", 0.020 + 0.014 * (i % 3), (0.95 * math.sin(a) * (0.4 + 0.04 * i), 0.55 + 0.062 * i, 0.3 * math.cos(a)), amp=0, sub=2)
+    p.blob("moss", 0.45, (0.0, -1.02, 0.05), (2.1, 0.40, 1.0), amp=0.3, tint=(0.8, 1.1, 0.6))
+    return [p], (0.05, -0.05, 1)
+
+
+GIFTS = {"bark": bark, "bitter": bitter, "lungs": lungs, "blood": blood, "nerves": nerves, "tooth": tooth, "bones": bones, "snail": snail, "spores": spores}
+
+
 # --- studio -----------------------------------------------------------------------
 
 def scene(w, h, samples, clear):
@@ -413,7 +594,7 @@ def shoot(name):
 
 def item(name):
     scene(416, 416, 256, True)
-    parts, look = ITEMS[name]()
+    parts, look = {**ITEMS, **GIFTS}[name]()
     objs = []
     for p in parts:
         if isinstance(p, tuple):
@@ -857,9 +1038,9 @@ def rings():
     shoot("rings")
 
 
-asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *KEEPERS, "rings"]
+asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *GIFTS, *KEEPERS, "rings"]
 for name in asked:
-    if name in ITEMS:
+    if name in ITEMS or name in GIFTS:
         item(name)
     elif name in KEEPERS:
         hollow(name)

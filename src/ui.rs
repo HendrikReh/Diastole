@@ -20,6 +20,7 @@ use crate::{
     controls::Controls,
     design::*,
     fx::Toast,
+    gift,
     nerve::kick,
     play::{Enemy, HULL, LevelThing, Run},
     scores::{self, Scores},
@@ -108,7 +109,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(Screen::Title), (clear::<LevelThing>, clear::<Hud>, title).chain())
         .add_systems(OnExit(Screen::Title), clear::<Panel>)
         .add_systems(OnEnter(Screen::Playing), hud)
-        // These two fill the window with a room of their own.
+        // These fill the window with something of their own.
+        .add_systems(OnEnter(Screen::Gift), clear::<Hud>)
         .add_systems(OnEnter(Screen::Shop), clear::<Hud>)
         .add_systems(OnEnter(Screen::Scores), clear::<Hud>)
         .add_systems(OnEnter(Screen::Paused), pause_panel)
@@ -307,9 +309,9 @@ fn menu(lines: &[&str], size: f32) -> impl Bundle {
     )
 }
 
-/// Shows where the cursor is. The Grafter's Hollow draws its own.
+/// Shows where the cursor is. The Grafter's Hollow and the gifts draw their own.
 fn menu_cursor(menu: Res<Menu>, screen: Res<State<Screen>>, mut rows: Query<(&Row, &mut BackgroundColor, &Children)>, mut words: Query<&mut TextColor>) {
-    if *screen.get() == Screen::Shop {
+    if matches!(screen.get(), Screen::Shop | Screen::Gift) {
         return;
     }
     for (row, mut back, kids) in &mut rows {
@@ -635,7 +637,7 @@ fn boss_gauge() -> impl Bundle {
     )
 }
 
-fn hud(mut commands: Commands, opts: Res<Options>, old: Query<(), With<Hud>>) {
+fn hud(mut commands: Commands, opts: Res<Options>, art: Res<Art>, run: Res<Run>, old: Query<(), With<Hud>>) {
     if !old.is_empty() || opts.bare {
         return;
     }
@@ -662,13 +664,16 @@ fn hud(mut commands: Commands, opts: Res<Options>, old: Query<(), With<Hud>>) {
     }
     commands.spawn((
         Hud,
-        row(UiRect { top: px(16), bottom: auto(), ..default() }),
+        Node { align_items: AlignItems::FlexStart, ..row(UiRect { top: px(16), bottom: auto(), ..default() }) },
         children![
             (
                 Node { align_items: AlignItems::FlexEnd, column_gap: px(26), ..default() },
                 children![(Readout::Score, text("0", 24.0, IVORY, 2.0), shade()), (Readout::Nerve, text("", 28.0, ORCHID, 0.0), shade(), UiTransform::IDENTITY)],
             ),
-            (Readout::Cash, text("0", 18.0, HONEY, 1.0)),
+            (
+                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: px(8), ..default() },
+                children![(Readout::Cash, text("0", 18.0, HONEY, 1.0)), gift::worn(&art, &run, 46.0)],
+            ),
         ],
     ));
     commands.spawn((
@@ -754,7 +759,7 @@ fn gauges(
         let k = match g {
             Gauge::Hull => run.hull / HULL,
             Gauge::Shield => 1.0 - run.shield.heat,
-            Gauge::Breath => run.breath / run.loadout.breath_max(),
+            Gauge::Breath => run.breath / run.breath_max(),
             Gauge::Mark => {
                 let mark = boss.map_or(0.0, |b| b.mark);
                 n.left = percent(mark * 100.0);
@@ -831,7 +836,7 @@ fn pause(input: Res<Controls>, screen: Res<State<Screen>>, run: Option<Res<Run>>
     }
 }
 
-fn pause_panel(mut commands: Commands, run: Option<Res<Run>>) {
+fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
     let leave = if run.as_ref().is_some_and(|r| r.demo) { "END THE DEMO" } else { "GIVE UP" };
     commands.insert_resource(Menu { row: 0, rows: 3 });
     commands.spawn((
@@ -839,7 +844,10 @@ fn pause_panel(mut commands: Commands, run: Option<Res<Run>>) {
         overlay(JustifyContent::Center),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
         children![(card(340.0), children![(text("PAUSED", 26.0, IVORY, 8.0), Node { align_self: AlignSelf::Center, margin: UiRect::bottom(px(10)), ..default() }), menu(&["RESUME", "SETTINGS", leave], 16.0)])],
-    ));
+    )).with_children(|p| {
+        let Some(run) = run.filter(|r| !r.gifts.is_empty()) else { return };
+        gift::medallions(p, &art, &run);
+    });
 }
 
 fn ending(mut commands: Commands, run: Res<Run>, screen: Res<State<Screen>>, scores: Res<Scores>) {

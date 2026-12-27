@@ -60,7 +60,7 @@ fn speak(mut commands: Commands, server: Res<AssetServer>, settings: Res<Setting
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::design::{ITEMS, levels};
+    use crate::design::{GIFTS, ITEMS, levels};
 
     #[test]
     fn every_line_is_recorded() {
@@ -68,6 +68,8 @@ mod tests {
         for level in 0..levels().len() {
             lines.extend([Say::region(level), Say::guardian(level), Say::boss(level)]);
         }
+        lines.push(Say("gift".into()));
+        lines.extend(GIFTS.map(|g| Say(g.key().into())));
         for item in ITEMS {
             let mut now = Loadout::default();
             if now.slot(item).is_none() {

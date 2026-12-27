@@ -54,6 +54,9 @@ pub struct Run {
     pub lives: u8,
     pub loadout: Loadout,
     pub shield: Shield,
+    /// What healed land has given, and what the ship has become through it.
+    pub gifts: Vec<Gift>,
+    pub nature: Nature,
     pub nerve: Nerve,
     /// The most it was in this region, and how many shots just missed.
     dared: (f32, u32),
@@ -91,6 +94,8 @@ impl Run {
             lives: 3,
             loadout,
             shield: Shield::default(),
+            gifts: vec![],
+            nature: Nature::default(),
             nerve: Nerve::default(),
             dared: (1.0, 0),
             bombs: 2,
@@ -115,6 +120,7 @@ impl Run {
             }
         }
         run.cash = o.nectar;
+        o.gifts.iter().for_each(|g| run.take(*g));
         if let Some(cue) = o.at {
             run.next_row = run.here().rows.iter().position(|r| r.cues.contains(&cue)).unwrap_or(0);
         }
@@ -123,18 +129,42 @@ impl Run {
 
     /// Points count as much as the game is fast and the player is bold.
     pub fn earn(&mut self, points: u32) {
-        self.score += (points as f32 * self.pace * self.nerve.worth).round() as u32;
+        self.score += (points as f32 * self.pace * self.nerve.worth * self.nature.points).round() as u32;
     }
 
     /// A shot has just missed.
     pub fn dare(&mut self) {
-        self.nerve.near_miss(self.shield.on);
+        self.nerve.near_miss(self.shield.on, self.nature.thrill);
         self.dared = (self.dared.0.max(self.nerve.worth), self.dared.1 + 1);
     }
 
     /// Whether the computer flies: in the demo, or for a test run.
     pub fn watching(&self, opts: &crate::Options) -> bool {
         self.demo || opts.demo
+    }
+
+    pub fn take(&mut self, gift: Gift) {
+        self.gifts.push(gift);
+        self.nature = Nature::of(&self.gifts);
+        self.breath = self.breath_max();
+    }
+
+    pub fn speed(&self) -> f32 {
+        self.loadout.speed() * self.nature.speed
+    }
+
+    /// Seconds of slowed time in a full breath.
+    pub fn breath_max(&self) -> f32 {
+        self.loadout.breath_max() * self.nature.breath
+    }
+
+    /// How far the ship can be hit from its middle.
+    pub fn heart(&self) -> f32 {
+        HEART * self.nature.size
+    }
+
+    pub fn heal(&mut self, life: f32) {
+        self.hull = (self.hull + life).min(HULL);
     }
 
     /// Whether this flight may enter the high scores.
@@ -395,7 +425,7 @@ fn fly(
     let dt = clock.real;
     p.invuln = (p.invuln - dt).max(0.0);
     p.grace = (p.grace - dt).max(0.0);
-    let speed = run.loadout.speed();
+    let speed = run.speed();
     let here = t.translation.truncate();
     if input.dir != Vec2::ZERO {
         p.steer = None;
@@ -441,13 +471,13 @@ fn fly(
 }
 
 fn spend_breath(mut clock: ResMut<Clock>, input: Res<Controls>, mut run: ResMut<Run>, mut sfx: MessageWriter<Sfx>, mut on: Local<bool>) {
-    let max = run.loadout.breath_max();
+    let max = run.breath_max();
     let use_it = input.slow && run.breath > if *on { 0.0 } else { 0.3 };
     if use_it != *on {
         sfx.write(Sfx(if use_it { "slow_in" } else { "slow_out" }));
         *on = use_it;
     }
-    let rate = if use_it { -1.0 } else { 0.16 };
+    let rate = if use_it { -1.0 } else { 0.16 * run.nature.refill };
     run.breath = (run.breath + rate * clock.real).clamp(0.0, max);
     clock.want_slow = use_it;
 }
@@ -477,10 +507,11 @@ fn fire(
 ) {
     let Ok((t, mut p)) = q.single_mut() else { return };
     let (dt, at, l) = (clock.real, t.translation.truncate(), run.loadout);
-    p.gun -= dt;
-    p.chime -= dt;
-    p.tail -= dt;
-    p.hornet -= dt;
+    let ready = dt * run.nature.rate;
+    p.gun -= ready;
+    p.chime -= ready;
+    p.tail -= ready;
+    p.hornet -= ready;
     if !input.fire {
         return;
     }
@@ -879,9 +910,9 @@ fn home(clock: Res<Clock>, mut shots: Query<(&mut Shot, &Transform)>, enemies: Q
     }
 }
 
-fn move_shots(mut commands: Commands, clock: Res<Clock>, mut q: Query<(Entity, &mut Transform, &mut Shot)>) {
+fn move_shots(mut commands: Commands, clock: Res<Clock>, run: Res<Run>, mut q: Query<(Entity, &mut Transform, &mut Shot)>) {
     for (e, mut t, mut s) in &mut q {
-        let dt = if s.foe { clock.dt } else { clock.real };
+        let dt = if s.foe { clock.dt * run.nature.shots } else { clock.real };
         t.translation += (s.vel * dt).extend(0.0);
         s.life -= dt;
         if !s.foe {
@@ -896,6 +927,7 @@ fn move_shots(mut commands: Commands, clock: Res<Clock>, mut q: Query<(Entity, &
 
 fn shots_vs_world(
     mut commands: Commands,
+    run: Res<Run>,
     shots: Query<(Entity, &Transform, &Shot)>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy)>,
     mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>)>,
@@ -906,9 +938,10 @@ fn shots_vs_world(
 ) {
     'shots: for (e, t, s) in &shots {
         let at = t.translation.truncate();
+        let bite = s.damage * run.nature.bite;
         if s.foe {
             if let Ok((pt, _)) = player.single()
-                && pt.translation.truncate().distance(at) < HEART + s.radius
+                && pt.translation.truncate().distance(at) < run.heart() + s.radius
             {
                 hits.write(HitPlayer(s.damage, at));
                 commands.entity(e).despawn();
@@ -924,7 +957,7 @@ fn shots_vs_world(
                     boom.write(Boom::spark(at, Glow::Moon));
                     sfx.write(Sfx("thud"));
                 } else {
-                    en.hp -= s.damage;
+                    en.hp -= bite;
                     commands.entity(ee).insert_if_new(Flash(0.05));
                     boom.write(Boom::spark(at, Glow::Amber));
                     sfx.write(Sfx("hit"));
@@ -937,7 +970,7 @@ fn shots_vs_world(
                     boom.write(Boom::new(at, 0.7));
                     for (_, et, mut en) in &mut enemies {
                         if !en.armored && et.translation.truncate().distance(at) < en.radius + s.splash {
-                            en.hp -= s.damage * 0.6;
+                            en.hp -= bite * 0.6;
                         }
                     }
                 }
@@ -952,7 +985,7 @@ fn shots_vs_world(
             if let Some(mut p) = scab
                 && !s.foe
             {
-                p.0 -= s.damage;
+                p.0 -= bite;
                 commands.entity(se).insert_if_new(Flash(0.05));
             }
             // What grows on the block feels it.
@@ -960,7 +993,7 @@ fn shots_vs_world(
             if !s.foe
                 && let Some((ge, _, mut gun)) = enemies.iter_mut().find(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt))
             {
-                gun.hp -= s.damage;
+                gun.hp -= bite;
                 commands.entity(ge).insert_if_new(Flash(0.05));
                 sfx.write(Sfx("hit"));
             }
@@ -1024,8 +1057,8 @@ fn take_hits(
             continue;
         }
         run.nerve = Nerve::default();
-        let level = run.loadout.husk;
-        if !crushed && run.shield.takes(h.0, level) {
+        let (level, heating) = (run.loadout.husk, run.nature.heating);
+        if !crushed && run.shield.takes(h.0 * heating, level) {
             p.invuln = JOLT;
             veil.iter_mut().for_each(|mut v| v.strike(h.1 - at));
             shake.0 = (shake.0 + 0.3).min(1.0);
@@ -1043,7 +1076,7 @@ fn take_hits(
         p.invuln = 0.9;
         shake.0 = (shake.0 + 0.6).min(1.0);
         if !run.god {
-            run.hull = (run.hull - h.0).max(0.0);
+            run.hull = (run.hull - h.0 * run.nature.hurt).max(0.0);
         }
         sfx.write(Sfx("hurt"));
         boom.write(Boom::spark(at, Glow::Ruby));
@@ -1075,6 +1108,10 @@ fn bury_the_dead(
         let (s, at) = (en.kind.stats(), t.translation.truncate());
         run.earn(s.score);
         run.kills += 1;
+        if run.respawn.is_none() {
+            let feast = run.nature.feast;
+            run.heal(feast);
+        }
         killed.write(Killed { entity: e, kind: en.kind, pos: at });
         boom.write(Boom::new(at, (s.radius * 1.1 + s.hp * 0.012).min(3.0)));
         shake.0 = (shake.0 + s.hp * 0.012).min(0.9);
@@ -1141,13 +1178,14 @@ fn pickups(
         commands.entity(e).despawn();
         match *p {
             Pickup::Cash(v) => {
-                run.cash += v;
+                run.cash += (v as f32 * run.nature.nectar).round() as u32;
                 run.earn(v);
-                run.breath = (run.breath + 0.05).min(run.loadout.breath_max());
+                run.breath = (run.breath + 0.05).min(run.breath_max());
                 sfx.write(Sfx("nectar"));
             }
             Pickup::Repair => {
-                run.hull = (run.hull + 40.0).min(HULL);
+                let salve = run.nature.salve;
+                run.heal(40.0 * salve);
                 sfx.write(Sfx("power"));
                 toast.write(Toast::small("HEALED"));
             }
@@ -1159,7 +1197,8 @@ fn pickups(
                         format!("CAPSULE: GUN LEVEL {}", run.loadout.thorns)
                     }
                     0..=4 if run.hull < HULL - 10.0 => {
-                        run.hull = (run.hull + 30.0).min(HULL);
+                        let salve = run.nature.salve;
+                        run.heal(30.0 * salve);
                         say.write(Say::upgrade(Item::Repair, run.loadout));
                         "CAPSULE: LIFE".into()
                     }
@@ -1174,7 +1213,7 @@ fn pickups(
                         "CAPSULE: ONE BOMB".into()
                     }
                     8 => {
-                        run.breath = run.loadout.breath_max();
+                        run.breath = run.breath_max();
                         say.write(Say("air".into()));
                         "CAPSULE: FULL BREATH".into()
                     }
@@ -1211,7 +1250,7 @@ fn respawn(
     run.hull = HULL;
     run.shield = Shield::default();
     run.bombs = run.bombs.max(1);
-    run.breath = run.loadout.breath_max();
+    run.breath = run.breath_max();
     shots.iter().filter(|(_, s)| s.foe).for_each(|(e, _)| commands.entity(e).despawn());
     spawn_player(&mut commands, &art, 3.0);
 }
@@ -1245,8 +1284,8 @@ fn outro(
         *t -= clock.real;
         if *t <= 0.0 {
             run.outro = None;
-            // The bench also opens between levels; leaving it starts the next one.
-            next.set(if run.is_last() { Screen::Victory } else { Screen::Shop });
+            // The land thanks the ship, then the bench opens. Leaving that starts the next level.
+            next.set(if run.is_last() { Screen::Victory } else { Screen::Gift });
         }
     }
 }
