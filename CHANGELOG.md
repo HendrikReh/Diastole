@@ -10,6 +10,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - **A second world.** Left and right on the title screen, or a click, choose between the living world and the bionic one: a
   machine that has grown through everything alive and makes it beat as one. It has six regions, six guardians, six bosses with
   attacks of their own, its own enemies, shots, walls and music, and a high score table to itself. One of your wings is metal there.
+- **Start where you like.** Regions on the title screen shows every region of a world in a drop of resin or behind glass, all on one
+  branch. The land, the music and the living boss of the chosen one are right behind it. Finish a region once and you can start
+  there from then on, with about the upgrades you would have by then. In god mode every region is open. Flights that have been in
+  the high scores since before count, too.
 - **Enemies that act as one.** In the bionic world a wave hangs on glowing threads and fires together. Shoot the one in the ring,
   and the others lose half their strength, tumble and stop firing.
 - **Machines burst like machines.** Shutters fly open, wheels lose their teeth, cells go out one by one, clocks stop and sparks jump.

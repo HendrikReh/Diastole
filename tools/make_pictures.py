@@ -1,9 +1,10 @@
-"""Renders the pictures of the Grafter's Hollow, of the high score table, of the settings, and of the two worlds on the title screen.
+"""Renders the pictures of the Grafter's Hollow, of the high score table, of the settings, of the overview of all regions, and of the two worlds on the title screen.
 
 Run:  Blender -b --factory-startup --python-exit-code 1 -P tools/make_pictures.py [-- [--draft] name ...]
 
 Names are the upgrades (thorns, spines, ...), the gifts (bark, bitter, ...), nectar, rings, the worlds (living, bionic), and who minds the hollow (grafter, widow, bonesetter, leech).
-For the settings: roots, cap, bead, way, and what each piece of music is about (tune_jungle, tune_boss_jungle, tune_skin, ...). Without a name all are made.
+For the settings: roots, cap, bead, way, and what each piece of music is about (tune_jungle, tune_boss_jungle, tune_skin, ...).
+For the overview of the regions: each of them in a drop (drop_jungle, drop_skin, ...). Without a name all are made.
 --draft renders small and rough, to look at the composition. Everything is built with the helpers
 of make_models.py and wears the same surfaces as the game, so a picture shows what grows on the ship.
 """
@@ -1327,6 +1328,28 @@ def shine(region):
         M.MATS[depth + "glow_signal"] = (ACCENTS.get(region, ACCENTS["skin"]), 0.4, 5)
 
 
+def flood(color, z):
+    """What stands in the valleys of a region."""
+    m = bpy.data.materials.new("pool")
+    m.use_nodes = True
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value, b.inputs["Alpha"].default_value = (*color, 1), 0.12, 0.62
+    bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, z))
+    bpy.context.object.data.materials.append(m)
+
+
+def kindle():
+    """Molten rock glows where its texture says so."""
+    molten = bpy.data.materials.get("lava")
+    if molten:
+        nt = molten.node_tree
+        b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = bpy.data.images.load(os.path.join(M.ROOT, "assets", "textures", "lava_e.png"), check_existing=True)
+        nt.links.new(t.outputs[0], b.inputs["Emission Color"])
+        b.inputs["Emission Strength"].default_value = 5.0
+
+
 def tune(name):
     region = name.split("_")[-1]
     boss, around, pool = LANDS[region]
@@ -1334,12 +1357,7 @@ def tune(name):
     shine(region)
     place("land_" + region, (0, 0, -6.0), 1.0)
     if pool:
-        m = bpy.data.materials.new("pool")
-        m.use_nodes = True
-        b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-        b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value, b.inputs["Alpha"].default_value = (*pool, 1), 0.12, 0.62
-        bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, -5.6))
-        bpy.context.object.data.materials.append(m)
+        flood(pool, -5.6)
     fight = "boss" in name
     for model, count, k, far in around:
         for i in range(count):
@@ -1352,14 +1370,7 @@ def tune(name):
     if fight:
         for part in boss:
             place(*part)
-    molten = bpy.data.materials.get("lava")
-    if molten:
-        nt = molten.node_tree
-        b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
-        t = nt.nodes.new("ShaderNodeTexImage")
-        t.image = bpy.data.images.load(os.path.join(M.ROOT, "assets", "textures", "lava_e.png"), check_existing=True)
-        nt.links.new(t.outputs[0], b.inputs["Emission Color"])
-        b.inputs["Emission Strength"].default_value = 5.0
+    kindle()
     if region == "trench":                                          # no daylight, only what somebody brought along
         sky((0.05, 0.16, 0.30), 0.10)
         lamp("AREA", (-3, 4, 7), (1.0, 0.72, 0.42), 520, 2.0)
@@ -1373,10 +1384,196 @@ def tune(name):
     shoot(name)
 
 
+# --- the overview of all regions ---------------------------------------------------------
+
+def bulge(living):
+    """The outline of a drop from its tip to its foot, as (distance from the axis, height). The glass of the machine is a ball."""
+    out = []
+    for i in range(97):
+        a = PI * i / 96
+        tip = ((1 + math.cos(a)) / 2) ** 8 if living else 0.0
+        out.append((math.sin(a) * (1 - tip), math.cos(a) + 0.45 * tip))
+    return out
+
+
+def turned(name, outline, r, mat, back=False):
+    """The outline turned around the axis that points up the picture, whole or only its back half."""
+    n, verts, faces = 160, [], []
+    for i in range(n + 1):
+        a = (PI + PI * i / n) if back else TAU * i / n
+        verts += [(r * x * math.cos(a), r * y, r * x * math.sin(a)) for x, y in outline]
+    m = len(outline)
+    faces = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(n) for j in range(m - 1)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    import bmesh
+    b = bmesh.new()
+    b.from_mesh(me)
+    bmesh.ops.remove_doubles(b, verts=b.verts, dist=1e-4)
+    bmesh.ops.recalc_face_normals(b, faces=b.faces)
+    b.to_mesh(me)
+    b.free()
+    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+    me.materials.append(mat)
+    return o
+
+
+def pane(tint, glow):
+    """Glass that bends what lies behind it a little, takes on colour towards its rim and lets the light in."""
+    m = bpy.data.materials.new("pane")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    new, link = nt.nodes.new, nt.links.new
+    out, front, inside, shine_, clear, path, bright, rim, bend, color, lit, both, much = (new("ShaderNode" + k) for k in ("OutputMaterial", "MixShader", "MixShader", "BsdfGlossy", "BsdfTransparent", "LightPath", "Fresnel", "LayerWeight", "BsdfRefraction", "ValToRGB", "Emission", "AddShader", "MapRange"))
+    shine_.inputs["Roughness"].default_value, bright.inputs["IOR"].default_value = 0.03, 1.55
+    rim.inputs["Blend"].default_value = 0.50
+    color.color_ramp.elements[0].color, color.color_ramp.elements[0].position = (1, 1, 1, 1), 0.35
+    color.color_ramp.elements[1].color, color.color_ramp.elements[1].position = (*tint, 1), 1.0
+    link(rim.outputs["Facing"], color.inputs[0])
+    link(color.outputs[0], bend.inputs["Color"])
+    bend.inputs["IOR"].default_value, bend.inputs["Roughness"].default_value = 1.13, 0.0
+    link(bright.outputs[0], front.inputs[0])
+    link(bend.outputs[0], front.inputs[1])
+    link(shine_.outputs[0], front.inputs[2])
+    link(path.outputs["Is Shadow Ray"], inside.inputs[0])
+    lit.inputs["Color"].default_value = (*tint, 1)                  # light that was caught in it comes out at the rim
+    much.interpolation_type = "SMOOTHERSTEP"
+    much.inputs["From Min"].default_value, much.inputs["From Max"].default_value, much.inputs["To Max"].default_value = 0.42, 1.0, glow
+    link(rim.outputs["Facing"], much.inputs["Value"])
+    link(much.outputs[0], lit.inputs["Strength"])
+    link(front.outputs[0], both.inputs[0])
+    link(lit.outputs[0], both.inputs[1])
+    link(both.outputs[0], inside.inputs[1])
+    link(clear.outputs[0], inside.inputs[2])
+    link(inside.outputs[0], out.inputs["Surface"])
+    return m
+
+
+def keep_inside(outline, r):
+    """The land goes on for ever, and the glass does not: whatever is outside of it becomes invisible."""
+    lo, hi = min(y for _, y in outline), max(y for _, y in outline)
+    for m in {s.material for o in bpy.context.scene.objects if o.type == "MESH" for s in o.material_slots if s.material}:
+        nt = m.node_tree
+        new, link = nt.nodes.new, nt.links.new
+        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        was = out.inputs["Surface"].links[0].from_socket
+        def calc(op, a, b=0.0):
+            n = new("ShaderNodeMath")
+            n.operation = op
+            for i, v in enumerate((a, b)):
+                if isinstance(v, (int, float)):
+                    n.inputs[i].default_value = v
+                else:
+                    link(v, n.inputs[i])
+            return n.outputs[0]
+        where, axes, limit, clear, cut = (new("ShaderNode" + k) for k in ("NewGeometry", "SeparateXYZ", "FloatCurve", "BsdfTransparent", "MixShader"))
+        link(where.outputs["Position"], axes.inputs[0])
+        x, y, z = axes.outputs
+        curve = limit.mapping.curves[0]
+        pts = sorted(((h - lo) / (hi - lo), w) for w, h in outline[::6])
+        while len(curve.points) < len(pts):
+            curve.points.new(0.5, 0.5)
+        for p, (h, w) in zip(curve.points, pts):
+            p.location = (h, w)
+        limit.mapping.update()
+        link(calc("DIVIDE", calc("SUBTRACT", calc("DIVIDE", y, r), lo), hi - lo), limit.inputs["Value"])
+        away = calc("SQRT", calc("ADD", calc("MULTIPLY", x, x), calc("MULTIPLY", z, z)))
+        link(calc("LESS_THAN", away, calc("MULTIPLY", limit.outputs[0], r)), cut.inputs[0])
+        link(clear.outputs[0], cut.inputs[1])
+        link(was, cut.inputs[2])
+        link(cut.outputs[0], out.inputs["Surface"])
+        m.name = "inside_" + m.name                                 # what holds the glass wears the same surfaces, uncut
+
+
+# What the air inside looks like in the distance, and the glass at its rim.
+AIR = {"jungle": (0.05, 0.12, 0.03), "swamp": (0.07, 0.09, 0.04), "water": (0.01, 0.20, 0.28), "desert": (0.42, 0.22, 0.09), "mountain": (0.26, 0.40, 0.60), "trench": (0.004, 0.02, 0.05), "lava": (0.16, 0.02, 0.005)}
+
+
+def drop(name):
+    """A region and its boss in a drop of resin that hangs from the bough, or in a glass that the machine holds. `src/regions.rs` hangs them up."""
+    region = name.split("_")[-1]
+    boss, around, pool = LANDS[region]
+    living = region in AIR
+    s = scene(480, 600, 320, True)
+    s.cycles.transparent_max_bounces, s.cycles.max_bounces, s.cycles.transmission_bounces = 160, 16, 12       # needles lie in many layers
+    shine(region)
+    light = ACCENTS.get(region, (1.0, 0.62, 0.22))
+    r, outline = (5.3 if living else 4.75), bulge(living)
+    place("land_" + region, (0, 0, -4.6), 0.62)
+    if pool:
+        flood(pool, -4.25)
+    for model, count, k, far in around:
+        for i in range(count):
+            a = TAU * i / count + 0.7 * math.sin(i * 2.3 + len(model))
+            d = far * 0.80
+            place(model, (d * math.cos(a), d * math.sin(a), -3.5 + 0.2 * (i % 3)), k * 0.62, a * 2.1)
+    small_ = 0.80 if living else 0.74
+    for part in boss:
+        model, at, k, *turn_ = part
+        place(model, Vector(at) * small_ + Vector((0, 0, -0.9)), k * small_, *turn_)
+    kindle()
+    keep_inside(outline, r * 0.975)
+    air = bpy.data.materials.new("air")
+    air.use_nodes = True
+    b = next(n for n in air.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    c = AIR.get(region, tuple(0.05 * v + 0.006 for v in light))
+    b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value = (*c, 1), 0.9
+    b.inputs["Emission Color"].default_value, b.inputs["Emission Strength"].default_value = (*c, 1), 0.35
+    turned("air", outline, r * 0.985, air, back=True)
+    turned("glass", outline, r, pane((1.0, 0.46, 0.09) if living else tuple(0.35 + 0.5 * v for v in light), 0.95 if living else 0.35))
+    p = Part()
+    if living:                                                      # it hangs like a fruit
+        p.tube("bark", [(0.14, 8.3, 0.1), (-0.05, 7.8, 0.2), (0.04, 7.3, 0.1), (0.0, 6.7, 0.0)], [0.24, 0.22, 0.30, 0.52], n=18, amp=0.20, steps=30, tint=(1.0, 0.92, 0.55), tip=(1.0, 0.92, 0.6))
+        for i in range(9):                                          # sepals lie on its shoulders
+            turn_ = -1.15 + 2.3 * i / 8 + 0.10 * math.sin(i * 2.3)
+            p.petal("petal", 2.75 + 0.5 * math.sin(i * 1.7), 0.50, (0.10 * math.sin(turn_), 7.15, 0.15 + 0.30 * math.cos(turn_)), (-0.30, 0.0, PI + turn_), curl=0.16, cup=0.30, ruffle=0.06, belly=0.45, tint=LEAF, tip=LIME, seed=i)
+        for i in range(5):
+            turn_ = -0.8 + 0.4 * i
+            p.petal("petal", 1.55, 0.36, (0, 7.30, 0.50), (-0.10, 0.0, PI + turn_), curl=0.22, cup=0.30, tint=LIME, tip=GOLD, seed=i + 20)
+    else:                                                           # it is held
+        ring = lambda q, n=48: [(q * math.cos(TAU * i / n), q * math.sin(TAU * i / n)) for i in range(n)]
+        B.hoop(p, "plate", ring(5.38), ring(4.70), -0.55, 0.30, 0.10, tint=B.MID)
+        B.gear(p, "alloy", 30, 5.12, 5.38, 4.92, 0.28, 0.52, 0.05, tint=(1, 1, 1))
+        for i in range(6):
+            a = TAU * i / 6 + PI / 6
+            B.box(p, "alloy", (1.15, 0.52, 0.42), polar(4.86, a, 0.72), (0, 0.42, a), 0.08, tint=(1, 1, 1))
+            B.box(p, "plate", (0.62, 0.70, 0.30), polar(5.06, a, 0.50), (0, 0.0, a), 0.06, tint=B.MID)
+            B.port(p, 0.13, polar(5.02, a + PI / 6, 0.60))
+        B.bolts(p, 5.02, 36, 0.52, 0.055)
+        B.turn(p, "alloy", [(1.25, -1.0), (1.35, -0.7), (1.05, -0.5), (1.05, 0.3), (1.30, 0.45), (1.30, 0.95), (0.95, 1.10), (0.95, 2.1), (0.2, 2.2)], (0, 5.75, -0.1), (-PI / 2, 0, 0), n=40, tint=B.MID)
+        for x in (-0.55, 0.0, 0.55):
+            B.box(p, "glow_signal", (0.16, 0.44, 0.10), (x, 6.0, 0.95), cut=0.02)
+        for s_ in (-1, 1):
+            B.hose(p, [(s_ * 3.6, 3.9, 0.35), (s_ * 3.3, 5.6, 0.6), (s_ * 1.9, 6.7, 0.5), (s_ * 0.7, 7.0, 0.2)], 0.21, n=16, clamps=(0.12, 0.5, 0.86), steps=50)
+        B.sharpen(p)
+    p.build()
+    if region == "trench":
+        sky((0.05, 0.16, 0.30), 0.16)
+        lamp("AREA", (-3, 4, 9), (1.0, 0.72, 0.42), 700, 2.0)
+        lamp("AREA", (6, -4, 7), (0.30, 0.75, 1.0), 620, 3.0)
+    else:
+        sky((0.42, 0.52, 0.50), 0.42)
+        lamp("AREA", (-8, 10, 13), (1.0, 0.88, 0.70), 3000, 4.0)
+        lamp("AREA", (10, -2, 6), (0.35, 0.95, 0.90) if living else light, 800, 3.0)
+    for o in [o for o in bpy.context.scene.objects if o.type == "LIGHT"]:
+        o.visible_glossy = False
+    for at, color, power, long, wide in (((-11, 10, 4.5), (1.0, 0.97, 0.92), 330, 9.0, 2.6), ((9, -11, 1.5), light, 420, 8.0, 3.0)):        # these are seen in the glass, at its shoulder and at its foot
+        o = lamp("AREA", at, color, power, long)
+        o.data.shape, o.data.size_y = "ELLIPSE", wide
+        o.matrix_world = Matrix.Translation(at) @ Matrix((Vector((-at[1], at[0], 0)).normalized(), Vector(at).normalized().cross(Vector((-at[1], at[0], 0)).normalized()), Vector(at).normalized())).transposed().to_4x4()
+    cam = camera((0, 1.2, 60), (0, 1.2, 0))
+    cam.data.sensor_fit, cam.data.angle = "VERTICAL", 2 * math.atan(6.8 / 60)
+    shoot(name)
+
+
 WORLDS = ("living", "bionic")
 PLAIN = {"rings": rings, "roots": roots, "cap": cap, "bead": bead}
 TUNES = [f"tune_{kind}{region}" for region in LANDS for kind in ("", "boss_")]
-asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *GIFTS, *KEEPERS, *PLAIN, "way", *TUNES, *WORLDS]
+DROPS = [f"drop_{region}" for region in LANDS]
+asked = [a for a in argv if not a.startswith("--")] or [*ITEMS, *GIFTS, *KEEPERS, *PLAIN, "way", *TUNES, *DROPS, *WORLDS]
 for name in asked:
     if name in PLAIN:
         PLAIN[name]()
@@ -1386,5 +1583,7 @@ for name in asked:
         world(name)
     elif name in TUNES:
         tune(name)
+    elif name in DROPS:
+        drop(name)
     else:
         item(name)

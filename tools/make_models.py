@@ -2281,6 +2281,55 @@ def chambers():
     export("chambers", b, *parts)
 
 
+def bough():
+    """The branch that all regions of the living world hang from. Each `hook_<number>` is a node where the game hangs a drop."""
+    n, rnd = 7, random.Random(5)
+    line = lambda x: Vector((x, 0.75 * math.sin(x * 0.24 + 0.9) + 0.22 * math.sin(x * 0.71), 0.35 * math.sin(x * 0.33)))
+    thick = lambda x: 0.92 - 0.011 * (x + 26)
+    b = Part()
+    way = [line(-26 + 52 * i / 26) for i in range(27)]
+    b.tube("bark", way, [thick(q.x) for q in way], n=26, amp=0.20, freq=1.3, seed=2, steps=230, tint=(0.98, 0.84, 0.58), tip=(1.0, 0.92, 0.66))
+    for k in range(3):                                              # thinner ones have wound themselves around it
+        q = [p + Vector((0, math.cos(i * 0.80 + k * 2.1), math.sin(i * 0.80 + k * 2.1))) * (thick(p.x) * 1.12) for i, p in enumerate(way)]
+        b.tube("bark", q, [0.20 - 0.03 * k, 0.24 - 0.03 * k, 0.17, 0.21 - 0.03 * k, 0.14], n=11, amp=0.18, seed=k + 6, steps=200, tint=((0.80, 1.05, 0.46), (1.0, 0.78, 0.5), (0.72, 0.98, 0.42))[k])
+    parts = []
+    for i in range(n):
+        x = (i - (n - 1) / 2) * 6.1
+        c = line(x)
+        h = Part(f"hook_{i}", c + Vector((0, -thick(x) * 0.62, 0.42)))
+        h.blob("bark", 0.42, (0, 0.10, -0.05), (1.25, 0.95, 0.9), amp=0.26, seed=i, sub=3, tint=(1.0, 0.86, 0.6))
+        h.tube("bark", [(-0.75, 0.50, -0.10), (-0.34, 0.12, 0.12), (0.0, -0.12, 0.16), (0.05, -0.42, 0.05)], [0.10, 0.17, 0.20, 0.17], n=11, amp=0.16, seed=i, tint=(0.98, 0.90, 0.56))
+        for j in range(5):
+            a = -PI / 2 + (j - 2) * 0.62
+            h.petal("petal", 1.45 - 0.16 * abs(j - 2), 0.36, (0.10 * (j - 2), 0.22, 0.16), (0.30, 0, a + PI / 2 + PI), curl=-0.14, cup=0.30, tint=LEAF, tip=LIME, nu=14, nv=8, seed=i * 5 + j)
+        parts.append(h)
+    for i in range(46):                                             # moss on its back, and leaves along it
+        x = -25 + 50 * ((i * 0.618) % 1)
+        c, r = line(x), thick(x)
+        b.blob("moss", 0.42 + 0.30 * rnd.random(), c + Vector((0, r * 0.78, 0.25 * rnd.uniform(-1, 1))), (1.7, 0.55, 1.0), amp=0.42, freq=3, sub=3, seed=i, tint=(0.95, 1.1, 0.62))
+    for i in range(64):
+        x = -25 + 50 * (i + 0.6 * rnd.random()) / 64
+        c, r, up = line(x), thick(x), i % 3 != 0
+        a = rnd.uniform(-0.95, 0.95) + (0 if up else PI)
+        if not up and abs((x + 18.3 + 3.05) % 6.1 - 3.05) < 1.6:    # not over a drop
+            continue
+        b.petal("petal", rnd.uniform(0.95, 1.85), rnd.uniform(0.24, 0.42), c + Vector((0, r * (0.6 if up else -0.6), 0.35)), (rnd.uniform(0.15, 0.7), 0, a), curl=rnd.uniform(-0.22, 0.05), cup=0.30, tint=LEAF, tip=LIME if i % 4 else GOLD, nu=12, nv=7, seed=i)
+    for i, (x, k, tint, tip) in enumerate(((-21.4, 1.05, MAGENTA, ROSE), (-15.0, 0.72, ROSE, CREAM), (-8.7, 0.90, RUST, GOLD), (-3.0, 0.66, MAGENTA, ROSE), (3.4, 0.95, ROSE, CREAM), (9.0, 0.70, RUST, GOLD), (15.4, 0.86, MAGENTA, ROSE), (21.2, 1.0, ROSE, CREAM))):
+        q = Part("tmp")
+        whorl(q, "petal", 8, 0.18 * k, 0.95 * k, 0.32 * k, 0.0, 0.30, curl=0.12, tint=tint, tip=tip, nu=12, nv=6)
+        whorl(q, "petal", 6, 0.14 * k, 0.60 * k, 0.24 * k, 0.12, 0.70, phase=0.5, curl=0.10, tint=tip, tip=CREAM, nu=12, nv=6)
+        q.blob("glow_amber", 0.15 * k, (0, 0, 0.26 * k), amp=0.05, sub=3)
+        graft(b, q, Matrix.Translation(line(x) + Vector((0, 0.62 * thick(x), 0.62))) @ Matrix.Rotation(-0.35, 4, "X"))
+    for i in range(20):                                             # tendrils that found nothing to hold
+        x = -24 + 48 * ((i * 0.618 + 0.2) % 1)
+        if abs((x + 18.3 + 3.05) % 6.1 - 3.05) < 1.5:
+            continue
+        c, l = line(x) - Vector((0, thick(x) * 0.7, -0.2)), rnd.uniform(1.2, 2.9)
+        b.tube("bark", [c, c + Vector((0.2, -l * 0.5, 0.1)), c + Vector((-0.1, -l * 0.9, 0.2)), c + Vector((0.24, -l * 1.05, 0.25)), c + Vector((0.30, -l * 0.82, 0.3))], [0.07, 0.05, 0.035, 0.03, 0.012], n=7, amp=0.1, steps=34, tint=(0.70, 1.0, 0.42), tip=LIME)
+        b.blob("glow_teal" if i % 2 else "glow_amber", 0.075, c + Vector((0.30, -l * 0.82, 0.3)), amp=0, sub=2)
+    export("bough", b, *parts)
+
+
 def cradles():
     """Three flowers of the healed land, each with a gift inside. They face the camera on a stem that comes up from below the picture.
     The game folds the petals up around the gift, so they are made wide open: `fold_<ring>_<number>`. `wick_` are the stamens, `kernel` the light."""
@@ -2492,7 +2541,7 @@ def contact_sheet(path):
     bpy.ops.render.render(write_still=True)
 
 
-ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, trench, logo, chambers, cradles, handful, trumpet)
+ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, trench, logo, chambers, cradles, bough, handful, trumpet)
 
 if __name__ == "__main__":             # make_pictures.py borrows the tools above
     for o in list(bpy.data.objects):

@@ -14,6 +14,7 @@ use crate::{
     controls::Controls,
     design::REGIONS,
     play::Run,
+    progress::finished_by,
     scene::{Painter, Stage},
     settings::{self, Settings},
     ui::{Blink, DIM, HONEY, IVORY, Panel, TEAL, clear, group, text},
@@ -30,8 +31,8 @@ const PLACE: [u8; REGIONS] = [1, 2, 3, 4, 5, 8, 6];
 /// The same for the bionic world.
 const MACHINE_PLACE: [u8; 6] = [1, 2, 3, 4, 5, 6];
 /// The same for a flight that freed the heart.
-const FREED: u8 = 7;
-fn numbers(world: World) -> &'static [u8] {
+pub const FREED: u8 = 7;
+pub fn numbers(world: World) -> &'static [u8] {
     if world == World::Living { &PLACE } else { &MACHINE_PLACE }
 }
 
@@ -122,6 +123,12 @@ impl Scores {
         if self.world != world {
             *self = Scores { last: std::mem::take(&mut self.last), age: self.age, dirty: true, ..Scores::load(!self.keep, world) };
         }
+    }
+
+    /// How many regions the best flight of a player has finished. The elders do not fly.
+    pub fn furthest(&self) -> usize {
+        let elder = |e: &&Entry| ELDERS.iter().chain(&MACHINES).any(|(name, ..)| *name == e.name);
+        self.table.iter().filter(|e| !elder(e)).map(|e| finished_by(self.world, e.region)).max().unwrap_or(0)
     }
 
     /// While a name is typed, letters are letters and not commands.
@@ -478,6 +485,16 @@ mod tests {
         assert!(ELDERS.windows(2).all(|w| w[0].1 > w[1].1) && ELDERS.iter().zip(ONCE).all(|(e, once)| e.1 > once));
         assert!(MACHINES.windows(2).all(|w| w[0].1 > w[1].1));
         assert!(ELDERS.iter().chain(&MACHINES).all(|(n, ..)| n.len() <= LONGEST && n.chars().all(|c| WHEEL.contains(c))));
+    }
+
+    #[test]
+    fn only_players_have_been_anywhere() {
+        let elders = ELDERS.map(|(name, score, region)| Entry { name: name.into(), score, region, speed: 100, old: false });
+        let mut s = Scores { table: elders.into(), ..table(&[]) };
+        assert_eq!(s.furthest(), 0);
+        s.enter(20_500, 4, 100);
+        s.finish("ME");
+        assert_eq!(s.furthest(), 3, "the fourth is where it ended");
     }
 
     #[test]

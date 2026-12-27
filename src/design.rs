@@ -971,7 +971,24 @@ impl Default for Loadout {
     }
 }
 
+/// What a ship brings along when its flight begins in a later region: every graft at this level, as far as it goes. That is
+/// about what a careful pilot has bought by then.
+pub fn head_start(region: usize) -> u8 {
+    region.div_ceil(2) as u8
+}
+
 impl Loadout {
+    /// The first graft and nothing else, or every one at a level.
+    pub fn at_level(level: u8) -> Self {
+        let mut l = Loadout::default();
+        for item in ITEMS {
+            if let Some(slot) = l.slot(item) {
+                *slot = (*slot).max(level.min(item.max()));
+            }
+        }
+        l
+    }
+
     pub fn slot(&mut self, item: Item) -> Option<&mut u8> {
         Some(match item {
             Item::Thorns => &mut self.thorns,

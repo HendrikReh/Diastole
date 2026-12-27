@@ -27,6 +27,8 @@ pub struct SpawnBoss {
     pub guardian: bool,
     pub level: usize,
     pub grit: f32,
+    /// It only shows itself, as a part of this entity, and leaves everybody in peace.
+    pub show: Option<Entity>,
 }
 
 #[derive(Message)]
@@ -74,6 +76,8 @@ pub struct Boss {
     /// Where on its body the light of the Long Chain is, in units behind the head.
     spark: f32,
     pos: Vec2,
+    /// It is only there to be looked at.
+    tame: bool,
 }
 
 impl Boss {
@@ -112,7 +116,7 @@ impl Boss {
 
     /// Seconds from the first tremor to the first shot.
     fn entrance(&self) -> f32 {
-        if self.guardian() { 2.6 } else { 3.6 }
+        if self.tame { 1.5 } else if self.guardian() { 2.6 } else { 3.6 }
     }
 }
 
@@ -299,7 +303,15 @@ struct Wreck {
 pub fn plugin(app: &mut App) {
     app.add_message::<SpawnBoss>()
         .add_message::<BossDown>()
-        .add_systems(Update, (spawn, direct, reach, beams, hazards, machinery, fall, wrecks, sink).chain().after(PlaySet).run_if(in_state(Screen::Playing)));
+        .add_systems(
+            Update,
+            (
+                (spawn, direct, reach).chain().run_if(in_state(Screen::Playing).or_else(in_state(Screen::Regions))),
+                (beams, hazards, machinery, fall, wrecks, sink).chain().run_if(in_state(Screen::Playing)),
+            )
+                .chain()
+                .after(PlaySet),
+        );
 }
 
 /// Names of guardian and boss, and what the land says about the boss.
@@ -322,7 +334,8 @@ const MACHINES: [(&str, &str, &str); 6] = [
     ("ENGINE WARDEN", "THE METRONOME", "IT DECIDES WHEN YOU BEAT"),
 ];
 
-fn cast(world: World) -> &'static [(&'static str, &'static str, &'static str)] {
+/// Guardian, boss, and what is said about the boss.
+pub fn cast(world: World) -> &'static [(&'static str, &'static str, &'static str)] {
     if world == World::Living { &CAST } else { &MACHINES }
 }
 
@@ -400,7 +413,10 @@ fn spawn(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut msgs: Message
     for m in msgs.read() {
         let (world, level) = (run.world, m.level.min(run.world.regions() - 1));
         let build = (world == World::Bionic).then(|| &BUILDS[level]);
-        say.write(if m.guardian { Say::guardian(m.level) } else { Say::boss(m.level) });
+        if m.show.is_none() {
+            say.write(if m.guardian { Say::guardian(m.level) } else { Say::boss(m.level) });
+        }
+        let mut parts = vec![];
         let (mother, boss, about) = cast(world)[level];
         let form = if m.guardian { Form::Matron } else { build.map_or([Form::Wheel, Form::Lidded, Form::Wheel, Form::Striker, Form::Lidded, Form::Chain, Form::Striker][level], |b| b.form) };
         let (core, outer, count): (Kind, Kind, usize) = match form {
@@ -426,7 +442,7 @@ fn spawn(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut msgs: Message
         // Boss kinds differ in health, so each region evens out its own.
         let grit = m.grit * if m.guardian { 1.0 } else if world == World::Living { BOSS_HP[level] } else { MACHINE_HP[level] };
         let (mut hp0, mut core_hp) = (0.0, 0.0);
-        let mut piece = |kind: Kind, index: usize, is_core: bool, commands: &mut Commands| {
+        let mut piece = |kind: Kind, index: usize, is_core: bool, commands: &mut Commands| -> Entity {
             let e = Enemy::new(kind, grit);
             hp0 += e.max;
             if is_core {
@@ -443,14 +459,14 @@ fn spawn(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut msgs: Message
                 (Kind::Club, DESERT) => "bonewrist",
                 _ => kind.stats().model,
             };
-            commands.spawn((LevelThing, e, Piece { index, core: is_core }, art.model(model), away));
+            commands.spawn((LevelThing, e, Piece { index, core: is_core }, art.model(model), away)).id()
         };
-        piece(core, 0, true, &mut commands);
+        parts.push(piece(core, 0, true, &mut commands));
         for i in 0..count {
-            piece(outer, i, false, &mut commands);
+            parts.push(piece(outer, i, false, &mut commands));
         }
         for (i, p) in props.iter().enumerate() {
-            commands.spawn((LevelThing, Prop(i), art.model(p), away));
+            parts.push(commands.spawn((LevelThing, Prop(i), art.model(p), away)).id());
         }
         let arms = &arms(world)[level];
         let (n, links) = if m.guardian { arms.guardian } else { arms.boss };
@@ -460,17 +476,21 @@ fn spawn(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut msgs: Message
                 // The ribs of Old Bones sit where a chest would be.
                 let link = if arms.style == Style::Bones && !m.guardian && (3..19).contains(&k) { "limb_ribs" } else { arms.link };
                 let model = arms.tip.filter(|_| tip).unwrap_or(link);
-                commands.spawn((LevelThing, Link { arm, k, tip }, art.model(model), away));
+                parts.push(commands.spawn((LevelThing, Link { arm, k, tip }, art.model(model), away)).id());
             }
         }
-        commands.spawn((LevelThing, Lamp, PointLight { color: lamp_color(world, level), intensity: 0.0, range: 26.0, ..default() }, away));
-        commands.spawn((
+        parts.push(commands.spawn((LevelThing, Lamp, PointLight { color: lamp_color(world, level), intensity: 0.0, range: 26.0, ..default() }, away)).id());
+        let boss_ = commands.spawn((
             LevelThing,
             Boss {
                 form, name: if m.guardian { mother } else { boss }, hp0, world, level, age: 0.0, cd: 0.0, beat: 0, bare: None, fury: None,
-                mark: if m.guardian { 0.0 } else { FURY * core_hp / hp0 }, great: 2.5, greats: 0, lunge: None, course: 0.0, writhe: 0.0, lit: 1.0, spark: 0.0, pos: vec2(0.0, 20.0),
+                mark: if m.guardian { 0.0 } else { FURY * core_hp / hp0 }, great: 2.5, greats: 0, lunge: None, course: 0.0, writhe: 0.0, lit: 1.0, spark: 0.0, pos: vec2(0.0, 20.0), tame: m.show.is_some(),
             },
-        ));
+        )).id();
+        if let Some(stage) = m.show {
+            commands.entity(stage).add_children(&parts).add_child(boss_);
+            continue;
+        }
         sfx.write(Sfx("warning"));
         toast.write(Toast::big(if m.guardian { mother } else { boss }));
         if !m.guardian {
@@ -488,7 +508,8 @@ const LAMPS: [Color; REGIONS] = [
 
 const WARDENS: [&str; 6] = ["warden_skin", "warden_mains", "warden_cradle", "warden_works", "warden_mind", "warden_engine"];
 
-fn lamp_color(world: World, level: usize) -> Color {
+/// The light it gives off.
+pub fn lamp_color(world: World, level: usize) -> Color {
     if world == World::Living { LAMPS[level] } else { Color::LinearRgba(world::accent(level)) }
 }
 
@@ -582,7 +603,8 @@ fn direct(
     let dt = clock.dt;
     let was = b.age;
     b.age += dt;
-    b.cd -= dt;
+    // A tame one never gets to its next shot.
+    b.cd = if b.tame { 9.0 } else { b.cd - dt };
     b.writhe += dt * if b.fury.is_some() { 1.9 } else if b.bare.is_some() { 1.35 } else { 1.0 };
     let outer = pieces.iter().filter(|(p, ..)| !p.core).count();
     let core = pieces.iter().find(|(p, ..)| p.core).map_or(1.0, |(_, e, _)| e.hp / e.max);
@@ -620,7 +642,7 @@ fn direct(
     if b.age > entrance && b.lunge.is_none() {
         b.course += rate * dt;
     }
-    let across = reach * b.course.sin();
+    let across = if b.tame { 0.12 } else { 1.0 } * reach * b.course.sin();
     let (age, level) = (b.age, b.level as f32);
     let ship = player.single().ok().map(|t| t.translation.truncate());
     let target = ship.unwrap_or(vec2(0.0, -8.0));
@@ -634,7 +656,7 @@ fn direct(
     let deep = if b.guardian() { 0.0 } else { -13.5 * (1.0 - arrive) };
     let scale = Vec3::splat(big * if b.guardian() { 1.0 } else { 0.6 + 0.4 * arrive });
     let up = |top: f32, rest: f32| if deep == 0.0 { top + (rest - top) * arrive } else { rest };
-    if !live && !b.guardian() {
+    if !live && !b.guardian() && !b.tame {
         shake.0 = shake.0.max(0.30 + 0.35 * (1.0 - arrive));
         *dust -= dt;
         if *dust <= 0.0 && age < entrance * 0.8 {
@@ -753,7 +775,7 @@ fn direct(
                     t.rotation = Quat::from_rotation_z(rock);
                 }
             }
-            if live && beat != b.beat {
+            if live && beat != b.beat && !b.tame {
                 b.beat = beat;
                 sfx.write(Sfx("thud"));
                 let side = if beat % 2 == 0 { -1.0 } else { 1.0 };
@@ -971,7 +993,7 @@ fn direct(
                     t.rotation = Quat::from_rotation_z(angle(i));
                 }
             }
-            if live && f > 0.81 && beat != b.beat && b.lunge.is_none() {
+            if live && f > 0.81 && beat != b.beat && b.lunge.is_none() && !b.tame {
                 b.beat = beat;
                 let i = if beat % 2 == 0 { 0 } else { 1 };
                 if alive[i] || rage {

@@ -705,13 +705,17 @@ fn focus(stage: Query<(), With<Stage>>, mut lens: Query<&mut DepthOfField>) {
     }
 }
 
+/// The eye follows this where there is no ship to fly.
+#[derive(Component)]
+pub struct Lead;
+
 /// Frames the playfield at any window shape, follows the ship slightly for
 /// parallax, and applies screen shake.
 fn aim_camera(
     time: Res<Time>,
     clock: Res<Clock>,
     mut shake: ResMut<Shake>,
-    player: Query<&Transform, (With<Player>, Without<Camera>)>,
+    player: Query<&Transform, (Or<(With<Player>, With<Lead>)>, Without<Camera>)>,
     cam: Single<(&mut Transform, &mut Projection, &Camera, &mut ChromaticAberration, &mut Vignette)>,
     theme: Res<Theme>,
     mut lean: Local<Vec2>,

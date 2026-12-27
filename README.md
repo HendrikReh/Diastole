@@ -96,6 +96,11 @@ your shield heats up faster. There are nine, and none comes twice.
 
 **Walls** push the ship along. If it has nowhere left to go, between a wall and the edge of the picture, it is crushed.
 
+**Regions** on the title screen shows every region of a world in a drop on one branch, with its land and its boss behind it. Finish
+a region once and you can start there from then on; in god mode all of them are open. Your ship brings about the upgrades it would
+have by then. A flight that begins later than the first region does not enter the high scores, and when it ends you are back at the
+branch. Left and right choose, the number keys jump, up and down lead to the other world, Enter flies.
+
 **High scores.** The ten best flights in each world are kept with a name, the region they reached and the game speed.
 Flights from before near misses counted are marked as flown under old rules.
 
@@ -106,7 +111,7 @@ Flights from before near misses counted are marked as flown under old rules.
 - volumes for music, effects and the voice that announces regions, bosses and upgrades
 - a page to listen to every piece of music in the game
 - the game speed, from 75 to 200 percent. Every point counts as many times as the game is fast
-- god mode: nothing harms the ship and every upgrade is free, but the flight does not count for the high scores
+- god mode: nothing harms the ship, every upgrade is free and every region is open, but the flight does not count for the high scores
 - the sensitivity of the mouse, the layout of the controller, and which key or button does what
 
 **Demo** on the title screen lets the computer play the complete game while you watch. Nothing hurts its ship, and it does not
@@ -114,7 +119,7 @@ enter the high scores. Esc pauses it, and from there you can end it.
 
 **About** on the title screen has the version, and a button that copies what a bug report needs.
 
-Your high scores and your settings are in `~/Library/Application Support/Diastole`.
+Your high scores, your settings and the regions you have finished are in `~/Library/Application Support/Diastole`.
 
 ## Change things
 
@@ -132,6 +137,7 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | `src/burst.rs` | What everything is made of, and how it looks when it is struck or bursts, with tests |
 | `src/fx.rs`, `src/fx.wesl` | Hits and explosions: drawings of light, flying pieces and lamps; the shader that draws them |
 | `src/ui.rs`, `src/about.rs` | Title, menus and end screens; what the About dialog and the bug report say |
+| `src/regions.rs`, `src/progress.rs` | The branch with all regions; which of them the player has finished |
 | `src/setup.rs` | The settings screen with its four pages |
 | `src/gift.rs` | The three gifts after a boss |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
@@ -139,7 +145,7 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
 | `tools/make_models.py`, `tools/make_textures.py` | Grow the models and the surfaces |
 | `tools/make_bionic.py` | Builds the models of the bionic world |
-| `tools/make_pictures.py` | Renders the pictures in the shop, of the gifts, the high scores, the settings and the two worlds from those models |
+| `tools/make_pictures.py` | Renders the pictures in the shop, of the gifts, the high scores, the settings, the two worlds and their regions from those models |
 | `tools/make_signs.py` | Draws the small signs that say what a gift changes or what a setting is about |
 | `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |

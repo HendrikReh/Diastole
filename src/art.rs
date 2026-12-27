@@ -18,7 +18,7 @@ use half::f16;
 
 use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, shield::Membrane, world::{self, BIONIC_LANDS, World}};
 
-const MODELS: [&str; 133] = [
+const MODELS: [&str; 134] = [
     "samara", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
     "puffball", "gourd", "bloom", "gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava", "matron_jungle",
     "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_trench", "lantern", "matron_lava", "limb_vine", "limb_trap", "limb_thread",
@@ -32,13 +32,13 @@ const MODELS: [&str; 133] = [
     "bg_frill", "bg_ribs", "bg_nest", "bg_shell", "bg_root", "bg_fern", "bg_palm", "bg_vine", "bg_lily", "bg_caps", "bg_coral", "bg_weed",
     "bg_cactus", "bg_skull", "bg_pines", "bg_smoker", "bg_worms", "bg_sunken", "bg_lobe", "bg_vent", "logo",
     // The settings: the heart, the controller and what plays the music.
-    "chambers", "handful", "trumpet",
+    "chambers", "handful", "trumpet", "bough",
     // What the healed land holds its gifts in.
     "cradle_0", "cradle_1", "cradle_2",
 ];
 /// The bionic world, from `tools/make_bionic.py`.
-const MACHINES: [&str; 73] = [
-    "splinter", "logo_bionic", "mite", "wiremoth", "suture", "lancet", "node", "hauler", "emitter", "satellite", "plug", "shutter",
+const MACHINES: [&str; 74] = [
+    "splinter", "logo_bionic", "gantry", "mite", "wiremoth", "suture", "lancet", "node", "hauler", "emitter", "satellite", "plug", "shutter",
     "gun_skin", "gun_mains", "gun_cradle", "gun_works", "gun_mind", "gun_engine",
     "warden_skin", "warden_mains", "warden_cradle", "warden_works", "warden_mind", "warden_engine",
     "unblinking", "lid_iris", "eyecore", "relay", "siphon", "needle", "siphoncore", "canister", "midwife", "forceps", "wombcore", "knuckle",
@@ -76,6 +76,11 @@ const PICTURES: [&str; 82] = [
     "tune_boss_jungle", "tune_boss_swamp", "tune_boss_water", "tune_boss_desert", "tune_boss_mountain", "tune_boss_trench", "tune_boss_lava",
     "tune_skin", "tune_mains", "tune_cradle", "tune_works", "tune_mind", "tune_engine",
     "tune_boss_skin", "tune_boss_mains", "tune_boss_cradle", "tune_boss_works", "tune_boss_mind", "tune_boss_engine",
+];
+/// Each region in a drop of resin or in glass, for the overview.
+const DROPS: [&str; REGIONS + BIONIC_LANDS.len()] = [
+    "drop_jungle", "drop_swamp", "drop_water", "drop_desert", "drop_mountain", "drop_trench", "drop_lava",
+    "drop_skin", "drop_mains", "drop_cradle", "drop_works", "drop_mind", "drop_engine",
 ];
 /// One for each world, on the title screen.
 const WORLDS: [&str; 2] = ["world_living", "world_bionic"];
@@ -301,7 +306,7 @@ fn load(
     };
     let caustic = texture("textures/caustic.png".into(), true);
     let mist = texture("textures/mist.png".into(), true);
-    let pictures = PICTURES.iter().chain(&WORLDS).map(|p| (*p, texture(format!("pictures/{p}.png"), true))).collect();
+    let pictures = PICTURES.iter().chain(&WORLDS).chain(&DROPS).map(|p| (*p, texture(format!("pictures/{p}.png"), true))).collect();
     let mut glows = HashMap::new();
     for g in Glow::ALL {
         let strength = if g == Glow::Ruby || g == Glow::Violet { 13.0 } else { 9.0 };
@@ -559,7 +564,7 @@ mod tests {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let models = MODELS.iter().chain(&MACHINES).chain(&MACHINE_LANDS).map(|m| format!("models/{m}.glb"));
         let small = BITS.iter().map(|b| format!("models/bit_{}.glb", b.0)).chain(Ammo::MODELS.iter().map(|m| format!("models/shot_{m}.glb")));
-        for file in models.chain(small).chain(PICTURES.iter().chain(&WORLDS).map(|p| format!("pictures/{p}.png"))) {
+        for file in models.chain(small).chain(PICTURES.iter().chain(&WORLDS).chain(&DROPS).map(|p| format!("pictures/{p}.png"))) {
             assert!(assets.join(&file).exists(), "{file} is missing. The scripts in tools make it.");
         }
         let known = |s: &str| s.is_empty() || s == "near_glow_signal" || SURFACES.iter().chain(&MACHINED).any(|m| m.0 == s) || DEPTHS.iter().any(|d| d.1 == s || d.2 == s);

@@ -14,6 +14,7 @@ use crate::{
     design::*,
     fx::{Boom, Fallen, Toast, What},
     nerve,
+    progress::Progress,
     scene::{CAM_Z, Shake, Theme},
     settings::Settings,
     shield::{self, JOLT, Veil},
@@ -38,7 +39,7 @@ const WALLS: [&[&str]; REGIONS] = [
 ];
 const GUNS: [&str; REGIONS] = ["gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava"];
 const EDGES: [&str; 3] = ["edge_trench_0", "edge_trench_1", "edge_trench_2"];
-const NUMERALS: [&str; REGIONS] = ["I", "II", "III", "IV", "V", "VI", "VII"];
+pub const NUMERALS: [&str; REGIONS] = ["I", "II", "III", "IV", "V", "VI", "VII"];
 
 /// Everything belonging to the current level; cleared between levels.
 #[derive(Component)]
@@ -83,6 +84,12 @@ pub struct Run {
     blessed: bool,
     /// The computer flies this one, for whoever watches. Nothing hurts it, so that it gets to the end.
     pub demo: bool,
+    /// Chosen in the overview of the regions, which is where the player goes back to afterwards.
+    pub chosen: bool,
+    /// The overview has just said its name, so nobody needs to hear it again.
+    pub introduced: bool,
+    /// It did not begin in the first region.
+    late: bool,
 }
 
 impl Run {
@@ -124,16 +131,25 @@ impl Run {
             god: false,
             blessed: false,
             demo: false,
+            chosen: false,
+            introduced: false,
+            late: false,
         }
     }
 
     pub fn with_options(o: &crate::Options, world: World) -> Self {
-        let mut run = Run::in_world(world, o.level);
-        for item in ITEMS {
-            if let Some(slot) = run.loadout.slot(item) {
-                *slot = (*slot).max(o.kit.min(item.max()));
-            }
-        }
+        Run::fitted(o, world, o.level, o.kit)
+    }
+
+    /// A flight that begins in a region of the player's choice, with what a ship has by then.
+    pub fn from_region(o: &crate::Options, world: World, region: usize) -> Self {
+        Run { chosen: true, late: region > 0, ..Run::fitted(o, world, region, o.kit.max(head_start(region))) }
+    }
+
+    fn fitted(o: &crate::Options, world: World, region: usize, kit: u8) -> Self {
+        let mut run = Run::in_world(world, region);
+        run.loadout = Loadout::at_level(kit);
+        run.breath = run.breath_max();
         run.cash = o.nectar;
         o.gifts.iter().for_each(|g| run.take(*g));
         if let Some(cue) = o.at {
@@ -184,7 +200,18 @@ impl Run {
 
     /// Whether this flight may enter the high scores.
     pub fn counts(&self) -> bool {
-        !self.blessed && !self.demo
+        self.no_score().is_none()
+    }
+
+    /// Why it may not.
+    pub fn no_score(&self) -> Option<&'static str> {
+        match self {
+            Run { demo: true, .. } => Some("The computer flew, so this flight is not entered in the high scores."),
+            Run { blessed: true, .. } => Some("This flight had god mode, so it is not entered in the high scores."),
+            // The table says how far a flight got, and this one did not come all the way.
+            Run { late: true, .. } => Some("This flight began in a later region, so it is not entered in the high scores."),
+            _ => None,
+        }
     }
 
     pub fn here(&self) -> &Level {
@@ -405,7 +432,7 @@ pub struct PlaySet;
 fn ensure_player(
     mut commands: Commands,
     art: Res<Art>,
-    run: Res<Run>,
+    mut run: ResMut<Run>,
     mut theme: ResMut<Theme>,
     q: Query<(), With<Player>>,
     mut toast: MessageWriter<Toast>,
@@ -413,7 +440,9 @@ fn ensure_player(
 ) {
     theme.set_if_neq(Theme(run.world, run.level));
     if run.next_row == 0 {
-        say.write(Say::region(run.level));
+        if !std::mem::take(&mut run.introduced) {
+            say.write(Say::region(run.level));
+        }
         toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(REGIONS - 1)], run.here().title.to_uppercase())));
     }
     if q.is_empty() {
@@ -705,7 +734,7 @@ fn scroll(
             }
             Cue::Guardian | Cue::Boss => {
                 run.hold = true;
-                boss.write(SpawnBoss { guardian: cue == Cue::Guardian, level: run.level, grit: run.grit() });
+                boss.write(SpawnBoss { guardian: cue == Cue::Guardian, level: run.level, grit: run.grit(), show: None });
             }
             Cue::Shop => next.set(Screen::Shop),
         }
@@ -1447,6 +1476,8 @@ fn outro(
     shots: Query<(Entity, &Transform, &Shot)>,
     mut boom: MessageWriter<Boom>,
     mut next: ResMut<NextState<Screen>>,
+    mut progress: ResMut<Progress>,
+    mut toast: MessageWriter<Toast>,
 ) {
     for d in down.read() {
         info!("{} of region {} beaten, {} points, {} near misses, at best x{:.1}", if d.guardian { "guardian" } else { "boss" }, run.level + 1, run.score, run.dared.1, run.dared.0);
@@ -1461,6 +1492,10 @@ fn outro(
             spawn_pickup(&mut commands, &art, d.pos + Vec2::X, Pickup::Repair);
         } else {
             run.outro = Some(6.0);
+            // Neither god mode nor the autopilot has finished anything. A flight that began later has.
+            if !run.blessed && !run.demo && progress.finish(run.world, run.level) {
+                toast.write(Toast::small("OPEN IN REGIONS FROM NOW ON"));
+            }
         }
     }
     if let Some(t) = &mut run.outro {
@@ -1524,6 +1559,24 @@ mod tests {
         assert!(own.counts() && !own.watching(&opts));
         assert!(!demo.counts() && demo.watching(&opts));
         assert!(!Run { blessed: true, ..Run::new(0) }.counts());
+    }
+
+    /// The first region can be chosen like any other, and is a flight like any other.
+    #[test]
+    fn a_later_start_has_better_grafts_and_no_place_in_the_scores() {
+        let opts = crate::Options::default();
+        for world in World::ALL {
+            let first = Run::from_region(&opts, world, 0);
+            assert!(first.counts() && first.chosen && first.loadout == Loadout::default());
+            let kits: Vec<u32> = (0..world.regions()).map(|r| {
+                let run = Run::from_region(&opts, world, r);
+                assert!(run.level == r && run.world == world && run.counts() == (r == 0), "{world:?} {r}");
+                assert_eq!(run.breath, run.breath_max(), "it begins with a full breath");
+                let mut l = run.loadout;
+                ITEMS.into_iter().filter_map(|i| l.slot(i).map(|s| *s as u32)).sum()
+            }).collect();
+            assert!(kits.is_sorted() && kits[1] > kits[0] && kits[world.regions() - 1] > kits[2], "{kits:?}");
+        }
     }
 
     #[test]

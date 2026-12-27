@@ -54,10 +54,11 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    cargo run --release -- --mute --demo --god --level 4 --kit 2 --shots shots/desert --every 3 --quit-after 30
    ```
 
-   `--world bionic` flies in the other world. `--at guardian`, `--at shop` and `--at boss` skip ahead, and `--nectar 900` fills the
-   purse. `--press 4:down,4.5:accept` walks through menus, and a key such as `KeyJ` in that list is typed. The autopilot overrules it
-   in flight, so try a bomb without `--demo`: `--level 4 --god --press 2:accept,11:bomb`. `--bursts`, also without `--demo`, shows all
-   hits and explosions of a world on the title screen. Done means you have seen a picture of every screen or region you touched.
+   `--world bionic` flies in the other world. `--at guardian`, `--at shop` and `--at boss` skip ahead, and `--nectar 900` fills
+   the purse. `--press 4:down,4.5:accept` walks through menus (this one opens the overview, `--god` with all regions), and a key
+   such as `KeyJ` in that list is typed. The autopilot overrules it in flight, so try a bomb without `--demo`: `--level 4 --god
+   --press 2:accept,11:bomb`. `--bursts`, also without `--demo`, shows all hits and explosions of a world on the title screen.
+   Done means you have seen a picture of every screen or region you touched.
 3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 700`. It has to
    get past all seven bosses, and past all six with `--world bionic`. The log names every guardian and boss beaten, and where ships
    were lost. Without `--god` and with
@@ -100,13 +101,14 @@ while the screen is locked. Take frame times from a run without it.
   is large lies below the ship and the shots (`UNDER` in `src/fx.rs`) or fades quickly, so that nothing hides a shot. Bursts follow
   `Clock.dt`, only the bomb follows `Clock.real`. `MAX_BITS` and `MAX_FLARES` keep frame times flat. Machines burst into shapes of
   their own (from `Arc` on), in the light of their region (`Tint::Signal`), and with sounds of their own.
-- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, music for the
-  flight and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, three spoken lines, an entry in
-  each list in `src/burst.rs` (`LANDS` and those in `of`), and one in `LANDS` in `tools/make_pictures.py` for the two pictures on the
-  music page. In the bionic world the guardian is a `warden_`, the look stands in `machine_look`, the region has an accent in
-  `src/world.rs`, and the lists in `src/burst.rs` are `FITTINGS`, `ENGINES` and `HALLS`.
-  Code asks for a region by its name in `src/design.rs`, such as `TRENCH`, never by number. The order may change. The high scores
-  keep a number of their own for each region (`PLACE` and `MACHINE_PLACE` in `src/scores.rs`), and a new region takes the next free one.
+- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, music for the flight
+  and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, three spoken lines, an entry in each list
+  in `src/burst.rs` (`LANDS` and those in `of`), one in `LANDS` in `tools/make_pictures.py` for the two pictures on the music page
+  and the drop in the overview, a hook for it on the branch (`bough`), and a sentence about it in `src/regions.rs`. In the bionic
+  world the guardian is a `warden_`, the look stands in `machine_look`, the region has an accent in `src/world.rs`, and the lists
+  in `src/burst.rs` are `FITTINGS`, `ENGINES` and `HALLS`. Code asks for a region by its name in `src/design.rs`, such as
+  `TRENCH`, never by number. The order may change. The high scores keep a number of their own for each region (`PLACE` and
+  `MACHINE_PLACE` in `src/scores.rs`), and a new region takes the next free one.
 - **The dark**: where `World::dark(region)` holds, sun and sky are almost off and light comes from what lives there. The ship, its
   shield and every third volley carry lamps, each enemy that swims has one, and `edge_` models glow where a wall ends in the open.
 - **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model. A test fails when two enemies share one.
@@ -114,6 +116,10 @@ while the screen is locked. Take frame times from a run without it.
 - **The shield’s colour is its temperature**, on the skin, on the light it throws and on its bar. All three take it from
   `shield_tint`. `src/shield.wesl` and the structs in `src/shield.rs` have to match. A shader that does not compile only shows as
   an `ERROR` in the log, and the shield is missing.
+- **The overview of the regions** is `src/regions.rs`. Its branches are the models `bough` and `gantry`, with a node `hook_` for every
+  region, and what hangs there are the pictures `drop_` from `tools/make_pictures.py`. The land behind it is the real one. Its boss is
+  the real one too: `SpawnBoss::show` makes `src/boss.rs` build a tame one, which has no shots, sounds or texts. Only regions the
+  player has finished are open (`src/progress.rs`), or all in god mode. God mode, the demo and `--demo` finish none.
 - **An upgrade is a set** too: an `Item` with price, limit and texts in `src/design.rs`, its effect, its part on the ship, and a
   spoken line for each level. Its picture for the shop comes from `tools/make_pictures.py`.
 - **A gift is a set**: a `Gift` in `src/design.rs` with its name and its two terms, what it changes in `Nature`, a picture under its

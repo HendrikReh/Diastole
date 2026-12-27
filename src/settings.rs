@@ -121,7 +121,7 @@ impl Settings {
                 100 => "Faster flight earns more points.".into(),
                 _ => format!("Every point counts {} times.", self.pace()),
             }),
-            ("DIFFICULTY", "GOD MODE", if self.god { "ON" } else { "OFF" }.into(), "No harm, and every graft is free. Earns no high score.".into()),
+            ("DIFFICULTY", "GOD MODE", if self.god { "ON" } else { "OFF" }.into(), "No harm, free grafts, every region open. Earns no high score.".into()),
             ("CONTROLS", "MOUSE SENSITIVITY", if self.mouse == 0 { "OFF".into() } else { self.mouse.to_string() }, "Left button fires, right holds breath, middle throws a bomb, side switches the shield.".into()),
         ]
     }

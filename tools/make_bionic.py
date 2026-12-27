@@ -1540,6 +1540,51 @@ def barriers():
     export("shutter", p)
 
 
+def gantry():
+    """What the glasses with the regions of the bionic world hang from: a spine, kept straight by a rail. The game hangs one on each `hook_<number>`."""
+    n, rnd = 6, random.Random(9)
+    b = Part()
+    line = lambda x: V(x, 0.34 * math.sin(x * 0.27 + 0.4), 0.0)
+    for y, z, h in ((0.98, -0.30, 0.34), (-0.86, -0.25, 0.26)):     # the rails
+        for i in range(12):
+            x = -24.2 + 4.4 * i
+            box(b, "plate", (4.28, h, 0.46), (x, y, z), cut=0.07, tint=MID if i % 2 else WHITE)
+            for k in (-1.6, 0, 1.6):
+                b.blob("alloy", 0.07, (x + k, y, z + 0.25), (1, 1, 0.6), amp=0, sub=2, tint=MID)
+    for i in range(41):                                             # vertebrae, old bone in new sockets
+        x = -25 + 1.25 * i
+        c = line(x)
+        b.blob("hide", 0.50, c + V(0, 0, 0.12), (0.88, 1.0, 0.95), amp=0.14, freq=1.8, seed=i, sub=4, tint=PALE if i % 3 else RAW, tip=SICK)
+        turn(b, "alloy", [(0.36, -0.10), (0.58, -0.08), (0.58, 0.08), (0.36, 0.10)], c + V(0.62, 0, 0.12), (0, PI / 2, 0), n=22, tint=MID)
+        for s in (-1, 1):
+            b.tube("hide", [c + V(0, s * 0.35, 0.25), c + V(0.10, s * 0.72, 0.42), c + V(0.22, s * (1.02 + 0.10 * math.sin(i * 1.7)), 0.18)], [0.20, 0.13, 0.05], n=9, amp=0.12, seed=i, steps=12, tint=PALE, tip=(0.72, 0.62, 0.52))
+        if i % 2:
+            port(b, 0.095, c + V(0, 0, 0.62), tint=MID)
+    for k in range(4):                                              # wired along its whole length
+        q = [line(-26 + 52 * i / 30) + V(0, (0.62 + 0.10 * (k % 2)) * math.sin(i * 0.9 + k * 1.6), 0.58 * math.cos(i * 0.9 + k * 1.6) + 0.18) for i in range(31)]
+        hose(b, q, 0.085 + 0.02 * (k % 2), n=8, clamps=[(j + 0.5 + 0.2 * k) / 14 for j in range(13)], steps=210)
+    for i in range(18):                                             # what has torn loose
+        x = -24 + 48 * ((i * 0.618) % 1)
+        if abs((x + 17.75 + 3.55) % 7.1 - 3.55) < 1.7:
+            continue
+        l = rnd.uniform(1.0, 2.6)
+        q = [(x, -0.95, 0.0), (x + 0.15, -0.95 - l * 0.5, 0.15), (x + rnd.uniform(-0.4, 0.4), -0.95 - l, 0.1)]
+        hose(b, q, 0.065, n=7, clamps=(0.94,), steps=20)
+        b.blob("glow_signal", 0.07, q[-1], amp=0, sub=2)
+    parts = []
+    for i in range(n):
+        x = (i - (n - 1) / 2) * 7.1
+        h = Part(f"hook_{i}", (x, -1.05, 0.30))
+        box(h, "alloy", (1.75, 0.62, 0.70), (0, 0.16, -0.10), cut=0.09, tint=WHITE)
+        box(h, "plate", (2.35, 0.34, 0.50), (0, 0.42, -0.12), cut=0.08, tint=MID)
+        for s in (-1, 1):
+            box(h, "alloy", (0.26, 1.10, 0.46), (s * 0.62, -0.30, 0.02), (0, 0, s * 0.10), 0.06, tint=MID)
+            port(h, 0.10, (s * 0.90, 0.40, 0.16), tint=BRASS)
+        box(h, "glow_signal", (0.60, 0.10, 0.10), (0, 0.20, 0.27), cut=0.02)
+        parts.append(h)
+    export("gantry", b, *parts)
+
+
 def logo():
     """The name again, cut from plate instead of grown."""
     c = bpy.data.curves.new("t", "FONT")
@@ -1578,9 +1623,9 @@ def logo():
     export("logo_bionic", p)
 
 
-NEAR = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, bits, logo)
+NEAR = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, bits, gantry, logo)
 DEEP = (lands, props)
-ALL = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, shots, bits, walls, lands, props, barriers, logo)
+ALL = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, shots, bits, walls, lands, props, barriers, gantry, logo)
 
 if __name__ == "__main__":
     for o in list(bpy.data.objects):

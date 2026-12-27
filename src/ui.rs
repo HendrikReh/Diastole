@@ -22,6 +22,7 @@ use crate::{
     gift,
     nerve::kick,
     play::{Enemy, HULL, LevelThing, Run},
+    regions,
     scores::{self, Scores},
     settings::Settings,
     voice::Say,
@@ -108,6 +109,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(Screen::Loading), clear::<Panel>)
         .add_systems(OnEnter(Screen::Title), (clear::<LevelThing>, clear::<Hud>, title).chain())
         .add_systems(OnExit(Screen::Title), clear::<Panel>)
+        .add_systems(OnEnter(Screen::Regions), (clear::<LevelThing>, clear::<Hud>))
         .add_systems(OnEnter(Screen::Playing), hud)
         // These fill the window with something of their own.
         .add_systems(OnEnter(Screen::Gift), clear::<Hud>)
@@ -187,7 +189,7 @@ fn loading_text(mut commands: Commands) {
 
 // --- title ------------------------------------------------------------------
 
-const TITLE: [&str; 6] = ["FLY", "DEMO", "HIGH SCORES", "SETTINGS", "ABOUT", "QUIT"];
+const TITLE: [&str; 7] = ["FLY", "REGIONS", "DEMO", "HIGH SCORES", "SETTINGS", "ABOUT", "QUIT"];
 
 fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, settings: Res<Settings>, mut scores: ResMut<Scores>, mut theme: ResMut<crate::scene::Theme>) {
     commands.remove_resource::<Run>();
@@ -200,7 +202,7 @@ fn dress_title(commands: &mut Commands, opts: &Options, art: &Art, world: World,
     theme.set_if_neq(crate::scene::Theme(world, 0));
     scores.turn_to(world);
     commands.spawn((Panel, art.model(world.logo()), Transform::from_xyz(0.0, 6.2, 1.0).with_scale(Vec3::splat(0.98))));
-    commands.spawn((Panel, art.model(world.ship()), Transform::from_xyz(0.0, 0.1, 3.0).with_scale(Vec3::splat(2.35)), Showpiece));
+    commands.spawn((Panel, art.model(world.ship()), Transform::from_xyz(0.0, 0.1, 3.0).with_scale(Vec3::splat(if opts.bare { 2.35 } else { 2.0 })), Showpiece));
     if opts.bare {
         return;
     }
@@ -334,22 +336,23 @@ fn title_input(
     for mut s in &mut ship {
         s.rotation = Quat::from_euler(EulerRot::XYZ, -0.35 + 0.08 * (t * 0.7).sin(), 0.55 * (t * 0.5).sin(), 0.06 * (t * 0.9).sin());
         // Clear of the menu. Without one it stays where the icon is cut out.
-        s.translation.y = if opts.bare { -0.6 } else { -0.2 } + 0.25 * (t * 1.1).sin();
+        s.translation.y = if opts.bare { -0.6 } else { 0.75 } + 0.25 * (t * 1.1).sin();
     }
     *since += time.delta_secs();
     let auto = opts.demo && *since > 3.0;
     match menu.choose(&input, &mut mouse, &mut sfx).or(auto.then_some(0)) {
-        Some(row @ 0..=1) => {
+        Some(row @ (0 | 2)) => {
             *since = 0.0;
             sfx.write(Sfx("buy"));
             let mut run = Run::with_options(&opts, settings.world);
-            run.demo = row == 1;
+            run.demo = row == 2;
             commands.insert_resource(run);
             next.set(Screen::Playing);
         }
-        Some(2) => next.set(Screen::Scores),
-        Some(3) => next.set(Screen::Settings),
-        Some(4) => next.set(Screen::About),
+        Some(1) => next.set(Screen::Regions),
+        Some(3) => next.set(Screen::Scores),
+        Some(4) => next.set(Screen::Settings),
+        Some(5) => next.set(Screen::About),
         Some(_) => {
             exit.write(AppExit::Success);
         }
@@ -392,9 +395,9 @@ fn menu(lines: &[&str], size: f32) -> impl Bundle {
     )
 }
 
-/// Shows where the cursor is. The Grafter's Hollow, the gifts and the settings draw their own.
+/// Shows where the cursor is. The Grafter's Hollow, the gifts, the settings and the regions draw their own.
 fn menu_cursor(menu: Res<Menu>, screen: Res<State<Screen>>, mut rows: Query<(&Row, &mut BackgroundColor, &Children)>, mut words: Query<&mut TextColor>) {
-    if matches!(screen.get(), Screen::Shop | Screen::Gift | Screen::Settings) {
+    if matches!(screen.get(), Screen::Shop | Screen::Gift | Screen::Settings | Screen::Regions) {
         return;
     }
     for (row, mut back, kids) in &mut rows {
@@ -715,7 +718,11 @@ fn pause(input: Res<Controls>, screen: Res<State<Screen>>, run: Option<Res<Run>>
             Some(0) => next.set(Screen::Playing),
             Some(1) => next.set(Screen::Settings),
             // A good flight gets its place even when it is given up.
-            Some(_) => next.set(if run.is_some_and(|r| r.counts() && scores.place(r.score).is_some()) { Screen::GameOver } else { Screen::Title }),
+            Some(_) => next.set(match run {
+                Some(r) if r.counts() && scores.place(r.score).is_some() => Screen::GameOver,
+                Some(r) => regions::home(&r),
+                None => Screen::Title,
+            }),
             None => {}
         },
         _ => {}
@@ -739,11 +746,10 @@ fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
 fn ending(mut commands: Commands, run: Res<Run>, screen: Res<State<Screen>>, scores: Res<Scores>) {
     let won = *screen.get() == Screen::Victory;
     let words = run.world.words();
-    let place = match scores.place(run.score) {
-        _ if run.demo => "The computer flew, so this flight is not entered in the high scores.".into(),
-        _ if !run.counts() => "This flight had god mode, so it is not entered in the high scores.".into(),
-        Some(i) => format!("PLACE {} IN THE HIGH SCORES", i + 1),
-        None => format!("{} {}", run.kills, words.cleared),
+    let place = match (run.no_score(), scores.place(run.score)) {
+        (Some(why), _) => why.into(),
+        (_, Some(i)) => format!("PLACE {} IN THE HIGH SCORES", i + 1),
+        _ => format!("{} {}", run.kills, words.cleared),
     };
     let (head, line) = if won { words.won } else { words.lost };
     commands.spawn((
@@ -768,6 +774,6 @@ fn ending_input(input: Res<Controls>, clicks: Res<ButtonInput<MouseButton>>, opt
     if ((input.accept || clicks.just_pressed(MouseButton::Left)) && *since > 0.8) || (run.watching(&opts) && *since > 6.0) {
         *since = 0.0;
         let (score, region, speed) = scores::flight(&run, *screen.get() == Screen::Victory);
-        next.set(if run.counts() && scores.enter(score, region, speed) { Screen::Scores } else { Screen::Title });
+        next.set(if run.counts() && scores.enter(score, region, speed) { Screen::Scores } else { regions::home(&run) });
     }
 }

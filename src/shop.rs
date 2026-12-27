@@ -115,7 +115,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (trade, show, try_on, liven).chain().run_if(in_state(Screen::Shop)));
 }
 
-fn picture(item: Item) -> &'static str {
+/// The name of its picture.
+pub fn picture(item: Item) -> &'static str {
     match item {
         Item::Thorns => "thorns",
         Item::Spines => "spines",
