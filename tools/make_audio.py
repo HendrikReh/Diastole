@@ -1282,8 +1282,21 @@ def wrecks():
         write("sfx_" + name, fade(band(np.tanh(x * 0.8), 28, 8000), 0.0008, d * 0.22), 0.8)
 
 
+def hook():
+    """A burr catches: three dry hooks one after the other, and a thread that is pulled tight."""
+    d = 0.20
+    t = tt(d)
+    x = 0.55 * np.sin(sweep(240 + 520 * (t / d) ** 2)) * np.exp(-t * 15) * np.minimum(t / 0.012, 1)
+    for at, gain, lo in ((0.0, 1.0, 1400), (0.030, 0.8, 1900), (0.052, 0.65, 2500)):
+        u = tt(d - at)
+        i = len(t) - len(u)
+        x[i:] += 2.6 * gain * band(rng.standard_normal(len(u)), lo, lo * 2.6) * np.exp(-u * 130)
+        x[i:] += 0.35 * gain * np.sin(sweep(np.full(len(u), lo * 0.42))) * np.exp(-u * 90)
+    write("sfx_hook", fade(np.tanh(x)), 0.7)
+
+
 ALL = (sfx, jingles, title, jungle, swamp, water, desert, mountain, trench, lava, boss_jungle, boss_swamp, boss_water, boss_desert, boss_mountain, boss_trench, boss_lava, shop,
-       machine_sfx, title_bionic, skin, mains, cradle, works, mind, engine, boss_skin, boss_mains, boss_cradle, boss_works, boss_mind, boss_engine, wrecks)
+       machine_sfx, title_bionic, skin, mains, cradle, works, mind, engine, boss_skin, boss_mains, boss_cradle, boss_works, boss_mind, boss_engine, wrecks, hook)
 asked = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 for make in ALL:
     if not asked or make.__name__ in asked:

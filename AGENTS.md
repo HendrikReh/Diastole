@@ -56,10 +56,11 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    ```
 
    `--world bionic` flies in the other world. `--at guardian`, `--at shop` and `--at boss` skip ahead, and `--nectar 900` fills
-   the purse. `--press 4:down,4.5:accept` walks through menus (this one opens the overview, `--god` with all regions), and a key
-   such as `KeyJ` in that list is typed. The autopilot overrules it in flight, so try a bomb without `--demo`: `--level 4 --god
-   --press 2:accept,11:bomb`. `--bursts`, also without `--demo`, shows all hits and explosions of a world on the title screen.
-   Done means you have seen a picture of every screen or region you touched.
+   the purse. `--ship burr` flies another ship.
+   `--press 4:down,4.5:accept` walks through menus (this one opens the overview, `--god` with all regions), and a key such as
+   `KeyJ` in that list is typed. The autopilot overrules it in flight, so try a bomb without `--demo`:
+   `--level 4 --god --press 2:accept,11:bomb`. `--bursts`, also without `--demo`, shows all hits and explosions of a world on the
+   title screen. Done means you have seen a picture of every screen or region you touched.
 3. After changes to rules, enemies or balance, let it play a whole run: `--demo --god --warp 3 --quit-after 700`. It has to
    get past all seven bosses, and past all six with `--world bionic`. The log names every guardian and boss beaten, and where ships
    were lost. Without `--god` and with
@@ -77,7 +78,7 @@ while the screen is locked. Take frame times from a run without it.
 - **Rules live in `src/design.rs`**, as plain data and functions with their tests next to them. Systems in `play.rs`, `arms.rs`
   and `boss.rs` act them out. Put a new rule where a test reaches it without starting the game.
 - **Two worlds.** `World` in `src/world.rs` says what differs: levels, lands, names of models, texts, colours, scores. The player picks
-  one on the title screen, `Settings::world` keeps it and `Run::world` holds it for a flight. Rules, ship, shop and gifts are shared.
+  one on the title screen, `Settings::world` keeps it and `Run::world` holds it for a flight. Rules, ships, shop and gifts are shared.
   The regions of both are counted from 0, seven here and six there (`World::regions`), so ask for the world wherever you ask for
   the region.
 - **Unison.** `src/unison.rs` ties every bionic wave of `CHOIR` or more to a keeper: one shot at the same moment, announced by the
@@ -129,6 +130,11 @@ while the screen is locked. Take frame times from a run without it.
   the signs from `tools/make_signs.py`, which runs in Blender too. The flowers around them are `cradle_` models, whose nodes `fold_`, `wick_`
   and `kernel` `src/gift.rs` opens and closes. Ask `Run` for speed, breath and hit radius, not
   `Loadout`, so that gifts count. Try some with `--gifts bark,nerves`.
+- **A ship is a set**: a `Seed` in `src/seed.rs` with its nature, its grip, its marks and terms, the boss it grows after and where its
+  grafts sit, a `seed_` and a `half_` model, a `Make` for each world in `src/burst.rs`, a sign in `src/scores.rs`, and its name in
+  `tools/make_voice.py`. Grafts are placed for the winged seed, and `joint` moves them on to another hull. The nature of the ship and
+  the gifts multiply into `Run::nature`. What has grown follows from the finished regions (`Progress::grown`). Ask `Settings::flies` which
+  ship to use, not `Settings::ship`: without god mode the chosen one may not have grown yet.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
   the name. The ship on the bench hides everything below the shoulders.
 - **Settings** are read tolerantly: a line the game does not understand keeps its default. New ones get a line in `rows`,

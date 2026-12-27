@@ -22,8 +22,10 @@ use crate::{
     gift,
     nerve::kick,
     play::{Enemy, HULL, LevelThing, Run},
+    progress::Progress,
     regions,
     scores::{self, Scores},
+    seed::Seed,
     settings::Settings,
     voice::Say,
     world::World,
@@ -189,20 +191,20 @@ fn loading_text(mut commands: Commands) {
 
 // --- title ------------------------------------------------------------------
 
-const TITLE: [&str; 7] = ["FLY", "REGIONS", "DEMO", "HIGH SCORES", "SETTINGS", "ABOUT", "QUIT"];
+const TITLE: [&str; 8] = ["FLY", "REGIONS", "SHIP", "DEMO", "HIGH SCORES", "SETTINGS", "ABOUT", "QUIT"];
 
-fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, settings: Res<Settings>, mut scores: ResMut<Scores>, mut theme: ResMut<crate::scene::Theme>) {
+fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, settings: Res<Settings>, progress: Res<Progress>, mut scores: ResMut<Scores>, mut theme: ResMut<crate::scene::Theme>) {
     commands.remove_resource::<Run>();
     commands.insert_resource(Menu { row: 0, rows: TITLE.len() });
-    dress_title(&mut commands, &opts, &art, settings.world, &mut scores, &mut theme);
+    dress_title(&mut commands, &opts, &art, settings.world, settings.flies(&progress, &opts), &mut scores, &mut theme);
 }
 
 /// Everything on the title screen belongs to the chosen world: the land, the ship, the name, and who is ahead.
-fn dress_title(commands: &mut Commands, opts: &Options, art: &Art, world: World, scores: &mut Scores, theme: &mut ResMut<crate::scene::Theme>) {
+fn dress_title(commands: &mut Commands, opts: &Options, art: &Art, world: World, ship: Seed, scores: &mut Scores, theme: &mut ResMut<crate::scene::Theme>) {
     theme.set_if_neq(crate::scene::Theme(world, 0));
     scores.turn_to(world);
     commands.spawn((Panel, art.model(world.logo()), Transform::from_xyz(0.0, 6.2, 1.0).with_scale(Vec3::splat(0.98))));
-    commands.spawn((Panel, art.model(world.ship()), Transform::from_xyz(0.0, 0.1, 3.0).with_scale(Vec3::splat(if opts.bare { 2.35 } else { 2.0 })), Showpiece));
+    commands.spawn((Panel, art.model(ship.model(world)), Transform::from_xyz(0.0, 0.1, 3.0).with_scale(Vec3::splat(if opts.bare { 2.35 } else { 1.9 })), Showpiece));
     if opts.bare {
         return;
     }
@@ -211,7 +213,7 @@ fn dress_title(commands: &mut Commands, opts: &Options, art: &Art, world: World,
         overlay(JustifyContent::FlexEnd),
         BackgroundGradient::from(LinearGradient::to_bottom(vec![ColorStop::percent(Color::BLACK.with_alpha(0.0), 60.0), ColorStop::percent(Color::BLACK.with_alpha(0.82), 100.0)])),
         children![
-            menu(&TITLE, 20.0),
+            menu(&TITLE, 18.0),
             (text(scores.table.first().map_or(String::new(), |e| format!("{}   {}", e.name, group(e.score))), 14.0, HONEY, 4.0), Node { margin: UiRect::vertical(px(8)), ..default() }),
             (Help, text("", 14.0, IVORY, 0.0), TextLayout::justify(Justify::Center), Node { margin: UiRect::bottom(px(18)), ..default() }),
         ],
@@ -266,6 +268,7 @@ fn choose_world(
     clicks: Res<ButtonInput<MouseButton>>,
     gates: Query<(&Gate, &ComputedNode, &UiGlobalTransform)>,
     old: Query<Entity, With<Panel>>,
+    progress: Res<Progress>,
     mut settings: ResMut<Settings>,
     mut scores: ResMut<Scores>,
     mut theme: ResMut<crate::scene::Theme>,
@@ -289,7 +292,7 @@ fn choose_world(
     settings.world = world;
     settings.save();
     old.iter().for_each(|e| commands.entity(e).despawn());
-    dress_title(&mut commands, &opts, &art, world, &mut scores, &mut theme);
+    dress_title(&mut commands, &opts, &art, world, settings.flies(&progress, &opts), &mut scores, &mut theme);
     sfx.write(Sfx("turn"));
     say.write(Say("world".into()));
 }
@@ -323,6 +326,7 @@ fn title_input(
     input: Res<Controls>,
     opts: Res<Options>,
     settings: Res<Settings>,
+    progress: Res<Progress>,
     time: Res<Time>,
     mut ship: Query<&mut Transform, With<Showpiece>>,
     mut next: ResMut<NextState<Screen>>,
@@ -336,23 +340,24 @@ fn title_input(
     for mut s in &mut ship {
         s.rotation = Quat::from_euler(EulerRot::XYZ, -0.35 + 0.08 * (t * 0.7).sin(), 0.55 * (t * 0.5).sin(), 0.06 * (t * 0.9).sin());
         // Clear of the menu. Without one it stays where the icon is cut out.
-        s.translation.y = if opts.bare { -0.6 } else { 0.75 } + 0.25 * (t * 1.1).sin();
+        s.translation.y = if opts.bare { -0.6 } else { 1.0 } + 0.25 * (t * 1.1).sin();
     }
     *since += time.delta_secs();
     let auto = opts.demo && *since > 3.0;
     match menu.choose(&input, &mut mouse, &mut sfx).or(auto.then_some(0)) {
-        Some(row @ (0 | 2)) => {
+        Some(row @ (0 | 3)) => {
             *since = 0.0;
             sfx.write(Sfx("buy"));
-            let mut run = Run::with_options(&opts, settings.world);
-            run.demo = row == 2;
+            let mut run = Run::with_options(&opts, settings.world, settings.flies(&progress, &opts));
+            run.demo = row == 3;
             commands.insert_resource(run);
             next.set(Screen::Playing);
         }
         Some(1) => next.set(Screen::Regions),
-        Some(3) => next.set(Screen::Scores),
-        Some(4) => next.set(Screen::Settings),
-        Some(5) => next.set(Screen::About),
+        Some(2) => next.set(Screen::Ships),
+        Some(4) => next.set(Screen::Scores),
+        Some(5) => next.set(Screen::Settings),
+        Some(6) => next.set(Screen::About),
         Some(_) => {
             exit.write(AppExit::Success);
         }
@@ -387,7 +392,7 @@ fn menu(lines: &[&str], size: f32) -> impl Bundle {
         Children::spawn(SpawnIter(lines.into_iter().map(move |(i, l)| {
             (
                 Row(i),
-                Node { min_width: px(260), padding: UiRect::axes(px(18), px(6)), border_radius: BorderRadius::all(px(8)), justify_content: JustifyContent::Center, ..default() },
+                Node { min_width: px(260), padding: UiRect::axes(px(18), px(4)), border_radius: BorderRadius::all(px(8)), justify_content: JustifyContent::Center, ..default() },
                 BackgroundColor(Color::NONE),
                 children![text(l, size, DIM, 6.0)],
             )
@@ -395,9 +400,9 @@ fn menu(lines: &[&str], size: f32) -> impl Bundle {
     )
 }
 
-/// Shows where the cursor is. The Grafter's Hollow, the gifts, the settings and the regions draw their own.
+/// Shows where the cursor is. The Grafter's Hollow, the gifts, the ships, the settings and the regions draw their own.
 fn menu_cursor(menu: Res<Menu>, screen: Res<State<Screen>>, mut rows: Query<(&Row, &mut BackgroundColor, &Children)>, mut words: Query<&mut TextColor>) {
-    if matches!(screen.get(), Screen::Shop | Screen::Gift | Screen::Settings | Screen::Regions) {
+    if matches!(screen.get(), Screen::Shop | Screen::Gift | Screen::Ships | Screen::Settings | Screen::Regions) {
         return;
     }
     for (row, mut back, kids) in &mut rows {
@@ -773,7 +778,7 @@ fn ending_input(input: Res<Controls>, clicks: Res<ButtonInput<MouseButton>>, opt
     *since += time.delta_secs();
     if ((input.accept || clicks.just_pressed(MouseButton::Left)) && *since > 0.8) || (run.watching(&opts) && *since > 6.0) {
         *since = 0.0;
-        let (score, region, speed) = scores::flight(&run, *screen.get() == Screen::Victory);
-        next.set(if run.counts() && scores.enter(score, region, speed) { Screen::Scores } else { regions::home(&run) });
+        let flight = scores::flight(&run, *screen.get() == Screen::Victory);
+        next.set(if run.counts() && scores.enter(flight) { Screen::Scores } else { regions::home(&run) });
     }
 }

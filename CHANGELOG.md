@@ -29,6 +29,11 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   and worse in another, for the rest of the flight. Take one, or none. You see what you have at the top right, and small
   signs in the pause menu show what it does. The gifts lie in three great flowers that grow up over the healed land and open for
   whichever you look at. Your ship comes to fetch the one you choose.
+- **Three more ships.** The Dandelion is fast and hard to hit, but floats on and breaks easily. The Burr tears with its hooks at
+  whatever comes close, and its shield overheats sooner. The Coconut shrugs off hits, and is slow and hard to miss. Each grows when
+  a boss falls: that of region I, III or V, in either world. Choose one under Ship on the title screen. In the bionic world half of
+  it is metal. In god mode you can fly all of them. The high scores show which ship a flight was made with, and ships that your
+  high scores have already earned are there from the start.
 - **Eight new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
   one short loop.
 - **Everything bursts in its own way.** Moths leave the ghost of their wings, puffballs clouds of spores, bones crack, ice shoots

@@ -11,7 +11,7 @@ usually more than one way through. Collect nectar and have the Grafter turn it i
 shield. When it gets too tight, hold your breath: the world slows down, and you do not.
 
 Or fly over the bionic world. There a machine has grown through everything alive and makes it beat as one. Left and right on
-the title screen choose between the two.
+the title screen choose between the two. Three more ships grow on the way.
 
 ![A samara fires a laser past the ribs of a dinosaur skeleton in the desert](pages/assets/desert.webp)
 
@@ -78,9 +78,18 @@ lives, each with a picture, and shows on your ship what you are about to buy. Gi
 its price. Shooting down a whole formation leaves a capsule with a surprise, sometimes a gun level.
 
 **The bionic world** has six regions of its own: the Plated Skin, the Red Mains, the Cradles, the Bone Works, the Quiet Mind and
-the Engine Heart. Your ship, the Hollow and the gifts are the same. What flies there does not act alone: a wave of three or more
+the Engine Heart. The ships, the Hollow and the gifts are the same. What flies there does not act alone: a wave of three or more
 hangs on glowing threads and fires at the same moment. Shoot the one in the ring, and the others lose half their strength,
 tumble and stop firing. A machine speaks there instead of the announcer, and it has high scores of its own.
+
+**Four ships.** The Winged Seed is good at everything and best at nothing. The others grow when the boss of region I, III or V
+falls, in either world, and then stay. Choose under Ship on the title screen.
+
+| Ship | Good | Bad | Grows after |
+| --- | --- | --- | --- |
+| Dandelion | Fast, and very hard to hit | Floats on, and hits hurt it badly | the first boss |
+| Burr | Its hooks tear at whatever is close | The shield overheats sooner | the third boss |
+| Coconut | A thick husk and a strong shield | Slow, and easy to hit | the fifth boss |
 
 **The shield** is there from the start and keeps off whatever hits it. Every hit heats it up, and its colour shows how hot
 it is: blue, green, amber, red. It cools only while it is switched off. Let it get too hot and it bursts, and stays away
@@ -101,7 +110,7 @@ a region once and you can start there from then on; in god mode all of them are 
 have by then. A flight that begins later than the first region does not enter the high scores, and when it ends you are back at the
 branch. Left and right choose, the number keys jump, up and down lead to the other world, Enter flies.
 
-**High scores.** The ten best flights in each world are kept with a name, the region they reached and the game speed.
+**High scores.** The ten best flights in each world are kept with a name, the region they reached, the game speed and the ship.
 Flights from before near misses counted are marked as flown under old rules.
 
 **Settings** are on the title screen and in the pause menu:
@@ -111,7 +120,8 @@ Flights from before near misses counted are marked as flown under old rules.
 - volumes for music, effects and the voice that announces regions, bosses and upgrades
 - a page to listen to every piece of music in the game
 - the game speed, from 75 to 200 percent. Every point counts as many times as the game is fast
-- god mode: nothing harms the ship, every upgrade is free and every region is open, but the flight does not count for the high scores
+- god mode: nothing harms the ship, every upgrade is free, every region is open and you can fly all ships, but the flight does not
+  count for the high scores and no ship grows
 - the sensitivity of the mouse, the layout of the controller, and which key or button does what
 
 **Demo** on the title screen lets the computer play the complete game while you watch. Nothing hurts its ship, and it does not
@@ -126,6 +136,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | Path | What |
 | --- | --- |
 | `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |
+| `src/seed.rs`, `src/nursery.rs` | The four ships and how each one flies, with tests; the screen where you choose one |
 | `src/world.rs`, `src/unison.rs` | What differs between the two worlds; the waves that hang on one keeper |
 | `assets/levels/` | The seven regions as text files, and the six of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs and drones |

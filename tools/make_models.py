@@ -425,6 +425,201 @@ def mounts():
     export("burr", p)
 
 
+# --- the other ships ------------------------------------------------------------
+# What a graft is fixed to is the same on all of them: the window at (0, 0.40), the two lights that shots leave from at
+# (0.17, 1.56), and something to sit on at (0.72, -0.34) and (1.02, -0.46). `Seed::joint` in src/seed.rs moves the rest.
+
+def bridge(b, z=0.34, y=0.40):
+    """The window that every ship looks out of."""
+    b.blob("glow_teal", 0.17, (0, y, z), (0.85, 1.9, 0.5), amp=0.04, sub=3)
+    b.dish("pith", [(0.24, -0.02), (0.22, 0.05), (0.155, 0.05)], (0, y, z - 0.04), n=28, tint=BONE)
+
+
+def feelers(b, sides=(-1, 1), root=0.80, tint=(1.5, 1.3, 1.0)):
+    for s in sides:
+        b.tube("bark", [(s * 0.10, root, 0.04), (s * 0.24, root * 0.45 + 0.79, 0.05), (s * 0.17, 1.52, 0.06)], [0.085, 0.055, 0.035], tint=tint)
+
+
+def lamps(b, at=(0.41, -1.08, -0.02), r=0.135):
+    for s in (-1, 1):
+        b.blob("glow_amber", 0.075, (s * 0.17, 1.56, 0.06), amp=0.0, sub=2)
+        b.blob("glow_amber", r, (s * at[0], at[1], at[2]), (1, 0.6, 1), amp=0.05, sub=2)
+
+
+STRAW = (0.80, 0.52, 0.24)
+
+
+def achene(b, sides=(-1, 1)):
+    """The seed of a dandelion: slim, ribbed, with teeth towards the front."""
+    b.blob("petal", 0.44, (0, 0.18, 0.04), (0.66, 2.55, 0.66), amp=0.05, freq=1.6, ribs=9, rib=0.12, tint=STRAW, tip=CREAM)
+    for s in sides:
+        for i in range(5):
+            y = 0.98 - i * 0.17
+            x = 0.15 + 0.035 * i
+            b.tube("petal", [(s * x, y, 0.10), (s * (x + 0.10), y + 0.09, 0.13), (s * (x + 0.13), y + 0.22, 0.12)], [0.035, 0.022, 0.006], n=6, steps=5, tint=STRAW, tip=CREAM)
+        b.tube("bark", [(s * 0.14, -0.30, 0.02), (s * 0.55, -0.30, 0.07), (s * 1.04, -0.47, 0.06)], [0.075, 0.05, 0.03], n=9, tint=(0.9, 1.25, 0.6))
+        b.petal("petal", 0.82, 0.15, (s * 0.10, -0.52, 0.03), (0.0, 0, PI - s * 0.42), curl=0.16, cup=0.2, tint=LEAF, tip=LIME, vein=0.03, nu=12, nv=6)
+        b.petal("petal", 0.62, 0.13, (s * 0.12, -0.36, 0.05), (0.0, 0, PI - s * 1.02), curl=0.20, cup=0.2, tint=LEAF, tip=LIME, vein=0.03, nu=12, nv=6)
+
+
+def pappus(s, rate=0.8):
+    """One half of the parachute: fine hairs that fan out behind the neck, each with a star of finer ones at its end."""
+    w = Part(f"flap_{'-' if s < 0 else ''}{rate}_wing", (s * 0.07, -0.34, 0.0))
+    n = 19
+    for i in range(n):
+        u = i / (n - 1)
+        a = -PI / 2 + s * (0.10 + 1.92 * u)                         # from straight back to a little forward
+        l = 1.42 - 0.20 * abs(u - 0.45) + 0.09 * math.sin(i * 2.4)
+        lift = 0.10 + 0.10 * math.sin(i * 1.7)
+        end = polar(l, a, lift)
+        w.tube("petal", [(0, 0, 0), polar(l * 0.5, a + s * 0.05, lift * 0.75), end], [0.024, 0.018, 0.012], n=5, steps=7, amp=0, tint=(0.86, 0.80, 0.66), tip=(1.0, 0.99, 0.94))
+        for k in range(5):
+            q = a + (k - 2) * 0.42
+            w.tube("petal", [end, end + polar(0.11, q, 0.03), end + polar(0.24, q + 0.10 * math.sin(i + k), 0.05 + 0.03 * math.sin(k * 2.0))], [0.013, 0.010, 0.004], n=4, steps=3, amp=0, tint=(1.0, 0.98, 0.92))
+        for k in range(3):                                          # and on the way there
+            at = polar(l * (0.52 + 0.14 * k), a + s * 0.02, lift * (0.7 + 0.1 * k))
+            for t in (-1, 1):
+                w.tube("petal", [at, at + polar(0.10, a + t * 0.75, 0.03)], [0.010, 0.004], n=4, steps=2, amp=0, tint=(1.0, 0.98, 0.92))
+        if i % 3 == 1:
+            w.blob("glow_amber", 0.032, end, amp=0, sub=1)
+    return w
+
+
+def hooked(p, mat, root, a, length, r, turn=0.9, rise=0.0, tint=LEAF, tip=RUST, n=7):
+    """A spine of the burr: straight out, and at the end a hook."""
+    d, side = polar(1, a), polar(1, a + PI / 2)
+    root = Vector(root)
+    q = root + d * length + Vector((0, 0, rise))
+    pts = [root, root + d * length * 0.55 + Vector((0, 0, rise * 0.7)), q, q + d * 0.07 * turn + side * 0.09 * turn, q - d * 0.02 + side * 0.17 * turn]
+    p.tube(mat, pts, [r, r * 0.72, r * 0.52, r * 0.42, r * 0.10], n=n, steps=11, amp=0.02, tint=tint, tip=tip)
+
+
+def bur(b):
+    """The body of the burr: a round fruit of overlapping scales, with a purple tuft where it came off its stalk."""
+    b.blob("pith", 0.62, (0, 0.0, 0.0), (1.0, 1.22, 0.66), amp=0.05, freq=2.2, tint=(0.20, 0.34, 0.10), tip=(0.36, 0.50, 0.16))
+    for ring, (r, n) in enumerate(((0.44, 15), (0.29, 12), (0.14, 8))):
+        for i in range(n):
+            a = TAU * (i + 0.5 * ring) / n
+            z = 0.42 * math.sqrt(1 - (r / 0.64) ** 2) + 0.02
+            b.petal("petal", 0.30, 0.115, (r * math.cos(a), r * 1.2 * math.sin(a), z), (-0.55 * r / 0.44, 0, a - PI / 2), curl=0.05, cup=-0.18, tint=(0.24, 0.42, 0.14), tip=(0.74, 0.76, 0.34), vein=0.03, nu=8, nv=4)
+    b.tube("bark", [(0, 0.45, 0.10), (0, 0.75, 0.10), (0, 1.05, 0.05)], [0.26, 0.20, 0.10], n=12, tint=(0.9, 1.1, 0.55))
+    for i in range(17):
+        a = -PI / 2 + (i - 8) * 0.105
+        b.tube("petal", [(0.10 * math.cos(a), -0.55, 0.06), polar(0.42, a, 0.10) + Vector((0, -0.50, 0)), polar(0.68 + 0.08 * math.sin(i * 2.1), a, 0.05) + Vector((0, -0.55, 0))], [0.040, 0.030, 0.008], n=6, steps=6, tint=MAGENTA, tip=(0.95, 0.50, 0.90))
+
+
+def coir(b, sides=(-1, 1)):
+    """The husk of the coconut, open at the top, with its fibres combed back."""
+    b.blob("bark", 0.92, (0, -0.02, 0.0), (0.98, 1.30, 0.62), amp=0.05, freq=1.8, ribs=3, rib=0.08, tint=(1.35, 0.98, 0.55), tip=(1.75, 1.45, 0.85))
+    for i in range(23):
+        u = (i + 0.5) / 23 * 2 - 1
+        if u > 0.12 and 1 not in sides:
+            continue
+        top = 0.02 if abs(u) < 0.42 else 1.0                         # below the opening they begin further down
+        x, z = 0.86 * u, 0.57 * math.sqrt(1 - (0.92 * u) ** 2)
+        k = math.sqrt(1 - u * u * 0.80)
+        wob = 0.05 * math.sin(i * 3.1)
+        b.tube("bark", [(x * 0.55, 0.98 * k, z * 0.62) if top == 1.0 else (x * 0.9, top, z), (x + wob, 0.35 * k if top == 1.0 else top - 0.12, z + 0.035), (x * 1.02 - wob, -0.45 * k, z + 0.03), (x * 0.72, -1.16 * k - 0.18, z * 0.40)], [0.018, 0.040, 0.034, 0.008], n=6, steps=12,
+               tint=(1.9, 1.5, 0.85), tip=(1.2, 0.8, 0.4))
+    b.dish("pith", [(0.50, -0.10), (0.47, 0.03), (0.40, 0.08), (0.33, 0.04)], (0, 0.42, 0.50), n=40, amp=0.05, tint=(1.0, 0.98, 0.92))  # the meat
+    b.blob("chitin", 0.38, (0, 0.42, 0.44), (1, 1, 0.45), amp=0.04, tint=(0.55, 0.36, 0.22))
+    for s in (-1, 1):                                               # its other two eyes
+        b.blob("glow_amber", 0.055, (s * 0.20, 0.22, 0.60), (1, 1, 0.5), amp=0, sub=2)
+
+
+def frond(s, rate=0.4):
+    """A young leaf for a wing."""
+    w = Part(f"flap_{'-' if s < 0 else ''}{rate}_wing", (s * 0.62, 0.05, -0.04))
+    stem = lambda u: Vector((s * 1.16 * u, 0.16 * math.sin(u * 2.2) - 0.42 * u * u, 0.16 * math.sin(u * PI)))
+    w.tube("petal", [stem(0), stem(0.33), stem(0.66), stem(1)], [0.075, 0.06, 0.04, 0.015], n=8, tint=(0.55, 0.62, 0.20), tip=LIME)
+    for i in range(10):
+        u = 0.10 + 0.88 * i / 9
+        l = 0.66 * math.sin(PI * (0.22 + 0.68 * u)) + 0.08
+        for t, lean in ((1, 0.62), (-1, 2.30)):
+            w.petal("petal", l * (1.0 if t < 0 else 0.72), 0.062, stem(u), (0.10, 0, -s * lean), curl=-0.14, cup=0.35, ruffle=0.01, tint=LEAF, tip=LIME, vein=0.012, nu=10, nv=4, seed=i)
+    return w
+
+
+def beard(b, sides=(-1, 1)):
+    """Roots, which push."""
+    for s in sides:
+        b.tube("flesh", [(s * 0.30, -0.95, 0.0), (s * 0.42, -1.20, -0.02), (s * 0.41, -1.40, -0.02)], [0.20, 0.22, 0.17], tint=(1.0, 0.85, 0.7))
+        for i in range(4):
+            x = s * (0.10 + 0.17 * i)
+            b.tube("petal", [(x, -1.0, 0.03), (x * 1.25, -1.40, 0.0), (x * 1.35 + 0.05 * math.sin(i * 2), -1.80, 0.05)], [0.05, 0.03, 0.008], n=6, tint=CREAM, tip=(0.80, 0.62, 0.38))
+
+
+def seeds():
+    b = Part()                                                      # Dandelion
+    achene(b)
+    feelers(b, root=0.95)
+    bridge(b, 0.29)
+    lamps(b, (0.15, -1.02, 0.0), 0.105)
+    export("seed_dandelion", b, pappus(-1), pappus(1))
+
+    b = Part()                                                      # Burr
+    bur(b)
+    feelers(b)
+    bridge(b, 0.42)
+    lamps(b, (0.46, -0.74, 0.02), 0.12)
+    h = Part("spin_0.14_hooks", (0, 0.0, -0.02))
+    for ring, (n, r, l, z, rise) in enumerate(((22, 0.42, 0.74, -0.10, -0.02), (17, 0.40, 0.60, 0.06, 0.10))):
+        for i in range(n):
+            a = TAU * (i + 0.5 * ring) / n
+            hooked(h, "petal", polar(r, a, z), a, l * (1 + 0.09 * math.sin(i * 2.7)), 0.062, rise=rise, tint=(0.42, 0.56, 0.20), tip=(0.95, 0.42, 0.40))
+    export("seed_burr", b, h)
+
+    b = Part()                                                      # Coconut
+    coir(b)
+    beard(b)
+    feelers(b, root=1.02, tint=(0.8, 1.4, 0.5))
+    bridge(b, 0.60)
+    lamps(b, (0.41, -1.42, -0.02), 0.15)
+    export("seed_coconut", b, frond(-1), frond(1))
+
+    p = Part()                                                      # what the burr throws out, one unit long
+    p.tube("petal", [(0, 0, 0), (0.05, 0.35, 0.03), (-0.04, 0.70, 0.02), (0, 0.98, 0)], [0.075, 0.055, 0.045, 0.035], n=8, steps=16, tint=(0.42, 0.56, 0.20), tip=(0.95, 0.42, 0.40))
+    for s in (-1, 1):
+        p.tube("petal", [(0, 0.93, 0), (s * 0.09, 1.02, 0.03), (s * 0.20, 0.97, 0.05), (s * 0.23, 0.86, 0.04)], [0.036, 0.032, 0.022, 0.005], n=7, steps=9, tint=(0.95, 0.42, 0.40), tip=GOLD)
+    export("seed_hook", p)
+
+
+def nursery():
+    """The pod that all of them grow in. It has split along one side, and there is a bed for each."""
+    p = Part()
+    nu, nv, long = 90, 18, 5.3
+    wide = lambda u: 1.12 * max(0.0, 1 - abs(u) ** 3.2) ** 0.62 * (1 + 0.075 * math.cos(u * long / 2.45 * TAU + PI))
+    for mat, sink, grow, tint, tip in (("petal", 0.0, 1.0, (0.86, 0.80, 0.52), (0.62, 0.72, 0.30)), ("chitin", -0.10, 1.06, (0.36, 0.52, 0.20), (0.52, 0.62, 0.22))):
+        verts, cols, uvs, faces = [], [], [], []
+        for i in range(nu + 1):
+            u = i / nu * 2 - 1
+            w = wide(u) * grow + 0.02
+            for j in range(nv + 1):
+                v = j / nv * 2 - 1
+                z = -0.62 * w * (1 - v * v) + sink + 0.03 * fbm((u * 5, v, sink), 2.0, 3)
+                bend = 0.34 * (u * u - 0.4)
+                verts.append(Vector((u * long, w * v + bend, z)))
+                k = 0.45 + 0.55 * abs(v)
+                cols.append(tuple(c * k for c in lerp(tint, tip, abs(v))))
+                uvs.append((u * long / 3, v * w / 3))
+        for i in range(nu):
+            for j in range(nv):
+                a = i * (nv + 1) + j
+                faces.append((a, a + 1, a + nv + 2, a + nv + 1))
+        p.add(mat, verts, faces, cols, uvs)
+    for s in (-1, 1):                                               # its two lips
+        p.tube("petal", [(u * long, s * (wide(u) + 0.02) + 0.34 * (u * u - 0.4), 0.03) for u in [i / 24 * 2 - 1 for i in range(25)]], [0.05, 0.12, 0.13, 0.12, 0.05], n=9, steps=96, tint=(0.46, 0.60, 0.20), tip=(0.62, 0.74, 0.28))
+        p.tube("bark", [(s * long * 0.985, 0.20, -0.02), (s * (long + 0.55), 0.34, 0.02), (s * (long + 0.85), 0.80, 0.05), (s * (long + 0.62), 1.10, 0.05)], [0.11, 0.07, 0.045, 0.012], n=8, tint=(0.8, 1.2, 0.5))
+    for i in range(4):
+        x = (i - 1.5) * 2.45
+        y = 0.34 * ((x / long) ** 2 - 0.4)
+        p.dish("flesh", [(0.98, -0.34), (0.96, -0.20), (0.84, -0.14), (0.70, -0.24), (0.40, -0.36), (0.02, -0.40)], (x, y, 0), n=44, amp=0.06, freq=1.6, seed=i, tint=(0.95, 0.80, 0.62), tip=(1.0, 0.72, 0.62))
+        for k in range(26):                                         # silk to lie on
+            a = TAU * k / 26 + 0.2 * math.sin(k * 3.3)
+            p.tube("petal", [(x + 0.55 * math.cos(a), y + 0.55 * math.sin(a), -0.30), (x + 0.80 * math.cos(a + 0.1), y + 0.80 * math.sin(a + 0.1), -0.08), (x + 0.98 * math.cos(a + 0.2), y + 0.92 * math.sin(a + 0.2), -0.05)], [0.016, 0.013, 0.004], n=4, steps=4, amp=0, tint=(1.0, 0.98, 0.92))
+    export("nursery", p)
+
+
 # --- enemies ----------------------------------------------------------------
 
 def enemies():
@@ -2541,7 +2736,7 @@ def contact_sheet(path):
     bpy.ops.render.render(write_still=True)
 
 
-ALL = (samara, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, trench, logo, chambers, cradles, bough, handful, trumpet)
+ALL = (samara, seeds, nursery, mounts, enemies, bosses, bomb, region_bosses, matrons, limbs, guns, shots, bits, pickups, plugs, walls, landscapes, skeletons, remains, props, trench, logo, chambers, cradles, bough, handful, trumpet)
 
 if __name__ == "__main__":             # make_pictures.py borrows the tools above
     for o in list(bpy.data.objects):

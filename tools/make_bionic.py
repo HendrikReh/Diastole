@@ -241,6 +241,120 @@ def splinter():
     export("splinter", b, w, m)
 
 
+# --- the other ships ------------------------------------------------------------
+# The Unison got to all of them. The left side is as it grew, the right side was replaced.
+
+def plates(b, rows, base=0.10, tilt=(0.45, 1.05)):
+    """Hull plates along the right side: (y, half the width there, height there, length)."""
+    for i, (y, w, h, l) in enumerate(rows):
+        for k, t in enumerate(tilt):
+            q = V(w * math.sin(t) * (0.92 + 0.10 * k), y, base + h * math.cos(t * 0.92))
+            tone = (i + k) % 3
+            box(b, "alloy" if tone else "plate", (w * (0.62 - 0.06 * k), l, 0.07), q, (0, t, 0), 0.03, tint=(1.0, 0.96, 0.88) if tone else WHITE)
+
+
+def visor(b, z=0.36, y=0.40):
+    b.blob("glow_teal", 0.17, (0, y, z), (0.85, 1.9, 0.5), amp=0.04, sub=3)
+    turn(b, "alloy", [(0.27, -0.06), (0.25, 0.05), (0.165, 0.05)], (0, y, z - 0.05), n=28, tint=BRASS)
+
+
+def antenna(b, root=0.80):
+    b.tube("alloy", [(0.12, root, 0.05), (0.22, root * 0.5 + 0.70, 0.06), (0.17, 1.50, 0.06)], [0.08, 0.06, 0.05], n=8, amp=0.0, tint=BRASS)
+
+
+def nozzle(b, at, k=1.0):
+    turn(b, "alloy", [(0.14 * k, 0.55 * k), (0.21 * k, 0.40 * k), (0.21 * k, 0.12 * k), (0.17 * k, 0.06 * k), (0.22 * k, -0.06 * k), (0.15 * k, -0.06 * k), (0.12 * k, 0.05 * k)], at, (-PI / 2, 0, 0), n=18, tint=MID)
+
+
+def halves():
+    b = Part()                                                      # Dandelion: the ribs of an umbrella, without its cloth
+    M.achene(b, sides=(-1,))
+    plates(b, ((0.92, 0.20, 0.16, 0.36), (0.54, 0.27, 0.21, 0.36), (0.14, 0.31, 0.24, 0.40), (-0.28, 0.27, 0.21, 0.40)), 0.05)
+    M.feelers(b, sides=(-1,), root=0.95)
+    antenna(b, 0.95)
+    visor(b, 0.31)
+    M.lamps(b, (0.15, -1.02, 0.0), 0.105)
+    rod(b, "alloy", (0.12, -0.30, 0.04), (0.60, -0.28, 0.08), 0.06, tint=MID)
+    rod(b, "alloy", (0.60, -0.28, 0.08), (1.06, -0.47, 0.06), 0.045, tint=BRASS)
+    turn(b, "alloy", [(0.09, -0.08), (0.09, 0.06), (0.01, 0.08)], (0.60, -0.28, 0.06), n=14, tint=MID)
+    nozzle(b, (0.15, -0.98, 0.0), 0.62)
+    m = Part("flap_0.8_wing", (0.07, -0.34, 0.0))
+    n, last = 9, None
+    for i in range(n):
+        u = i / (n - 1)
+        a = -PI / 2 + 0.12 + 1.90 * u
+        l = 1.50 - 0.16 * abs(u - 0.45)
+        end, mid = polar(l, a, 0.16), polar(l * 0.60, a, 0.13)
+        rod(m, "alloy", (0, 0, 0), end, 0.030, n=6, tint=(1.0, 0.94, 0.84), r1=0.016)
+        turn(m, "alloy", [(0.045, -0.04), (0.045, 0.05), (0.01, 0.06)], mid, n=10, tint=BRASS)
+        m.blob("glow_amber", 0.040, end, amp=0, sub=1)
+        if last:                                                    # two hoops hold them apart
+            rod(m, "alloy", last[0], mid, 0.016, n=5, tint=MID)
+            rod(m, "alloy", last[1], polar(l * 0.90, a, 0.155), 0.011, n=5, tint=DARK)
+        last = (mid, polar(l * 0.90, a, 0.155))
+    for i in range(0, n - 1, 2):                                    # and between some of them there is still a pane
+        a0, a1 = (-PI / 2 + 0.12 + 1.90 * (i + k) / (n - 1) for k in (0, 1))
+        prism(m, "plate", [tuple(polar(r, a).xy) for r, a in ((0.34, a0 + 0.02), (0.86, a0 + 0.02), (0.86, a1 - 0.02), (0.34, a1 - 0.02))], 0.095, 0.120, 0.008, foot=0.9)
+    turn(m, "alloy", [(0.15, -0.06), (0.15, 0.10), (0.10, 0.14), (0.01, 0.14)], (0.02, 0, 0.0), n=16, tint=BRASS)
+    export("half_dandelion", b, M.pappus(-1), m)
+
+    b = Part()                                                      # Burr: half of its hooks were filed to an edge
+    M.bur(b)
+    plates(b, ((0.42, 0.52, 0.30, 0.30), (0.08, 0.62, 0.36, 0.34), (-0.28, 0.58, 0.33, 0.34)), 0.08)
+    M.feelers(b, sides=(-1,))
+    antenna(b)
+    visor(b, 0.45)
+    M.lamps(b, (0.46, -0.74, 0.02), 0.12)
+    nozzle(b, (0.46, -0.68, 0.02), 0.72)
+    h = Part("spin_0.14_hooks", (0, 0.0, -0.02))
+    for ring, (n, r, l, z, rise) in enumerate(((22, 0.42, 0.74, -0.10, -0.02), (17, 0.40, 0.60, 0.06, 0.10))):
+        for i in range(n):
+            a = TAU * (i + 0.5 * ring) / n
+            k = l * (1 + 0.09 * math.sin(i * 2.7))
+            if math.cos(a) < 0.02:
+                M.hooked(h, "petal", polar(r, a, z), a, k, 0.062, rise=rise, tint=(0.42, 0.56, 0.20), tip=(0.95, 0.42, 0.40))
+            else:                                                   # each one is a sickle
+                blade = [(0.0, -0.055), (k * 0.80, -0.075), (k + 0.10, 0.02), (k + 0.12, 0.24), (k + 0.02, 0.10), (k * 0.72, 0.03), (0.0, 0.055)]
+                prism(h, "alloy" if i % 3 else "plate", blade, -0.03, 0.03, 0.018, at=tuple(polar(r, a, z + rise * 0.6)), rot=(0, 0, a), tint=(1.0, 0.94, 0.82), foot=0.8)
+    export("half_burr", b, h)
+
+    b = Part()                                                      # Coconut: a husk that was riveted shut
+    M.coir(b, sides=(-1,))
+    plates(b, ((0.62, 0.62, 0.42, 0.42), (0.16, 0.84, 0.50, 0.46), (-0.32, 0.86, 0.50, 0.46), (-0.78, 0.66, 0.40, 0.40)), 0.06, tilt=(0.30, 0.80, 1.28))
+    for i, y in enumerate((0.40, -0.08, -0.55)):
+        for k in range(3):
+            b.blob("alloy", 0.035, (0.20 + 0.28 * k, y, 0.60 - 0.12 * k * k), amp=0, sub=1, tint=BRASS)
+    M.beard(b, sides=(-1,))
+    M.feelers(b, sides=(-1,), root=1.02, tint=(0.8, 1.4, 0.5))
+    antenna(b, 1.02)
+    visor(b, 0.62)
+    M.lamps(b, (0.41, -1.42, -0.02), 0.15)
+    nozzle(b, (0.41, -1.34, -0.02), 1.05)
+    hose(b, [(0.36, -0.70, 0.46), (0.66, -0.95, 0.34), (0.46, -1.20, 0.16)], 0.05, clamps=(0.5,))
+    m = Part("flap_0.4_wing", (0.62, 0.05, -0.04))                  # a leaf made of slats
+    stem = lambda u: V(1.20 * u, 0.16 * math.sin(u * 2.2) - 0.42 * u * u, 0.16 * math.sin(u * PI))
+    for i in range(4):
+        rod(m, "alloy", stem(i / 4), stem((i + 1) / 4), 0.055 - 0.009 * i, n=8, tint=BRASS)
+    for i in range(7):
+        u = 0.14 + 0.80 * i / 6
+        l = 0.62 * math.sin(PI * (0.22 + 0.68 * u)) + 0.10
+        for t, lean, k in ((1, 0.62, 0.72), (-1, 2.30, 1.0)):
+            slat = [(-0.055, 0.0), (0.055, 0.0), (0.075, l * k * 0.86), (0.0, l * k), (-0.075, l * k * 0.80)]
+            prism(m, "alloy" if i % 2 else "plate", slat, -0.018, 0.018, 0.012, at=tuple(stem(u)), rot=(0.10, 0, -lean), tint=(1.0, 0.93, 0.80), foot=0.85)
+        m.blob("glow_amber", 0.028, stem(u) + V(0, 0, 0.05), amp=0, sub=1)
+    export("half_coconut", b, M.frond(-1), m)
+
+    p = Part()                                                      # what the burr throws out here: a line with a claw
+    rod(p, "alloy", (0, 0, 0), (0, 0.94, 0), 0.040, n=8, tint=MID)
+    for i in range(6):
+        turn(p, "alloy", [(0.060, -0.012), (0.060, 0.012), (0.030, 0.014)], (0, 0.12 + 0.14 * i, 0), (-PI / 2, 0, 0), n=10, tint=BRASS)
+    for s in (-1, 1):
+        o = [(0.0, 0.86), (s * 0.12, 0.98), (s * 0.24, 0.94), (s * 0.27, 0.80), (s * 0.19, 0.88), (s * 0.11, 0.89), (s * 0.03, 0.80)]
+        prism(p, "alloy", o if s < 0 else o[::-1], -0.02, 0.03, 0.012, tint=(1.0, 0.94, 0.82), foot=0.85)
+    p.blob("glow_amber", 0.05, (0, 0.92, 0.03), amp=0, sub=2)
+    export("half_hook", p)
+
+
 # --- enemies ------------------------------------------------------------------
 
 def drones():
@@ -1623,9 +1737,9 @@ def logo():
     export("logo_bionic", p)
 
 
-NEAR = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, bits, gantry, logo)
+NEAR = (splinter, halves, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, bits, gantry, logo)
 DEEP = (lands, props)
-ALL = (splinter, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, shots, bits, walls, lands, props, barriers, gantry, logo)
+ALL = (splinter, halves, drones, guns, wardens, unblinking, siphon, midwife, millwheel, choir, metronome, limbs, shots, bits, walls, lands, props, barriers, gantry, logo)
 
 if __name__ == "__main__":
     for o in list(bpy.data.objects):

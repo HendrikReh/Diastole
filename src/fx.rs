@@ -12,8 +12,9 @@ use crate::{
     audio::Sfx,
     burst::{self, BOSS_END, Deck, Flight, GUARDIAN_END, Make, Shape, TINTS, Tint, Weapon, force, lasts, pieces, reach},
     design::{BOMB_REACH, HALF_H, HALF_W, Kind},
-    play::{LevelThing, Player},
+    play::{LevelThing, Player, Run},
     scene::Theme,
+    seed::Seed,
     world::World,
 };
 
@@ -270,6 +271,7 @@ struct Brush<'a, 'w, 's> {
     own: bool,
     /// Whose land lies below, and in which region.
     place: (World, usize),
+    ship: Seed,
 }
 
 /// Which look and which colour came last.
@@ -470,12 +472,11 @@ impl Brush<'_, '_, '_> {
     /// this is drawn above everything. Nobody has to dodge until the next ship arrives.
     fn lost(&mut self, at: Vec3, size: f32) {
         let at = at.with_z(1.7);
-        self.burst(at, size, burst::ship(self.place.0), true);
+        self.burst(at, size, burst::ship(self.ship, self.place.0), true);
         self.flare(Shape::Roots, Tint::Blood, at, reach(size) * 0.8, 1.0, 0.06, None, 0.5);
         self.flare(Shape::Ring, Tint::Teal, at, reach(size) * 1.5, 0.9, 0.12, None, 1.0);
-        for s in [-1.0, 1.0] {
-            // In the bionic world the right one is of metal.
-            let (mesh, mat) = self.art.bit(if s > 0.0 && self.place.0 == World::Bionic { "vane" } else { "samara" }, Tint::Gold);
+        for (s, wing) in [-1.0, 1.0].into_iter().zip(burst::wings(self.ship, self.place.0)) {
+            let (mesh, mat) = self.art.bit(wing, Tint::Gold);
             let b = Bit { vel: vec3(s * 5.0 * vary(0.3), 3.0 * vary(0.8), 1.0), spin: vec3(0.6, 0.4, s * 11.0), age: 0.0, life: 2.6, size: 1.25, drag: 1.0, weight: 4.0, sway: 3.0, free: false };
             self.bit(mesh, mat, at + vec3(s * 0.7, 0.0, 0.2), b);
         }
@@ -503,13 +504,14 @@ impl Brush<'_, '_, '_> {
     }
 }
 
-fn explode(mut commands: Commands, art: Res<Art>, theme: Res<Theme>, mut booms: MessageReader<Boom>, bits: Query<(), With<Bit>>, flares: Query<(), With<Flare>>, lamps: Query<(), With<Glare>>, mut decks: Local<Decks>, mut sfx: MessageWriter<Sfx>) {
+fn explode(mut commands: Commands, art: Res<Art>, theme: Res<Theme>, run: Option<Res<Run>>, mut booms: MessageReader<Boom>, bits: Query<(), With<Bit>>, flares: Query<(), With<Flare>>, lamps: Query<(), With<Glare>>, mut decks: Local<Decks>, mut sfx: MessageWriter<Sfx>) {
     let left = |max: usize, now: usize| max.saturating_sub(now);
     let Theme(world, region) = *theme;
     let land = burst::land(world, region);
     let mut brush = Brush {
         commands: &mut commands, art: &art, decks: &mut decks, bits: left(MAX_BITS, bits.iter().count()), flares: left(MAX_FLARES, flares.iter().count()),
         lamps: left(MAX_LAMPS, lamps.iter().count()), own: false, place: (world, region),
+        ship: run.map_or(Seed::default(), |r| r.seed),
     };
     for b in booms.read() {
         let (at, hue) = (b.at, |g: Glow| match g {
@@ -560,7 +562,7 @@ fn explode(mut commands: Commands, art: Res<Art>, theme: Res<Theme>, mut booms: 
                 let out = from.normalize_or(Vec2::Y);
                 brush.flare(Shape::Prick, Tint::Blood, at + (out * 0.4).extend(0.0), 2.1 * vary(0.15), 0.32, 0.0, Some(out), 1.0);
                 brush.flare(if fastrand::bool() { Shape::Roots } else { Shape::Splash }, Tint::Blood, at.with_z(UNDER), 2.6 * vary(0.15), 0.55, 0.0, None, 1.0);
-                brush.throw(burst::ship(world), Tint::Gold, at, Throw { n: 5, speed: 8.0, size: 0.55, flight: Flight::Spray, way: Some(out), free: false, delay: 0.0 });
+                brush.throw(burst::ship(brush.ship, world), Tint::Gold, at, Throw { n: 5, speed: 8.0, size: 0.55, flight: Flight::Spray, way: Some(out), free: false, delay: 0.0 });
                 brush.lamp(Tint::Blood, at, 0.8);
             }
             What::Lost => brush.lost(at, b.size),

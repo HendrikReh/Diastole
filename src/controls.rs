@@ -127,7 +127,8 @@ fn read(
     *tilt = lean;
     let now = time.elapsed_secs();
     opts.bypass_change_detection().press.retain(|(at, what)| {
-        if *at > now {
+        // While the models still load, nobody would hear it.
+        if *at > now || *screen.get() == Screen::Loading {
             return true;
         }
         match what.as_str() {

@@ -1122,10 +1122,14 @@ impl Nature {
         all
     }
 
+    /// What gifts do to a ship that is as usual.
     pub fn of(gifts: &[Gift]) -> Self {
-        let mut n = Nature::default();
-        gifts.iter().for_each(|g| g.change(&mut n));
-        n
+        Nature::default().with(gifts)
+    }
+
+    pub fn with(mut self, gifts: &[Gift]) -> Self {
+        gifts.iter().for_each(|g| g.change(&mut self));
+        self
     }
 }
 

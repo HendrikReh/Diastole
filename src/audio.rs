@@ -15,7 +15,7 @@ use crate::{Clock, Options, Screen, boss::{self, Boss}, design, play::Run, scene
 pub struct Sfx(pub &'static str);
 
 /// Effect names with their mix level and the shortest gap between repeats.
-const EFFECTS: [(&str, f32, f32); 30] = [
+const EFFECTS: [(&str, f32, f32); 31] = [
     ("shot", 0.16, 0.05), ("lance", 0.30, 0.08), ("hornet", 0.26, 0.1), ("hit", 0.20, 0.04), ("thud", 0.28, 0.07),
     ("boom_small", 0.55, 0.05), ("boom_big", 0.80, 0.09), ("boom_boss", 0.85, 0.5), ("nectar", 0.26, 0.045), ("power", 0.50, 0.1),
     ("hurt", 0.65, 0.1), ("slow_in", 0.45, 0.1), ("slow_out", 0.40, 0.1), ("move", 0.35, 0.02), ("buy", 0.50, 0.05),
@@ -23,6 +23,7 @@ const EFFECTS: [(&str, f32, f32); 30] = [
     ("spit", 0.30, 0.06), ("roar", 0.85, 0.8), ("ray", 0.55, 0.5), ("hiss", 0.50, 0.3),
     ("shield_on", 0.42, 0.1), ("shield_off", 0.36, 0.1), ("dare", 0.30, 0.06),
     ("cut", 0.60, 0.1), ("turn", 0.55, 0.1), ("wreck_small", 0.55, 0.05), ("wreck_big", 0.80, 0.09), ("wreck_boss", 0.85, 0.5),
+    ("hook", 0.34, 0.09),
 ];
 /// What each region sounds like while it scrolls, and while its guardian or its boss is there.
 const REGIONS: [(&str, &str); design::REGIONS] = [
@@ -130,7 +131,7 @@ fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
 fn choose(mut commands: Commands, screen: Res<State<Screen>>, settings: Res<Settings>, theme: Res<Theme>, run: Option<Res<Run>>, boss: Query<(), With<Boss>>, tracks: Query<&Track>, mut listening: ResMut<Listening>, mut deck: ResMut<Deck>) {
     deck.place = match screen.get() {
         Screen::Loading => return,
-        Screen::Title | Screen::Scores => if settings.world == World::Living { "music_title" } else { "music_title_bionic" },
+        Screen::Title | Screen::Scores | Screen::Ships => if settings.world == World::Living { "music_title" } else { "music_title_bionic" },
         Screen::Regions => regions(theme.0)[theme.1].0,
         Screen::Paused | Screen::Settings | Screen::About => deck.place,
         Screen::Gift | Screen::Shop => "music_shop",

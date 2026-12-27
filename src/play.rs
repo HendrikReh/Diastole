@@ -16,6 +16,7 @@ use crate::{
     nerve,
     progress::Progress,
     scene::{CAM_Z, Shake, Theme},
+    seed::{HOOKS, Joint, SEEDS, Seed},
     settings::Settings,
     shield::{self, JOLT, Veil},
     unison::{self, Cut, Tied},
@@ -48,6 +49,7 @@ pub struct LevelThing;
 #[derive(Resource)]
 pub struct Run {
     pub world: World,
+    pub seed: Seed,
     pub level: usize,
     pub levels: Vec<Level>,
     pub next_row: usize,
@@ -104,6 +106,7 @@ impl Run {
         let loadout = Loadout::default();
         Run {
             world,
+            seed: Seed::default(),
             level: level.min(levels.len() - 1),
             levels,
             next_row: 0,
@@ -137,17 +140,17 @@ impl Run {
         }
     }
 
-    pub fn with_options(o: &crate::Options, world: World) -> Self {
-        Run::fitted(o, world, o.level, o.kit)
+    pub fn with_options(o: &crate::Options, world: World, seed: Seed) -> Self {
+        Run::fitted(o, world, seed, o.level, o.kit)
     }
 
     /// A flight that begins in a region of the player's choice, with what a ship has by then.
-    pub fn from_region(o: &crate::Options, world: World, region: usize) -> Self {
-        Run { chosen: true, late: region > 0, ..Run::fitted(o, world, region, o.kit.max(head_start(region))) }
+    pub fn from_region(o: &crate::Options, world: World, seed: Seed, region: usize) -> Self {
+        Run { chosen: true, late: region > 0, ..Run::fitted(o, world, seed, region, o.kit.max(head_start(region))) }
     }
 
-    fn fitted(o: &crate::Options, world: World, region: usize, kit: u8) -> Self {
-        let mut run = Run::in_world(world, region);
+    fn fitted(o: &crate::Options, world: World, seed: Seed, region: usize, kit: u8) -> Self {
+        let mut run = Run { seed, nature: seed.nature(), ..Run::in_world(world, region) };
         run.loadout = Loadout::at_level(kit);
         run.breath = run.breath_max();
         run.cash = o.nectar;
@@ -176,7 +179,7 @@ impl Run {
 
     pub fn take(&mut self, gift: Gift) {
         self.gifts.push(gift);
-        self.nature = Nature::of(&self.gifts);
+        self.nature = self.seed.nature().with(&self.gifts);
         self.breath = self.breath_max();
     }
 
@@ -212,6 +215,11 @@ impl Run {
             Run { late: true, .. } => Some("This flight began in a later region, so it is not entered in the high scores."),
             _ => None,
         }
+    }
+
+    /// Whether somebody flies it who can also lose. Only then is a region finished and a ship earned, wherever the flight began.
+    pub fn earnest(&self) -> bool {
+        !self.blessed && !self.demo
     }
 
     pub fn here(&self) -> &Level {
@@ -418,7 +426,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (keep_pace, fly, spend_breath, fire, arms::laser, arms::throw_bomb, arms::blasts, arms::drones, shield::switch, shield::glow, dress_ship).chain(),
+                (keep_pace, fly, spend_breath, fire, arms::laser, arms::throw_bomb, arms::blasts, arms::drones, hooks, shield::switch, shield::glow, dress_ship).chain(),
                 (scroll, valves, flyers, turrets, spitters, lures).chain(),
                 (home, move_shots, whirl, shots_vs_world, nerve::near_misses, crumble, ram).chain(),
                 (take_hits, nerve::shine, bury_the_dead, pickups, respawn, outro).chain(),
@@ -450,11 +458,11 @@ fn ensure_player(
         toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(REGIONS - 1)], run.here().title.to_uppercase())));
     }
     if q.is_empty() {
-        spawn_player(&mut commands, &art, run.world, 1.5);
+        spawn_player(&mut commands, &art, &run, 1.5);
     }
 }
 
-fn spawn_player(commands: &mut Commands, art: &Art, world: World, invuln: f32) {
+fn spawn_player(commands: &mut Commands, art: &Art, run: &Run, invuln: f32) {
     commands
         .spawn((
             LevelThing,
@@ -469,17 +477,28 @@ fn spawn_player(commands: &mut Commands, art: &Art, world: World, invuln: f32) {
             ],
         ))
         .with_children(|p| {
-            p.spawn((Hull, art.model(world.ship()), Transform::default())).with_children(|h| {
+            p.spawn((Hull, art.model(run.seed.model(run.world)), Transform::default())).with_children(|h| {
                 for (item, model) in [
                     (Item::Spines, "mount_spines"),
                     (Item::Backthorn, "mount_tail"),
                     (Item::Hornets, "mount_hornets"),
                     (Item::Lance, "mount_lance"),
                 ] {
-                    h.spawn((Mount(item), art.model(model), Transform::default(), Visibility::Hidden));
+                    h.spawn((Mount(item), art.model(model), fitted(run.seed, item), Visibility::Hidden));
                 }
             });
+            if run.seed.hooks() > 0.0 {
+                for _ in 0..HELD {
+                    p.spawn((Barb { on: None, out: 0.0 }, art.model(if run.world == World::Living { "seed_hook" } else { "half_hook" }), Transform::from_scale(Vec3::ZERO), Visibility::Hidden));
+                }
+            }
         });
+}
+
+/// Where a graft sits on this hull.
+pub fn fitted(seed: Seed, item: Item) -> Transform {
+    let Joint(at, size) = seed.joint(item);
+    Transform::from_translation(at).with_scale(Vec3::splat(size))
 }
 
 // --- the ship ----------------------------------------------------------------
@@ -515,9 +534,11 @@ fn fly(
         let field = vec2(HALF_W - 0.9, HALF_H - 1.1);
         p.steer = Some((here + (goal - here).clamp_length_max(7.0)).clamp(-field, field));
     }
+    let (quick, rest) = run.seed.grip();
     let (want, grip) = match p.steer {
-        Some(goal) => (((goal - here) * 14.0).clamp_length_max(speed), 40.0),
-        None => (input.dir.clamp_length_max(1.0) * speed, 14.0 + 3.0 * run.loadout.sap as f32),
+        // The hand on the mouse wants to know where the ship is, so there it only floats a little.
+        Some(goal) => (((goal - here) * 14.0).clamp_length_max(speed), 40.0 * rest.max(0.5)),
+        None => (input.dir.clamp_length_max(1.0) * speed, (14.0 + 3.0 * run.loadout.sap as f32) * if input.dir == Vec2::ZERO { rest } else { quick }),
     };
     p.vel = p.vel + (want - p.vel) * (1.0 - (-grip * dt).exp());
     let mut pos = t.translation.truncate() + p.vel * dt;
@@ -560,6 +581,73 @@ fn spend_breath(mut clock: ResMut<Clock>, input: Res<Controls>, mut run: ResMut<
     let rate = if use_it { -1.0 } else { 0.16 * run.nature.refill };
     run.breath = (run.breath + rate * clock.real).clamp(0.0, max);
     clock.want_slow = use_it;
+}
+
+/// A hook of the burr, and what it holds on to.
+#[derive(Component)]
+struct Barb {
+    on: Option<Entity>,
+    /// From 0 to 1, how far it is out.
+    out: f32,
+}
+/// How many it can hold at once, and how thick they are drawn.
+const HELD: usize = 5;
+const THICK: f32 = 1.7;
+
+/// The burr catches on whatever it brushes past, and tears at it.
+fn hooks(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    run: Res<Run>,
+    ship: Query<&Transform, (With<Player>, Without<Barb>)>,
+    mut enemies: Query<(Entity, &Transform, &mut Enemy), (Without<Player>, Without<Barb>)>,
+    mut barbs: Query<(&mut Barb, &mut Transform, &mut Visibility)>,
+    mut boom: MessageWriter<Boom>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let Ok(ship) = ship.single() else { return };
+    if barbs.is_empty() {
+        return;
+    }
+    let (at, bite) = (ship.translation.truncate(), run.seed.hooks() * run.nature.bite * clock.real);
+    let gap = |t: &Transform, e: &Enemy| t.translation.truncate().distance(at) - e.radius;
+    let mut close: Vec<_> = enemies.iter().filter(|(_, t, e)| e.hp > 0.0 && !e.armored && gap(t, e) < HOOKS).map(|(id, t, e)| (id, gap(t, e))).collect();
+    close.sort_by(|a, b| a.1.total_cmp(&b.1));
+    close.truncate(HELD);
+    for (mut b, ..) in &mut barbs {
+        b.on = b.on.filter(|on| close.iter().any(|c| c.0 == *on));
+    }
+    for (id, _) in close {
+        if !barbs.iter().any(|(b, ..)| b.on == Some(id))
+            && let Some((mut b, ..)) = barbs.iter_mut().find(|(b, ..)| b.on.is_none())
+        {
+            b.on = Some(id);
+            sfx.write(Sfx("hook"));
+        }
+    }
+    for (mut b, mut pose, mut seen) in &mut barbs {
+        let held = b.on.and_then(|on| enemies.get_mut(on).ok());
+        b.out = (b.out + clock.real * if held.is_some() { 9.0 } else { -7.0 }).clamp(0.0, 1.0);
+        if let Some((id, t, mut e)) = held {
+            let way = t.translation.truncate() - at;
+            // To where the enemy begins, or a little deeper.
+            let long = (way.length() - e.radius * 0.6).max(0.6);
+            pose.translation = vec3(0.0, 0.0, 0.25);
+            pose.rotation = Quat::from_rotation_z(Vec2::Y.angle_to(way));
+            pose.scale = vec3(THICK, long, THICK);
+            if b.out >= 1.0 {
+                e.hp -= bite;
+                if fastrand::f32() < 11.0 * clock.real {
+                    commands.entity(id).insert_if_new(Flash(0.05));
+                    boom.write(Boom::hit(at + way.normalize_or_zero() * long, Weapon::Burr, way, 0.9, Some(burst::of(e.kind, run.world, run.level))).over(t.translation.z));
+                }
+            }
+        }
+        let full = pose.scale.y.max(0.6);
+        // It shoots out and draws back along its own length.
+        pose.scale = vec3(THICK * b.out, full * if b.on.is_some() { b.out.max(0.05) } else { 1.0 }, THICK * b.out);
+        seen.set_if_neq(if b.out > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+    }
 }
 
 /// How bright the ship's light is in the dark.
@@ -1468,7 +1556,7 @@ fn respawn(
     run.bombs = run.bombs.max(1);
     run.breath = run.breath_max();
     shots.iter().filter(|(_, s)| s.foe).for_each(|(e, _)| commands.entity(e).despawn());
-    spawn_player(&mut commands, &art, run.world, 3.0);
+    spawn_player(&mut commands, &art, &run, 3.0);
 }
 
 fn outro(
@@ -1479,9 +1567,10 @@ fn outro(
     mut down: MessageReader<BossDown>,
     shots: Query<(Entity, &Transform, &Shot)>,
     mut boom: MessageWriter<Boom>,
+    mut toast: MessageWriter<Toast>,
+    mut say: MessageWriter<Say>,
     mut next: ResMut<NextState<Screen>>,
     mut progress: ResMut<Progress>,
-    mut toast: MessageWriter<Toast>,
 ) {
     for d in down.read() {
         info!("{} of region {} beaten, {} points, {} near misses, at best x{:.1}", if d.guardian { "guardian" } else { "boss" }, run.level + 1, run.score, run.dared.1, run.dared.0);
@@ -1496,9 +1585,17 @@ fn outro(
             spawn_pickup(&mut commands, &art, d.pos + Vec2::X, Pickup::Repair);
         } else {
             run.outro = Some(6.0);
-            // Neither god mode nor the autopilot has finished anything. A flight that began later has.
-            if !run.blessed && !run.demo && progress.finish(run.world, run.level) {
-                toast.write(Toast::small("OPEN IN REGIONS FROM NOW ON"));
+            if run.earnest() {
+                let had = SEEDS.map(|s| progress.grown(s));
+                if progress.finish(run.world, run.level) {
+                    toast.write(Toast::small("OPEN IN REGIONS FROM NOW ON"));
+                }
+                // The same boss may also have let a ship grow.
+                if let Some((new, _)) = SEEDS.into_iter().zip(had).find(|(s, had)| !had && progress.grown(*s)) {
+                        info!("a new ship has grown: {}", new.name());
+                    toast.write(Toast::small(format!("A NEW SHIP HAS GROWN: {}", new.name().to_uppercase())));
+                    say.write(Say("ship".into()));
+                }
             }
         }
     }
@@ -1603,10 +1700,11 @@ mod tests {
     fn a_later_start_has_better_grafts_and_no_place_in_the_scores() {
         let opts = crate::Options::default();
         for world in World::ALL {
-            let first = Run::from_region(&opts, world, 0);
+            let first = Run::from_region(&opts, world, Seed::Samara, 0);
             assert!(first.counts() && first.chosen && first.loadout == Loadout::default());
             let kits: Vec<u32> = (0..world.regions()).map(|r| {
-                let run = Run::from_region(&opts, world, r);
+                let run = Run::from_region(&opts, world, Seed::Burr, r);
+                assert!(run.seed == Seed::Burr && run.nature == Seed::Burr.nature());
                 assert!(run.level == r && run.world == world && run.counts() == (r == 0), "{world:?} {r}");
                 assert_eq!(run.breath, run.breath_max(), "it begins with a full breath");
                 let mut l = run.loadout;

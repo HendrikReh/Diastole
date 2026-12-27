@@ -67,12 +67,13 @@ fn speak(mut commands: Commands, server: Res<AssetServer>, settings: Res<Setting
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::design::{GIFTS, ITEMS};
+    use crate::{design::{GIFTS, ITEMS}, seed::SEEDS};
 
     #[test]
     fn every_line_is_recorded() {
         let mut lines = vec![Say("world".into()), Say("air".into()), Say("shield".into()), Say("overheat".into())];
-        lines.push(Say("gift".into()));
+        lines.extend([Say("gift".into()), Say("ship".into())]);
+        lines.extend(SEEDS.map(|s| Say(s.key().into())));
         lines.extend(GIFTS.map(|g| Say(g.key().into())));
         for item in ITEMS {
             let mut now = Loadout::default();

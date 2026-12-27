@@ -6,6 +6,7 @@ use bevy::math::{Vec3, vec3};
 
 use crate::{
     design::{Kind, REGIONS, SHIELD_TINTS},
+    seed::Seed,
     world::{BIONIC_LANDS, World, accent},
 };
 
@@ -241,6 +242,11 @@ static RESIN: Make = make("resin", [Gold, Orange, Cream], &["amber"], 9.0, &[Loo
 static VALVE: Make = make("valve", [Blood, Rose, Blood], &["gob"], 9.0, &[Look(Splash, Roots, Spray), Look(Roots, Splash, Gush), Look(Splash, Bubbles, Spray)]);
 /// The ship: gold wings around a green seed.
 static SEED: Make = make("seed", [Gold, Teal, Lime], &["sunpetal", "leaf", "pip", "splinter"], 4.0, &[Look(Bloom, Seeds, Twirl), Look(Seeds, Bloom, Spray), Look(Roots, Bloom, Drift)]);
+/// The dandelion is blown away.
+static CLOCK: Make = make("clock", [Cream, Gold, Lime], &["tuft", "tuft", "tuft", "leaf"], 1.6, &[Look(Seeds, Puff, Twirl), Look(Puff, Seeds, Drift), Look(Seeds, Bloom, Drift)]);
+static BUR: Make = make("bur", [Lime, Rose, Gold], &["spine", "spine", "leaf", "splinter"], 5.0, &[Look(Burr, Seeds, Spray), Look(Seeds, Burr, Twirl), Look(Burr, Roots, Gush)]);
+/// The coconut cracks, and its milk runs out.
+static HUSK: Make = make("husk", [Cream, Gold, Lime], &["rind", "splinter", "leaf", "drop"], 8.0, &[Look(Crack, Splash, Spray), Look(Splash, Crack, Gush), Look(Crack, Bubbles, Spray)]);
 /// The bomb: a pod that flowers all at once.
 pub static POD: Make = make("pod", [Gold, Lime, Orange], &["sunpetal", "leaf", "pip"], 2.5, &[Look(Bloom, Seeds, Spray), Look(Seeds, Bloom, Twirl), Look(Bloom, Burr, Twirl), Look(Burr, Bloom, Spray)]);
 
@@ -373,8 +379,26 @@ pub fn valve(world: World) -> &'static Make {
     if world == World::Living { &VALVE } else { &SHUTTER }
 }
 
-pub fn ship(world: World) -> &'static Make {
-    if world == World::Living { &SEED } else { &SPLINTER }
+pub fn ship(seed: Seed, world: World) -> &'static Make {
+    match (world, seed) {
+        (World::Living, Seed::Samara) => &SEED,
+        (World::Living, Seed::Dandelion) => &CLOCK,
+        (World::Living, Seed::Burr) => &BUR,
+        (World::Living, Seed::Coconut) => &HUSK,
+        // There is as much metal in one of them as in the next.
+        (World::Bionic, _) => &SPLINTER,
+    }
+}
+
+/// What is left of its wings: the left one, and the right one, which is of metal in the bionic world.
+pub fn wings(seed: Seed, world: World) -> [&'static str; 2] {
+    let grown = match seed {
+        Seed::Samara => "samara",
+        Seed::Dandelion => "tuft",
+        Seed::Burr => "spine",
+        Seed::Coconut => "leaf",
+    };
+    [grown, if world == World::Bionic { "vane" } else { grown }]
 }
 
 /// What it sounds like when something small, something large and a boss bursts.
@@ -495,7 +519,7 @@ mod tests {
     fn everything() -> Vec<&'static Make> {
         let places = || World::ALL.into_iter().flat_map(|w| (0..w.regions()).map(move |r| (w, r)));
         let enemies = KINDS.into_iter().flat_map(|k| places().map(move |(w, r)| of(k, w, r)));
-        let rest = World::ALL.into_iter().flat_map(|w| [plug(w), valve(w), ship(w)]);
+        let rest = World::ALL.into_iter().flat_map(|w| [plug(w), valve(w)].into_iter().chain(crate::seed::SEEDS.map(|s| ship(s, w))));
         enemies.chain(places().map(|(w, r)| land(w, r))).chain(rest).chain((0..BEAT.len()).map(beat)).chain([&POD]).collect()
     }
 

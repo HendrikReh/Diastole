@@ -130,14 +130,6 @@ impl World {
         }
     }
 
-    /// The winged seed, or the same seed after the Unison took one of its wings.
-    pub fn ship(self) -> &'static str {
-        match self {
-            World::Living => "samara",
-            World::Bionic => "splinter",
-        }
-    }
-
     pub fn logo(self) -> &'static str {
         match self {
             World::Living => "logo",

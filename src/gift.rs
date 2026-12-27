@@ -111,7 +111,7 @@ fn open(mut paint: Painter, mut altar: ResMut<Altar>, run: Res<Run>, fired: Quer
         let picture = paint.quad(gift.key(), LinearRgba::rgb(1.25, 1.25, 1.25), Vec2::ONE, below.translation);
         paint.commands.entity(picture).insert(Kept(i));
     }
-    let hull = paint.art.model(run.world.ship());
+    let hull = paint.art.model(run.seed.model(run.world));
     let ship = paint.prop((Guest, hull, below, Visibility::default()));
     paint.commands.entity(ship).with_child((Shine(OFFER), PointLight { color: Color::srgb(1.0, 0.86, 0.60), intensity: 0.0, range: 16.0, ..default() }, Transform::from_xyz(0.0, 0.5, 2.8)));
     for (color, intensity, at) in [(Color::srgb(1.0, 0.84, 0.62), 420_000.0, vec3(-6.0, 5.0, -5.5)), (Color::srgb(0.45, 0.80, 1.0), 260_000.0, vec3(7.0, -1.0, -7.0))] {
@@ -154,12 +154,12 @@ fn fold(open: f32, ring: usize) -> f32 {
 }
 
 /// From 0 to 1, a little too far, and back.
-fn spring(k: f32) -> f32 {
+pub fn spring(k: f32) -> f32 {
     let k = k.clamp(0.0, 1.0) - 1.0;
     1.0 + 2.2 * k.powi(3) + 1.2 * k.powi(2)
 }
 
-fn smooth(k: f32) -> f32 {
+pub fn smooth(k: f32) -> f32 {
     let k = k.clamp(0.0, 1.0);
     k * k * (3.0 - 2.0 * k)
 }

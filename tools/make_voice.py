@@ -49,6 +49,8 @@ BOSSES = ["The Sunmaw", "The Pale Cap", "The Drowned Lotus", "Old Bones", "The F
 GRAFTS = [("thorns", "Gun", 2, 4), ("spines", "Spread", 1, 3), ("backthorn", "Rear gun", 1, 2), ("hornets", "Rockets", 1, 3),
           ("lance", "Laser", 1, 3), ("burrs", "Drones", 1, 2), ("husk", "Shield", 1, 3), ("sap", "Engine", 1, 3), ("breath", "Slow time", 1, 3)]
 
+SHIPS = {"samara": "Winged seed", "dandelion": "Dandelion", "burr": "Burr", "coconut": "Coconut"}
+
 GIFTS = {"bark": "Thick bark", "bitter": "Bitter thorns", "lungs": "Kelp lungs", "blood": "Cold blood", "nerves": "Bare nerves",
          "tooth": "Sweet tooth", "bones": "Hollow bones", "snail": "Snail's pulse", "spores": "Hungry spores"}
 
@@ -56,7 +58,8 @@ GIFTS = {"bark": "Thick bark", "bitter": "Bitter thorns", "lungs": "Kelp lungs",
 def lines(unison):
     out = {"world": "The bionic world. We keep the time." if unison else "The living world.", "bomb": "One more bomb.", "repair": "Life restored.", "life": "One more life.", "air": "Breath restored.",
            "shield": "Shield ready.", "overheat": "Shield overheated."}
-    out |= {"gift": "You have set a part of us free. Choose a gift." if unison else "The land is grateful. Choose a gift."} | {key: f"{name}." for key, name in GIFTS.items()}
+    out |= {"gift": "You have set a part of us free. Choose a gift." if unison else "The land is grateful. Choose a gift."} | {key: f"{name}." for key, name in (GIFTS | SHIPS).items()}
+    out["ship"] = "Something of yours has grown in here. We did not count it." if unison else "A new ship has grown."
     for i, path in enumerate(sorted((ROOT / "assets/levels" / ("bionic" if unison else ".")).glob("*.txt")), 1):
         title = re.search(r"^title:\s*(.+)$", path.read_text(), re.M).group(1).strip()
         out[f"region_{i}"] = f"Region {NUMBERS[i]}. {title}."

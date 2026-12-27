@@ -12,11 +12,13 @@ mod design;
 mod fx;
 mod gift;
 mod nerve;
+mod nursery;
 mod play;
 mod progress;
 mod regions;
 mod scene;
 mod scores;
+mod seed;
 mod settings;
 mod setup;
 mod shield;
@@ -46,6 +48,8 @@ pub enum Screen {
     Title,
     /// All regions of a world, to start a flight in any of them.
     Regions,
+    /// Where the player chooses what to fly.
+    Ships,
     Playing,
     Paused,
     /// Reached from the title or from the pause menu, and goes back there.
@@ -84,6 +88,8 @@ pub struct Options {
     pub mute: bool,
     /// The world to start in, instead of the one the player chose last.
     pub world: Option<world::World>,
+    /// The same for the ship. It need not have grown yet.
+    pub ship: Option<seed::Seed>,
     pub level: usize,
     pub shots: Option<PathBuf>,
     pub every: f32,
@@ -127,6 +133,7 @@ const HELP: &str = "DIASTOLE
   --demo              let the autopilot play
   --bold              the autopilot flies close past shots and without the shield, for points
   --world <name>      living or bionic, instead of the last one chosen
+  --ship <name>       samara, dandelion, burr or coconut, instead of the last one chosen
   --level <1-7>       start on a level
   --god               take no hull damage
   --mute              start silent
@@ -158,6 +165,10 @@ fn options() -> Result<Options, String> {
             "--world" => {
                 let v = value()?;
                 o.world = Some(world::World::parse(&v).ok_or(format!("unknown world {v}"))?);
+            }
+            "--ship" => {
+                let v = value()?;
+                o.ship = Some(seed::Seed::parse(&v).ok_or(format!("unknown ship {v}"))?);
             }
             "--level" => o.level = (number(value()?)? as usize).saturating_sub(1),
             "--shots" => o.shots = Some(value()?.into()),
@@ -209,6 +220,7 @@ fn main() -> AppExit {
     // Unattended runs look the same on every machine.
     let mut settings = if opts.demo { settings::Settings::default() } else { settings::Settings::load() };
     settings.world = opts.world.unwrap_or(settings.world);
+    settings.ship = opts.ship.unwrap_or(settings.ship);
     let size = opts.size.unwrap_or(settings::Display::size(1000.0));
     let film = opts.shots.is_some() && opts.every == 0.0;
     let mut app = App::new();
@@ -232,7 +244,7 @@ fn main() -> AppExit {
         .init_state::<Screen>()
         .init_resource::<Clock>()
         .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
-        .add_plugins((shield::plugin, voice::plugin, unison::plugin))
+        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()

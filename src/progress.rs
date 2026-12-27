@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use crate::{
     Options,
     scores::{self, Scores},
+    seed::Seed,
     settings,
     world::World,
 };
@@ -44,6 +45,11 @@ impl Progress {
 
     fn has(&self, world: World, region: usize) -> bool {
         self.finished.contains(&(world, world.land(region)))
+    }
+
+    /// Whether a ship has grown: the boss it waits for has fallen, no matter in which world.
+    pub fn grown(&self, seed: Seed) -> bool {
+        seed.needs().checked_sub(1).is_none_or(|region| World::ALL.into_iter().any(|w| self.has(w, region)))
     }
 
     /// The boss of a region is beaten. Says whether that opens something, which the first region always was.
@@ -87,7 +93,7 @@ pub fn finished_by(world: World, place: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::design::{RIDGE, TRENCH};
+    use crate::{design::{RIDGE, TRENCH}, seed::SEEDS};
 
     #[test]
     fn only_finished_regions_are_open() {
@@ -98,6 +104,20 @@ mod tests {
         assert_eq!([0, 1, 1].map(|r| p.finish(World::Living, r)), [false, true, false], "only the first time is news");
         assert_eq!(open(&p, false), [0, 1], "getting to a region is not enough");
         assert!(!p.open(World::Bionic, 1, false), "each world has its own");
+    }
+
+    #[test]
+    fn ships_grow_when_their_boss_falls() {
+        let mut p = Progress::default();
+        let grown = |p: &Progress| SEEDS.map(|s| p.grown(s));
+        assert_eq!(grown(&p), [true, false, false, false], "the first one is there from the start");
+        p.finish(World::Living, 0);
+        p.finish(World::Living, 1);
+        assert_eq!(grown(&p), [true, true, false, false]);
+        p.finish(World::Bionic, 2);
+        assert_eq!(grown(&p), [true, true, true, false], "it does not matter in which world");
+        p.finish(World::Living, 4);
+        assert_eq!(grown(&p), [true; 4]);
     }
 
     #[test]

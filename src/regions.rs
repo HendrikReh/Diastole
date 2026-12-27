@@ -235,7 +235,7 @@ fn open(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, gate: Ga
         Transform::from_xyz(-30.0, 2.0, 2.2),
         Visibility::default(),
         children![
-            (art.model(world.ship()), Transform::from_scale(Vec3::splat(1.08))),
+            (art.model(settings.flies(&gate.progress, &gate.opts).model(world)), Transform::from_scale(Vec3::splat(1.08))),
             (PointLight { color: Color::srgb(1.0, 0.72, 0.42), intensity: 260_000.0, range: 11.0, ..default() }, Transform::from_xyz(0.0, 0.4, 3.0)),
         ],
     ));
@@ -318,7 +318,7 @@ fn choose(
     if let Some(t) = &mut chart.go {
         *t += dt;
         if *t > LEAVE {
-            let mut run = Run::from_region(&opts, world, chart.at);
+            let mut run = Run::from_region(&opts, world, settings.flies(&progress, &opts), chart.at);
             run.introduced = chart.shown == Some(Theme(world, chart.at));
             commands.insert_resource(run);
             next.set(Screen::Playing);
@@ -537,14 +537,14 @@ fn sway(
 }
 
 /// The ship flies to the chosen drop and waits above it. When it is time, it goes ahead.
-fn scout(mut commands: Commands, time: Res<Time>, art: Res<Art>, settings: Res<Settings>, chart: Res<Chart>, drops: Query<(&Drop, &GlobalTransform)>, ship: Single<(Entity, &mut Scout, &mut Transform, &Children)>, models: Query<(), With<WorldAssetRoot>>) {
+fn scout(mut commands: Commands, time: Res<Time>, art: Res<Art>, settings: Res<Settings>, gate: Gate, chart: Res<Chart>, drops: Query<(&Drop, &GlobalTransform)>, ship: Single<(Entity, &mut Scout, &mut Transform, &Children)>, models: Query<(), With<WorldAssetRoot>>) {
     let (e, mut s, mut pose, kids) = ship.into_inner();
     let (t, dt) = (time.elapsed_secs(), time.delta_secs().min(0.03));
     if s.world != settings.world {
         // In the other world it is another ship.
         s.world = settings.world;
         kids.iter().filter(|k| models.contains(*k)).for_each(|k| commands.entity(k).despawn());
-        commands.entity(e).with_child((art.model(s.world.ship()), Transform::from_scale(Vec3::splat(1.08))));
+        commands.entity(e).with_child((art.model(settings.flies(&gate.progress, &gate.opts).model(s.world)), Transform::from_scale(Vec3::splat(1.08))));
     }
     let here = pose.translation.truncate();
     if chart.go.is_some_and(|t| t > 0.10) {
@@ -704,6 +704,7 @@ fn slide(chart: Res<Chart>, mut lines: Query<(&Slide, &mut UiTransform)>, mut no
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::seed::Seed;
 
     #[test]
     fn the_branch_goes_round() {
@@ -729,8 +730,8 @@ mod tests {
     #[test]
     fn whoever_chose_a_region_comes_back_to_it() {
         let opts = Options::default();
-        assert_eq!(home(&Run::from_region(&opts, World::Bionic, 3)), Screen::Regions);
-        assert_eq!(home(&Run::with_options(&opts, World::Living)), Screen::Title);
+        assert_eq!(home(&Run::from_region(&opts, World::Bionic, Seed::Burr, 3)), Screen::Regions);
+        assert_eq!(home(&Run::with_options(&opts, World::Living, Seed::Burr)), Screen::Title);
     }
 
     /// The branches are made in Blender. If one has too few places, a region cannot be seen.

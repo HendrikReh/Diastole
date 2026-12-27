@@ -10,6 +10,8 @@ use bevy::{
 use crate::{
     Options,
     bindings::{self, ACTIONS, Bind, FIRE, Keys, LAYOUTS, Pad},
+    progress::Progress,
+    seed::Seed,
     world::World,
 };
 
@@ -37,6 +39,8 @@ pub enum Graphics {
 pub struct Settings {
     /// Chosen on the title screen, and not on a line of the settings.
     pub world: World,
+    /// The ship the player chose last, on a screen of its own.
+    pub ship: Seed,
     pub display: Display,
     pub graphics: Graphics,
     pub music: u8,
@@ -57,7 +61,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { world: World::default(), display: Display::default(), graphics: Graphics::default(), music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None }
+        Self { world: World::default(), ship: Seed::default(), display: Display::default(), graphics: Graphics::default(), music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None }
     }
 }
 
@@ -121,7 +125,7 @@ impl Settings {
                 100 => "Faster flight earns more points.".into(),
                 _ => format!("Every point counts {} times.", self.pace()),
             }),
-            ("DIFFICULTY", "GOD MODE", if self.god { "ON" } else { "OFF" }.into(), "No harm, free grafts, every region open. Earns no high score.".into()),
+            ("DIFFICULTY", "GOD MODE", if self.god { "ON" } else { "OFF" }.into(), "No harm, free grafts, every ship and region. No high score.".into()),
             ("CONTROLS", "MOUSE SENSITIVITY", if self.mouse == 0 { "OFF".into() } else { self.mouse.to_string() }, "Left button fires, right holds breath, middle throws a bomb, side switches the shield.".into()),
         ]
     }
@@ -203,8 +207,9 @@ impl Settings {
 
     fn write(&self) -> String {
         let mut out = format!(
-            "world = {}\ndisplay = {}\ngraphics = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
+            "world = {}\nship = {}\ndisplay = {}\ngraphics = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
             self.world.key(),
+            self.ship.key(),
             name(&Display::ALL, self.display),
             name(&Graphics::ALL, self.graphics),
             self.music,
@@ -233,6 +238,7 @@ impl Settings {
         for (key, v) in text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim(), v.trim())) {
             match key {
                 "world" => s.world = World::parse(v).unwrap_or(s.world),
+                "ship" => s.ship = Seed::parse(v).unwrap_or(s.ship),
                 "display" => s.display = named(&Display::ALL, v).unwrap_or(s.display),
                 "graphics" => s.graphics = named(&Graphics::ALL, v).unwrap_or(s.graphics),
                 "music" => s.music = volume(v).unwrap_or(s.music),
@@ -258,6 +264,16 @@ impl Settings {
         // Whoever changed buttons before there were layouts keeps them.
         s.keep_own();
         s
+    }
+
+    /// Whether a ship can be flown: it has grown, or everything is allowed.
+    pub fn grown(&self, seed: Seed, progress: &Progress, opts: &Options) -> bool {
+        progress.grown(seed) || self.god || opts.god || opts.ship == Some(seed)
+    }
+
+    /// What flies when the player says so. Without god mode, a ship that has not grown stays where it is.
+    pub fn flies(&self, progress: &Progress, opts: &Options) -> Seed {
+        if self.grown(self.ship, progress, opts) { self.ship } else { Seed::default() }
     }
 
     pub fn load() -> Self {
@@ -446,5 +462,20 @@ mod tests {
         assert_eq!(s.pace(), 1.5);
         assert!(SPEEDS.contains(&Settings::default().speed));
         assert_eq!(Settings::read("speed = 255").speed, 100, "only the offered speeds count");
+    }
+
+    /// God mode lends the ships only as long as it is on.
+    #[test]
+    fn a_ship_is_flown_once_it_has_grown() {
+        let (mut s, opts, mut p) = (Settings::default(), Options::default(), Progress::default());
+        s.ship = Seed::Dandelion;
+        assert_eq!((s.grown(Seed::Dandelion, &p, &opts), s.flies(&p, &opts)), (false, Seed::Samara));
+        s.god = true;
+        assert!(crate::seed::SEEDS.iter().all(|seed| s.grown(*seed, &p, &opts)) && s.flies(&p, &opts) == Seed::Dandelion);
+        s.god = false;
+        assert_eq!((s.flies(&p, &opts), Settings::read(&s.write()).ship), (Seed::Samara, Seed::Dandelion), "it is remembered until it has grown");
+        p.finish(World::Living, 0);
+        assert_eq!(s.flies(&p, &opts), Seed::Dandelion);
+        assert_eq!(Settings::read("ship = brick\n").ship, Seed::Samara);
     }
 }
