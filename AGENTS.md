@@ -82,7 +82,8 @@ while the screen is locked. Take frame times from a run without it.
   `sway_` or `pulse_` followed by a rate moves by itself. Models are built in game space: +Y is up the screen, +Z towards
   the camera.
 - **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, music for the
-  flight and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, and three spoken lines.
+  flight and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, three spoken lines, and an entry in
+  `LANDS` in `tools/make_pictures.py` for the two pictures on the music page.
 - **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model. A test fails when two enemies share one.
 - **The shield’s colour is its temperature**, on the skin, on the light it throws and on its bar. All three take it from
   `shield_tint`. `src/shield.wesl` and the structs in `src/shield.rs` have to match. A shader that does not compile only shows as
@@ -96,7 +97,10 @@ while the screen is locked. Take frame times from a run without it.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
   the name. The ship on the bench hides everything below the shoulders.
 - **Settings** are read tolerantly: a line the game does not understand keeps its default. New ones get a line in `rows`,
-  `step`, `read` and `write` in `src/settings.rs`.
+  `step`, `dial`, `set`, `read` and `write` in `src/settings.rs`, and a sign in `SIGNS` in `src/setup.rs`. `dial` says how the
+  value is drawn: names, a scale or a switch.
+- **The settings screen** is `src/setup.rs`. Its three models move by the names of their nodes, which `limb` reads: `chamber_0`,
+  `vein_0_3`, `key_south`, `disc`. An action that can be assigned needs its key on the keyboard drawn in `keyboard`.
 - **Fixed keys.** Arrows, Enter, Escape, Tab, Backspace, M and F2 cannot be reassigned, so that nobody is locked out.
 - **glTF export** needs `export_all_vertex_colors=False` and the first colour attribute as render colour. Otherwise Blender
   writes a white one first, and every model turns grey.

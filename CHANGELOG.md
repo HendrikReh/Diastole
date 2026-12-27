@@ -20,6 +20,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Changed
 
+- **The settings have grown.** A beating heart stands in the middle, and each of its four chambers feeds one group of settings.
+  Volumes are drops of resin on a string, and the mouse can take hold of them and pull. The keyboard page shows a whole keyboard
+  with your keys lit. The controller page has a controller that has grown and moves along with yours. And all the music comes
+  out of a flower with a record of wood, with a picture for every piece and a meadow that dances to it.
 - **High scores** from 0.1 and 0.2 stay in the table, marked as flown under old rules. The invented names in the table
   have moved up with the new rules, so they are as hard to beat as before.
 

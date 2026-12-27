@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 
 use bevy::{
-    audio::{PlaybackMode, Volume},
+    audio::{Decodable, PlaybackMode, Source, Volume},
     prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 
 use crate::{Clock, Options, Screen, boss::{self, Boss}, design, play::Run, scores::Scores, settings::Settings, voice::Speaking};
@@ -23,7 +24,7 @@ const EFFECTS: [(&str, f32, f32); 25] = [
     ("shield_on", 0.42, 0.1), ("shield_off", 0.36, 0.1), ("dare", 0.30, 0.06),
 ];
 /// What each region sounds like while it scrolls, and while its guardian or its boss is there.
-const REGIONS: [(&str, &str); 6] = [
+pub const REGIONS: [(&str, &str); 6] = [
     ("music_jungle", "music_boss_jungle"), ("music_swamp", "music_boss_swamp"), ("music_water", "music_boss_water"),
     ("music_desert", "music_boss_desert"), ("music_mountain", "music_boss_mountain"), ("music_lava", "music_boss_lava"),
 ];
@@ -35,6 +36,28 @@ pub const USUAL: f32 = 8.0;
 /// What the player listens to in the settings. It takes the place of the music that belongs to the game.
 #[derive(Resource, Default)]
 pub struct Listening(pub Option<&'static str>);
+
+/// From the lowest to the highest notes, for whatever dances to the music.
+pub const BANDS: usize = 32;
+/// Moments in a second of a listened piece.
+const MOMENTS: f32 = 40.0;
+type Moments = Vec<[f32; BANDS]>;
+
+/// What the music does right now: how strong each band is, from 0 to 1, and how far the piece has come.
+#[derive(Resource, Default)]
+pub struct Heard {
+    pub bands: [f32; BANDS],
+    pub way: f32,
+    /// Pieces that somebody has listened to closely, and the one that is being listened to.
+    known: HashMap<&'static str, Moments>,
+    busy: Option<(&'static str, Task<Moments>)>,
+}
+
+impl Heard {
+    pub fn loudness(&self) -> f32 {
+        self.bands.iter().sum::<f32>() / BANDS as f32
+    }
+}
 
 #[derive(Resource)]
 struct Deck {
@@ -56,7 +79,7 @@ struct Track {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_message::<Sfx>().init_resource::<Listening>().add_systems(PreStartup, load).add_systems(Update, (choose, mix).chain()).add_systems(PostUpdate, effects);
+    app.add_message::<Sfx>().init_resource::<Listening>().init_resource::<Heard>().add_systems(PreStartup, load).add_systems(Update, ((choose, mix).chain(), hear.run_if(in_state(Screen::Settings)))).add_systems(PostUpdate, effects);
 }
 
 /// Every piece of music there is.
@@ -158,6 +181,73 @@ fn mix(
     }
 }
 
+/// Every piece is listened to once, in the background, and then followed by where it is.
+fn hear(time: Res<Time>, deck: Res<Deck>, settings: Res<Settings>, clips: Res<Assets<AudioSource>>, tracks: Query<(&Track, &AudioSink)>, mut heard: ResMut<Heard>) {
+    let heard = &mut *heard;
+    if let Some((name, task)) = heard.busy.take() {
+        if task.is_finished() {
+            heard.known.insert(name, block_on(task));
+        } else {
+            heard.busy = Some((name, task));
+        }
+    }
+    let mut now = [0.0; BANDS];
+    if let Some((t, sink)) = tracks.iter().find(|(t, _)| t.name == deck.now) {
+        if let Some(m) = heard.known.get(t.name).filter(|m| !m.is_empty()) {
+            let at = (sink.position().as_secs_f32() * MOMENTS) as usize % m.len();
+            heard.way = at as f32 / m.len() as f32;
+            // Whoever has turned the music off sees that it is off.
+            now = m[at].map(|b| if settings.music == 0 { 0.0 } else { b * t.gain });
+        } else if heard.busy.is_none() && let Some(clip) = clips.get(&deck.clips[t.name]).cloned() {
+            heard.busy = Some((t.name, AsyncComputeTaskPool::get().spawn(async move { listen(&clip) })));
+        }
+    }
+    // Up at once and down slowly, as the eye likes it.
+    let fall = (-5.0 * time.delta_secs()).exp();
+    for (b, new) in heard.bands.iter_mut().zip(now) {
+        *b = (*b * fall).max(new);
+    }
+}
+
+/// Sends a piece through a row of filters, each for its own part of the scale.
+fn listen(clip: &AudioSource) -> Moments {
+    let sound = clip.decoder();
+    let (channels, rate) = (sound.channels().get() as usize, sound.sample_rate().get() as f32);
+    let all: Vec<f32> = sound.collect();
+    let mono: Vec<f32> = all.chunks(channels).map(|c| c.iter().sum::<f32>() / channels as f32).collect();
+    let step = (rate / MOMENTS) as usize;
+    let mut out = vec![[0.0; BANDS]; mono.len() / step];
+    let mut loudest: f32 = 0.0;
+    let mut tops = [0.0; BANDS];
+    for (b, top) in tops.iter_mut().enumerate() {
+        // A band-pass of two poles, from a deep bass to the shimmer of a cymbal.
+        let w = std::f32::consts::TAU * 45.0 * (9000.0_f32 / 45.0).powf(b as f32 / (BANDS - 1) as f32) / rate;
+        let a = w.sin() / 8.0;
+        let (gain, c1, c2) = (a / (1.0 + a), 2.0 * w.cos() / (1.0 + a), (a - 1.0) / (1.0 + a));
+        let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+        for (moment, part) in out.iter_mut().zip(mono.chunks(step)) {
+            let mut power = 0.0;
+            for x in part {
+                let y = gain * (x - x2) + c1 * y1 + c2 * y2;
+                (x2, x1, y2, y1) = (x1, *x, y1, y);
+                power += y * y;
+            }
+            moment[b] = (power / step as f32).sqrt();
+        }
+        let mut sorted: Vec<f32> = out.iter().map(|m| m[b]).collect();
+        sorted.sort_by(f32::total_cmp);
+        *top = sorted.get(sorted.len() * 97 / 100).copied().unwrap_or(0.0);
+        loudest = loudest.max(*top);
+    }
+    // High notes are weaker than low ones, so each band is measured by its own best. One with next to nothing in it stays low.
+    for m in &mut out {
+        for (v, top) in m.iter_mut().zip(tops) {
+            *v = (*v / top.max(loudest * 0.02).max(1e-6)).min(1.0);
+        }
+    }
+    out
+}
+
 fn effects(mut commands: Commands, time: Res<Time>, settings: Res<Settings>, talk: Query<(), With<Speaking>>, mut deck: ResMut<Deck>, mut msgs: MessageReader<Sfx>) {
     let now = time.elapsed_secs();
     let calm = if talk.is_empty() { 1.0 } else { 0.6 };
@@ -193,6 +283,16 @@ mod tests {
         all.dedup();
         assert_eq!(all.len(), n, "two places share a piece of music");
         assert_eq!(REGIONS.len(), design::levels().len());
+    }
+
+    #[test]
+    fn the_ear_follows_a_piece_from_start_to_end() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/audio/jingle_win.flac");
+        let heard = listen(&AudioSource { bytes: std::fs::read(path).unwrap().into() });
+        let seconds = heard.len() as f32 / MOMENTS;
+        assert!((5.0..8.0).contains(&seconds), "{seconds} seconds");
+        assert!(heard.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+        assert!((0..BANDS).all(|b| heard.iter().any(|m| m[b] > 0.1)), "a band that never moves");
     }
 
     #[test]

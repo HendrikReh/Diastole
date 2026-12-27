@@ -120,14 +120,15 @@ Your high scores and your settings are in `~/Library/Application Support/Diastol
 | `src/boss.rs` | Guardians and bosses |
 | `src/scene.rs` | Camera, light, water, fog and the land of each region |
 | `src/art.rs`, `src/fx.rs` | Models and materials; explosions and sparks |
-| `src/ui.rs`, `src/about.rs` | Title, menus, settings and end screens; what the About dialog and the bug report say |
+| `src/ui.rs`, `src/about.rs` | Title, menus and end screens; what the About dialog and the bug report say |
+| `src/setup.rs` | The settings screen with its four pages |
 | `src/gift.rs` | The three gifts after a boss |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
 | `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
 | `tools/make_models.py`, `tools/make_textures.py` | Grow the models and the surfaces |
-| `tools/make_pictures.py` | Renders the pictures in the shop, of the gifts and the high scores from those models |
-| `tools/make_signs.py` | Draws the small signs that say what a gift changes |
+| `tools/make_pictures.py` | Renders the pictures in the shop, of the gifts, the high scores and the settings from those models |
+| `tools/make_signs.py` | Draws the small signs that say what a gift changes or what a setting is about |
 | `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |

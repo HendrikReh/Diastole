@@ -76,6 +76,17 @@ impl Graphics {
     const ALL: [(Self, &'static str); 3] = [(Self::Auto, "auto"), (Self::High, "high"), (Self::Fast, "fast")];
 }
 
+/// How a line of the settings screen is set. Next to it goes where it stands.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Dial {
+    /// One of a few names, by number.
+    Names(Vec<&'static str>),
+    /// How many of so many. Some can go down to none.
+    Scale { steps: usize, none: bool },
+    /// 0 is off and 1 is on.
+    Switch,
+}
+
 fn name<T: PartialEq>(all: &[(T, &'static str)], v: T) -> &'static str {
     all.iter().find(|(k, _)| *k == v).map_or("", |(_, n)| n)
 }
@@ -108,7 +119,7 @@ impl Settings {
                 _ => format!("Every point counts {} times.", self.pace()),
             }),
             ("DIFFICULTY", "GOD MODE", if self.god { "ON" } else { "OFF" }.into(), "No harm, and every graft is free. Earns no high score.".into()),
-            ("CONTROLS", "MOUSE SENSITIVITY", if self.mouse == 0 { "OFF".into() } else { self.mouse.to_string() }, "Left button fires, right holds breath, middle throws a bomb, side switches the shield.".into()),
+            ("CONTROLS", "MOUSE", if self.mouse == 0 { "OFF".into() } else { self.mouse.to_string() }, "Left button fires, right holds breath, middle throws a bomb, side switches the shield.".into()),
         ]
     }
 
@@ -129,6 +140,39 @@ impl Settings {
             7 => self.mouse = volume(self.mouse),
             _ => {}
         }
+    }
+
+    /// How a line is set, and where it stands.
+    pub fn dial(&self, row: usize) -> (Dial, usize) {
+        fn names<T: PartialEq>(all: &[(T, &'static str)], v: T) -> (Dial, usize) {
+            (Dial::Names(all.iter().map(|a| a.1).collect()), all.iter().position(|a| a.0 == v).unwrap_or(0))
+        }
+        let volume = |v: u8| (Dial::Scale { steps: LOUDEST as usize, none: true }, v as usize);
+        match row {
+            0 => names(&Display::ALL, self.display),
+            1 => names(&Graphics::ALL, self.graphics),
+            2 => volume(self.music),
+            3 => volume(self.sound),
+            4 => volume(self.voice),
+            5 => (Dial::Scale { steps: SPEEDS.len(), none: false }, SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(1) + 1),
+            6 => (Dial::Switch, self.god as usize),
+            _ => volume(self.mouse),
+        }
+    }
+
+    /// Moves a line straight to where the mouse points.
+    pub fn set(&mut self, row: usize, to: usize) {
+        let by = to as i32 - self.dial(row).1 as i32;
+        if by != 0 {
+            self.step(row, by);
+        }
+    }
+
+    /// The controller layouts on offer, and which of them is in use.
+    pub fn layouts(&self) -> (Vec<&'static str>, usize) {
+        let own = self.own.map(|_| "YOUR OWN");
+        let at = LAYOUTS.iter().position(|l| l.1 == self.pad).unwrap_or(LAYOUTS.len());
+        (LAYOUTS.iter().map(|l| l.0).chain(own).collect(), at)
     }
 
     /// Name of the controller layout in use, and a word about it.
@@ -232,6 +276,10 @@ pub fn file(name: &str) -> Option<PathBuf> {
 }
 
 pub fn keep(name: &str, text: &str) {
+    // What the player has saved is no business of the tests.
+    if cfg!(test) {
+        return;
+    }
     let Some(path) = file(name) else { return };
     let dir = path.parent().map_or(Ok(()), std::fs::create_dir_all);
     if let Err(e) = dir.and_then(|()| std::fs::write(&path, text)) {
@@ -353,6 +401,29 @@ mod tests {
         let mut s = Settings { music: 0, ..default() };
         s.step(2, -1);
         assert_eq!(s.music, 0);
+    }
+
+    #[test]
+    fn the_mouse_reaches_every_step() {
+        for row in 0..Settings::default().rows().len() {
+            let mut s = Settings::default();
+            let (from, to) = match s.dial(row).0 {
+                Dial::Names(all) => (0, all.len() - 1),
+                Dial::Scale { steps, none } => (!none as usize, steps),
+                Dial::Switch => (0, 1),
+            };
+            for at in (from..=to).chain((from..=to).rev()) {
+                s.set(row, at);
+                assert_eq!(s.dial(row).1, at, "line {row}");
+                assert_eq!(Settings::read(&s.write()), s);
+            }
+        }
+        let mut s = Settings::default();
+        s.set_button(0, GamepadButton::LeftThumb);
+        for to in [3, 0, 4, 1] {
+            s.step_layout(to as i32 - s.layouts().1 as i32);
+            assert_eq!((s.layouts().1, s.layouts().0[to]), (to, s.layout().0));
+        }
     }
 
     #[test]
