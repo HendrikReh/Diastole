@@ -2,7 +2,7 @@
 
     <python with kokoro> tools/make_voice.py <model folder> [living|unison] [names of lines, or all of them]
 
-The living world has the voice of the deck in HackerZ: Kokoro's Heart, with the same touch of radio.
+In the living world two girls say everything together, one in each ear. They are calm, friendly and a little too much alike.
 In the bionic world the machine itself speaks, as a woman with many others in her: four voices that start and end every
 sentence together, with one more under them that has no melody left. Its lines are in assets/audio/voice/unison.
 The model folder holds config.json, kokoro-v1_0.pth and, in voices/, af_heart.pt and bf_emma.pt from
@@ -31,8 +31,12 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "assets/audio/voice"
 RATE = 24_000
 LOUDNESS, PEAK = 0.125, 0.92
-# Less bass, less brilliance and a very short echo. Pressed together, to be heard over a fight.
-RADIO = "aresample=48000,highpass=f=170,lowpass=f=7500,equalizer=f=2100:t=o:w=1.4:g=2,apad=pad_dur=0.25,aecho=0.95:1:17:0.2,acompressor=threshold=-26dB:ratio=4:attack=4:release=90:makeup=3.2,volume=8dB,alimiter=limit=0.9:level=false"
+# The twins stand close, in a small hard room.
+CLOSE = "aresample=48000,highpass=f=120,equalizer=f=3000:t=o:w=1.2:g=2.5,apad=pad_dur=0.25,acompressor=threshold=-24dB:ratio=3:attack=5:release=140:makeup=2.2,aecho=0.9:0.5:37:0.14,volume=10.5dB,alimiter=limit=0.9:level=false"
+# How much of each is Emma (the rest is Heart), how small she is, how high she speaks, and how many seconds late. The first one leads.
+TWINS = [(1.0, 1.20, 1.20, 0.0), (0.35, 1.15, 1.05, 0.030)]
+# How much of the rise and fall is left in their voices, and how much of each girl reaches the other ear.
+CALM, ACROSS = 0.45, 0.22
 # The machine: a big room of plate, and nothing taken away below.
 HALL = "aresample=48000,highpass=f=70,lowpass=f=9000,equalizer=f=2600:t=o:w=1.2:g=4,apad=pad_dur=0.6,aecho=0.9:0.75:43|71|113:0.26|0.20|0.13,acompressor=threshold=-24dB:ratio=4:attack=4:release=110:makeup=2.6,volume=6.5dB,alimiter=limit=0.9:level=false"
 # Who is in it: how much of her is Heart (the rest is Emma), semitones down, loudness, place from left to right, and how many
@@ -80,16 +84,45 @@ def trimmed(audio):
     return audio[max(0, loud[0] - margin):loud[-1] + 2 * margin]
 
 
-def spoken(speak, voice, text):
-    """Kokoro rushes through short sentences, so each one is spoken by itself."""
-    pause = np.zeros(int(RATE * 0.22), dtype=np.float32)
-    pieces, sounds = [], []
-    for part in speak(text, voice=voice, speed=0.95, split_pattern=r"(?<=[.?]) "):
-        pieces += [pause] * bool(pieces) + [trimmed(part.audio.numpy())]
-        sounds.append(part.phonemes)
-    clip = np.concatenate(pieces)
-    level = float(np.sqrt((clip[np.abs(clip) > 0.01] ** 2).mean()))
-    return clip * min(LOUDNESS / level, PEAK / float(np.abs(clip).max())), " ".join(sounds)
+class Melody:
+    """Sits between the model and its sound and changes the melody: `tune` moves it, `life` is how much of it is left."""
+
+    def __init__(self, decoder):
+        self.tune = self.life = 1.0
+        self.sound, decoder.forward = decoder.forward, self.bend
+
+    def bend(self, words, pitch, loudness, style):
+        sung = pitch > 40
+        if (self.tune, self.life) != (1.0, 1.0) and sung.any():
+            middle = pitch[sung].median()
+            pitch = torch.where(sung, (middle + (pitch - middle) * self.life) * self.tune, pitch)
+        return self.sound(words, pitch, loudness, style)
+
+
+def in_two(speak, voices, melody, text):
+    """Both girls say a sentence, and the second one takes as long as the first."""
+    # Kokoro rushes through short sentences, so each one is spoken by itself.
+    pause, pieces, sounds = np.zeros((int(RATE * 0.24), 2)), [], []
+    for sentence in re.split(r"(?<=[.?]) ", text):
+        out = None
+        for ear, (emma, small, tune, late) in enumerate(TWINS):
+            melody.tune, melody.life = tune, CALM
+            said = next(iter(speak(sentence, voice=emma * voices["bf_emma"] + (1 - emma) * voices["af_heart"], speed=0.86 / small)))
+            clip = lowered(trimmed(said.audio.numpy()), -12 * np.log2(small))
+            if out is None:
+                long = len(clip)
+                out = np.zeros((long + RATE // 20, 2))
+                sounds.append(said.phonemes)
+            clip = np.interp(np.linspace(0, len(clip) - 1, long), np.arange(len(clip)), clip)
+            clip /= np.sqrt((clip ** 2).mean())
+            late = int(late * RATE)
+            out[late:late + long, ear] += clip
+            out[late:late + long, 1 - ear] += clip * ACROSS
+        pieces += [pause] * bool(pieces) + [out]
+    melody.tune = melody.life = 1.0
+    x = np.concatenate(pieces)
+    level = float(np.sqrt((x[np.abs(x) > 0.05 * np.abs(x).max()] ** 2).mean()))
+    return x * min(LOUDNESS / level, PEAK / float(np.abs(x).max())), " ".join(sounds)
 
 
 def lowered(x, semitones):
@@ -146,7 +179,9 @@ def in_unison(speak, voices, text):
 def main(folder, asked):
     torch.manual_seed(26)
     model = KModel(repo_id="hexgrad/Kokoro-82M", config=str(folder / "config.json"), model=str(folder / "kokoro-v1_0.pth")).eval()
-    speak = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M", model=model)
+    melody = Melody(model.decoder)
+    # The machine speaks as in America, the girls as in England.
+    speak, english = (KPipeline(lang_code=code, repo_id="hexgrad/Kokoro-82M", model=model) for code in "ab")
     voices = {name: torch.load(folder / f"voices/{name}.pt", weights_only=True) for name in ("af_heart", "bf_emma")}
     worlds = [w for w in ("living", "unison") if w in asked] or ["living", "unison"]
     asked = [name for name in asked if name not in worlds]
@@ -161,11 +196,11 @@ def main(folder, asked):
         for name, text in wanted.items():
             if asked and name not in asked:
                 continue
-            clip, sounds = in_unison(speak, voices, text) if unison else spoken(speak, voices["af_heart"], text)
+            clip, sounds = in_unison(speak, voices, text) if unison else in_two(english, voices, melody, text)
             with tempfile.TemporaryDirectory() as scratch:
                 wav = Path(scratch) / "line.wav"
                 soundfile.write(wav, clip, RATE, subtype="PCM_16")
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-af", HALL if unison else RADIO, "-sample_fmt", "s16", target / f"{name}.flac"], check=True)
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-af", HALL if unison else CLOSE, "-sample_fmt", "s16", target / f"{name}.flac"], check=True)
             print(f"{world} {name:12} {len(clip) / RATE:4.1f} s  {text}  /{sounds}/", flush=True)
 
 

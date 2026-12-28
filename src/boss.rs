@@ -771,10 +771,13 @@ fn direct(
                 if p.core {
                     e.armored = b.bare.is_none() || !live;
                     t.translation = c.extend(deep + 0.6 * big);
+                    // What it is hidden in turns, and something at rest in there would show.
+                    t.rotation = Quat::from_rotation_z(turn);
                     continue;
                 }
                 let a = turn + p.index as f32 / 6.0 * TAU;
                 t.translation = (c + Vec2::from_angle(a) * 2.45 * scale.x).extend(deep + 0.7 * big);
+                t.rotation = Quat::from_rotation_z(turn);
                 e.armored = !live;
             }
             for (p, mut t) in &mut props {
@@ -817,7 +820,8 @@ fn direct(
                 if p.core {
                     e.armored = open < 0.5 || !live;
                     t.translation = c.extend(deep + 0.35 * big);
-                    t.rotation = Quat::from_rotation_z(age * 0.12);
+                    // Together with the body around it.
+                    t.rotation = Quat::from_rotation_z(-age * 0.05);
                     continue;
                 }
                 let a = -age * 0.75 + p.index as f32 / 4.0 * TAU;
@@ -1442,8 +1446,9 @@ fn reach(
         tf.scale = if l.tip { Vec3::splat(big * if guardian { 0.45 } else { 0.95 } * (1.0 + 0.10 * (t * 3.0 + l.arm as f32).sin())) } else { vec3(thick, long, thick) };
     }
     for (mut tf, mut lamp) in &mut lamp {
-        // The light of the Long Chain is where it runs. All others give off theirs from the middle.
-        tf.translation = if b.form == Form::Chain { chain(b.course, 2, b.spark.max(0.01))[1].0.extend(deep + 3.5) } else { b.pos.extend(deep + 5.5) };
+        // The light of the Long Chain is where it runs. All others give off theirs from above the middle, for what can be hurt is there,
+        // and a light on top of it would point it out.
+        tf.translation = if b.form == Form::Chain { chain(b.course, 2, b.spark.max(0.01))[1].0.extend(deep + 3.5) } else { (b.pos + vec2(0.0, 5.0)).extend(deep + 5.5) };
         let beat = (clock.t * if b.fury.is_some() { 9.0 } else { 5.0 }).sin().max(0.0).powi(3);
         let glow = if guardian { 0.35 } else if b.fury.is_some() { 1.5 } else { 0.8 };
         lamp.intensity = 900_000.0 * glow * arrive * (0.45 + 0.75 * beat);

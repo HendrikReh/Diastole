@@ -146,7 +146,7 @@ def hose(p, pts, r, n=9, tint=None, clamps=(), steps=None):
 
 
 def port(p, r, at, rot=(0, 0, 0), glow="glow_signal", tint=MID, iris=0):
-    """A lamp in a turned collar: the sign to shoot here."""
+    """A lamp in a turned collar: the sign to shoot here. Bosses do not wear it on what can be hurt. That has a `gap`."""
     turn(p, "alloy", [(r * 1.95, -r * 0.9), (r * 1.85, -r * 0.05), (r * 1.55, r * 0.30), (r * 1.22, r * 0.34), (r * 1.06, r * 0.05), (r * 0.95, -r * 0.3)], at, rot, n=24, tint=tint)
     d = euler(rot) @ V(0, 0, 1)
     p.blob(glow, r, Vector(at) + d * r * 0.02, (1, 1, 0.62) if rot == (0, 0, 0) else (1, 1, 1), amp=0.0, sub=3)
@@ -167,6 +167,11 @@ def slot(p, w, h, at, rot=(0, 0, 0), glow="glow_signal", tint=MID, deep=0.10):
     k = min(w, h) * 0.45
     hoop(p, "alloy", rect(-w / 2 - k, -h / 2 - k, w / 2 + k, h / 2 + k), rect(-w / 2, -h / 2, w / 2, h / 2), -deep, deep, k * 0.4, at=at, rot=rot, tint=tint)
     box(p, glow, (w, h, deep * 1.2), at, rot, cut=0.01)
+
+
+def gap(p, pts, r=0.034):
+    """A joint that does not quite close, with light behind it: all that shows of the weak point of a boss."""
+    p.tube("glow_signal", pts, [0.006, r, r, 0.006], n=5, steps=14, amp=0.0)
 
 
 def split(x0, y0, x1, y1, least, rnd, keep=0.0):
@@ -726,15 +731,16 @@ def unblinking():
         p.tube("alloy", [polar(4.4, a, 0.1), polar(5.3, a + 0.05, 0.5), polar(6.0 + 0.3 * (i % 2), a + 0.13, 0.2)], [0.17, 0.12, 0.01], n=8, amp=0.0, tint=MID)
         hose(p, [polar(2.35, a, 0.05), polar(2.9, a + 0.12, 0.62), polar(3.7, a + 0.05, 0.42)], 0.10, clamps=(0.7,))
     export("unblinking", p)
-    p = Part("pulse_0.5_core")                                      # and the eye, which belonged to something
-    p.blob("hide", 2.0, (0, 0, 0), (1, 1, 0.40), amp=0.02, freq=1.2, tint=PALE, sub=5)
-    for i in range(22):
-        a = TAU * i / 22
-        p.tube("flesh", [polar(1.95, a, 0.12), polar(1.6, a + 0.12, 0.50), polar(1.25, a - 0.04, 0.66)], [0.05, 0.035, 0.01], n=5, steps=8, amp=0.2, tint=(0.7, 0.15, 0.18))
-    turn(p, "alloy", [(1.20, 0.55), (1.20, 0.80), (1.05, 0.90), (0.92, 0.80)], n=40, tint=MID)
-    for i in range(12):                                             # the blades of its iris
-        prism(p, "lumen", [(0.44, -0.14), (0.98, -0.30), (1.02, 0.16), (0.52, 0.10)], -0.02, 0.05, 0.02, at=(0, 0, 0.76), rot=(0, 0.12, TAU * i / 12), tint=WHITE)
-    p.blob("glow_signal", 0.50, (0, 0, 0.72), (1, 1, 0.45), amp=0, sub=4)
+    p = Part("pulse_0.5_core")                                      # and the eye behind it, shut: the same grown hide, with plates let in
+    high = lambda q: 0.80 * math.sqrt(max(0.0, 1 - (q / 2) ** 2))
+    p.dish("hide", [(2.02, -0.10), (1.90, 0.24), (1.55, 0.50), (1.10, 0.66), (0.55, 0.76), (0.05, 0.79)], n=96, amp=0.05, freq=1.6, lobes=17, lobe=0.03, tint=SICK, tip=PALE)
+    for k, (y, bow) in enumerate(((0.62, 0.30), (0.22, 0.16), (-0.42, -0.14), (-0.80, -0.26))):                             # folds above and below
+        q = [V(1.45 * u, y + bow * (1 - u * u) - 0.12 * u * u, high(V(1.45 * u, y).length) + 0.03) for u in (-1, -0.5, 0, 0.5, 1)]
+        p.tube("hide", q, [0.02, 0.09, 0.11, 0.09, 0.02], n=8, steps=16, amp=0.12, tint=SICK, tip=PALE, seed=k)
+    for i in range(9):
+        a = TAU * i / 9 + 0.2
+        prism(p, "alloy" if i % 3 == 0 else "plate", [(1.10, -0.22), (1.62, -0.30), (1.80, 0.0), (1.62, 0.30), (1.10, 0.22)], -0.06, 0.06, 0.04, at=(0, 0, 0.56), rot=(0, 0.42, a), tint=MID)
+    gap(p, [(-1.0, -0.06, high(1.0) + 0.02), (-0.35, -0.14, high(0.4) + 0.03), (0.35, -0.14, high(0.4) + 0.03), (1.0, -0.06, high(1.0) + 0.02)])
     export("eyecore", p)
     def ribs(p):
         for i in range(6):
@@ -750,7 +756,8 @@ def unblinking():
         a = TAU * i / 3
         rod(p, "alloy", polar(0.80, a, 0.16), polar(0.20, a, 0.52), 0.045, 7, tint=MID)
         claw(p, polar(0.7, a + 0.5, -0.05), polar(1.05, a + 0.5, 0.05), polar(1.25, a + 0.8, -0.35), 0.06)
-    port(p, 0.28, (0, 0, 0.22), iris=8)
+    turn(p, "plate", [(0.42, 0.06), (0.42, 0.22), (0.30, 0.32), (0.02, 0.34)], n=20, tint=MID)
+    gap(p, [(-0.22, 0.0, 0.34), (-0.08, 0.0, 0.36), (0.08, 0.0, 0.36), (0.22, 0.0, 0.34)])
     export("relay", p)
 
 
@@ -761,6 +768,7 @@ def siphon():
     for i in range(6):
         a = TAU * i / 6
         turn(p, "alloy", [(0.96, -0.1), (0.96, 0.16), (0.84, 0.24), (0.72, 0.10)], polar(2.45, a), n=28, tint=COPPER)
+        p.blob("flesh", 0.80, polar(2.45, a, -0.05), (1, 1, 0.32), amp=0.14, freq=2, tint=(0.85, 0.42, 0.42), seed=i)      # under each canister, and like the one in the middle
         b = a + TAU / 12
         p.tube("flesh", [polar(1.35, b, 0.10), polar(2.1, b + 0.05, 0.40), polar(3.0, b - 0.05, 0.22)], [0.30, 0.36, 0.26], n=14, amp=0.14, tint=(0.85, 0.42, 0.42))
         for r in (1.75, 2.55):
@@ -775,17 +783,19 @@ def siphon():
         export_parts.append(w)
     export("siphon", *export_parts)
     p = Part("pulse_1.1_core")
-    turn(p, "alloy", [(1.36, -0.30), (1.36, 0.36), (1.18, 0.52), (1.00, 0.42), (0.86, 0.10)], n=40, tint=COPPER)
-    p.blob("flesh", 0.98, (0, 0, -0.05), (1, 1, 0.55), amp=0.12, freq=2)
-    for i in range(14):
-        a = TAU * i / 14
-        p.tube("alloy", [polar(1.10, a, 0.40), polar(0.92, a, 0.76), polar(0.62, a, 0.84)], [0.085, 0.06, 0.008], n=7, amp=0.0, steps=6)
-    port(p, 0.42, (0, 0, 0.46), tint=COPPER)
+    turn(p, "alloy", [(1.12, -0.40), (1.12, 0.16), (0.98, 0.26), (0.84, 0.12)], n=32, tint=COPPER)              # one more socket like the six around it
+    p.blob("flesh", 0.96, (0, 0, -0.04), (1, 1, 0.42), amp=0.14, freq=2, tint=(0.85, 0.42, 0.42))
+    for i in range(3):
+        a = TAU * i / 3 + 0.4
+        hose(p, [polar(1.30, a, 0.05), polar(0.75, a + 0.5, 0.42), polar(0.70, a + 1.4, 0.42), polar(1.28, a + 1.9, 0.05)], 0.075, clamps=(0.25, 0.75))
+    gap(p, [(-0.28, 0.05, 0.36), (-0.10, -0.03, 0.39), (0.10, 0.04, 0.39), (0.28, -0.04, 0.36)])
     export("siphoncore", p)
     p = Part("pulse_1.4_canister")                                  # what it has drunk so far
     turn(p, "alloy", [(0.70, -0.2), (0.70, 0.12), (0.58, 0.22), (0.50, 0.12)], n=26, tint=MID)
-    p.blob("glow_signal", 0.52, (0, 0, 0.12), (1, 1, 0.62), amp=0.0, sub=3)
+    p.blob("plate", 0.52, (0, 0, 0.12), (1, 1, 0.62), amp=0.0, sub=3, tint=MID)
     for i in range(3):
+        a = PI * (i + 0.5) / 3
+        gap(p, [polar(q, a, 0.12 + 0.335 * math.sqrt(1 - (q / 0.56) ** 2)) for q in (0.24, 0.32, 0.40, 0.48)], 0.026)
         hoop(p, "alloy", ngon(20, 0.60), ngon(20, 0.52), -0.05, 0.05, 0.015, at=(0, 0, 0.10), rot=(PI / 2, 0, PI * i / 3), tint=COPPER)
     turn(p, "alloy", [(0.20, 0.40), (0.20, 0.54), (0.12, 0.60), (0.01, 0.60)], n=14, tint=MID)
     export("canister", p)
@@ -843,16 +853,20 @@ def midwife():
             claw(f, (s * 1.5, -1.0 - 0.3 * k, -0.2), (s * (2.6 + 0.25 * k), -1.0 - 0.75 * k, 0.4), (s * (2.1 + 0.1 * k), -2.3 - 0.75 * k, 0.1), 0.10)
     export("midwife", p, f)
     p = Part("pulse_1.8_core")
-    turn(p, "alloy", [(1.18, -0.35), (1.18, 0.22), (1.02, 0.38), (0.88, 0.25)], n=36, tint=MID)
-    p.blob("glow_signal", 0.90, (0, 0, 0.05), (1, 1, 0.55), amp=0, sub=4)
-    p.tube("hide", [(0.40, 0.30, 0.40), (0.0, 0.50, 0.50), (-0.42, 0.14, 0.52), (-0.28, -0.36, 0.50), (0.12, -0.42, 0.44)], [0.15, 0.22, 0.24, 0.18, 0.05], n=14, amp=0.12, tint=RAW, tip=PALE)
-    for i in range(6):
-        a = TAU * i / 6
-        prism(p, "alloy", [(0.70, -0.10), (1.12, -0.15), (1.12, 0.15), (0.70, 0.10)], 0.0, 0.10, 0.03, at=(0, 0, 0.38), rot=(0, 0.25, a), tint=MID)
+    p.blob("hide", 1.22, (0, 0, -0.06), (1.05, 1, 0.50), amp=0.09, freq=1.5, tint=BRUISE, tip=PALE, sub=5)      # skin over something that turns in its sleep
+    p.tube("hide", [(0.42, 0.34, 0.36), (0.0, 0.56, 0.46), (-0.46, 0.16, 0.48), (-0.30, -0.40, 0.46), (0.14, -0.46, 0.40)], [0.12, 0.18, 0.20, 0.15, 0.04], n=14, amp=0.12, tint=BRUISE, tip=PALE)
+    for i, y in enumerate((0.78, -0.72)):                           # and the straps close over it, like everywhere else
+        for k in range(5):
+            x = -1.12 + 0.56 * k
+            box(p, "plate" if i else "alloy", (0.60, 0.26, 0.14), (x, y + 0.05 * (2 - abs(k - 2)), 0.54 - 0.24 * abs(x) ** 2 * 0.6), (0, 0.42 * x, 0), 0.04, tint=MID)
+    gap(p, [(0.10, 0.22, 0.53), (0.16, 0.06, 0.55), (0.12, -0.10, 0.55), (0.18, -0.26, 0.51)])
     export("wombcore", p)
     p = Part("pulse_1.4_knuckle")
     prism(p, "plate", ngon(8, 0.74, 0.5), -0.35, 0.14, 0.10)
-    port(p, 0.34, (0, 0, 0.26), iris=8)
+    prism(p, "plate", ngon(8, 0.46, 0.5), 0.05, 0.28, 0.08, tint=MID)
+    for i in range(8):
+        p.blob("alloy", 0.055, polar(0.58, TAU * i / 8, 0.15), amp=0, sub=1, tint=MID)
+    gap(p, [(0.0, -0.26, 0.285), (0.0, -0.09, 0.30), (0.0, 0.09, 0.30), (0.0, 0.26, 0.285)])
     export("knuckle", p)
     p = Part()                                                      # forceps: pivot at the origin, wrist at -3.7, jaws beyond
     for s in (-1, 1):
@@ -885,14 +899,18 @@ def millwheel():
         p.blob("alloy", 0.10, polar(3.60, TAU * i / 20, 0.10), amp=0, sub=1, tint=MID)
     export("millwheel", p)
     p = Part("pulse_1.1_core")
-    gear(p, "alloy", 12, 1.12, 1.40, 0.80, -0.10, 0.36, 0.08, tint=DARK)
-    p.blob("lava", 0.95, (0, 0, 0.0), (1, 1, 0.45), amp=0.12, sub=4)
-    skull(p, V(0, 0.18, 0.42), 0.34, 0.0, up=False, tint=BURNT, tip=(0.95, 0.86, 0.72))
-    p.blob("glow_signal", 0.34, (0, -0.02, 0.86), (1, 1, 0.6), amp=0, sub=3)
+    p.dish("lava", [(1.42, -0.12), (1.20, 0.02), (0.60, 0.05), (0.05, 0.05)], n=60, amp=0.05, freq=2)
+    prism(p, "alloy", ngon(6, 0.96), -0.05, 0.30, 0.08, tint=DARK)                                                       # a seventh plate, and ribs across it like the spokes
+    for i in range(3):
+        b = TAU * i / 3 + 0.35
+        for k in (-1, 1):
+            p.tube("bone", [polar(1.45, b + 0.12 * k, 0.05), polar(0.72, b + 0.26 * k, 0.40), polar(0.20, b + 0.9 * k, 0.36)], [0.13, 0.12, 0.07], n=9, amp=0.14, tint=BURNT)
+    gap(p, [polar(0.62, 1.60, 0.31), polar(0.44, 1.45, 0.32), polar(0.30, 1.70, 0.32), polar(0.12, 1.40, 0.31)])
     export("millcore", p)
     p = Part("pulse_1.4_ingot")
     prism(p, "plate", ngon(6, 0.74), -0.22, 0.16, 0.08, tint=RUSTY)
-    prism(p, "glow_signal", ngon(6, 0.42), 0.05, 0.32, 0.10)
+    prism(p, "alloy", ngon(6, 0.42), 0.05, 0.28, 0.08, tint=DARK)
+    gap(p, [polar(0.30, 0.4, 0.285), polar(0.10, 0.6, 0.29), polar(0.10, 3.6, 0.29), polar(0.30, 3.4, 0.285)])
     for i in range(6):
         box(p, "alloy", (0.22, 0.12, 0.16), polar(0.56, TAU * (i + 0.5) / 6, 0.20), (0, 0, TAU * (i + 0.5) / 6), 0.03, tint=MID)
     export("ingot", p)
@@ -932,11 +950,13 @@ def choir():
     export("choir", p)
     p = Part("pulse_0.5_core")
     p.mass("hide", [(polar(1.15, TAU * i / 9).x, polar(1.15, TAU * i / 9).y, 0, 0.62) for i in range(9)] + [(0, 0, 0.05, 1.15)], voxel=0.09, amp=0.17, freq=2.6, tint=BRUISE, tip=(0.94, 0.88, 1.0), smooth=3)
-    turn(p, "alloy", [(1.06, 0.45), (1.06, 1.16), (0.92, 1.30), (0.74, 1.18)], n=36, tint=COLD)
-    for i in range(16):
-        a = TAU * i / 16
-        rod(p, "alloy", polar(1.80, a, 0.40), polar(1.04, a + 0.1, 1.08), 0.05, 7, tint=MID, r1=0.02)
-    p.blob("glow_signal", 0.76, (0, 0, 1.02), (1, 1, 0.42), amp=0, sub=4)
+    for i in range(7):                                              # one face among many
+        a = TAU * i / 7 + 0.25
+        mask(p, polar(1.28, a, 0.52), 0.84, a + PI / 2, COLD, i % 3 != 0)
+    mask(p, V(0.04, 0.02, 0.98), 0.92, 0.35, COLD, True)
+    for i in range(9):
+        a = TAU * i / 9
+        hose(p, [polar(1.95, a, 0.05), polar(1.30, a + 0.2, 0.86), polar(0.55, a + 0.45, 0.92)], 0.045, n=6)
     export("choircore", p)
     def face(p):
         prism(p, "alloy", [(0.12, -1.20), (0.12, 1.45), (-0.50, 1.40), (-1.05, 0.95), (-1.20, 0.10), (-0.85, -0.80)], 0.05, 0.30, 0.10, tint=PALE)
@@ -948,7 +968,7 @@ def choir():
     p = Part("pulse_0.9_mouth")
     for i in range(3):
         turn(p, "alloy", [(0.42 + 0.20 * i, -0.24 + 0.10 * i), (0.60 + 0.20 * i, -0.02 + 0.10 * i), (0.54 + 0.20 * i, 0.03 + 0.10 * i), (0.36 + 0.20 * i, -0.14 + 0.10 * i)], (0, 0, -0.1), n=26, tint=COLD)
-    port(p, 0.26, (0, 0, 0.12), tint=COLD, iris=8)
+    mask(p, V(0, 0, 0.10), 0.72, 0.0, COLD, True)
     export("mouthpiece", p)
 
 
@@ -981,15 +1001,20 @@ def metronome():
         gears.append(g)
     export("metronome", p, f, *gears)
     p = Part("pulse_1.8_core")
-    p.blob("flesh", 0.98, (0, 0, 0), (1, 1, 0.55), amp=0.14, freq=2, tint=(1, 0.8, 0.7))
-    gear(p, "alloy", 16, 1.02, 1.20, 0.76, 0.14, 0.38, 0.06, tint=BRASS)
-    for i in range(12):
-        prism(p, "alloy", [(0.44, -0.035), (0.66, -0.05), (0.66, 0.05), (0.44, 0.035)], 0.40, 0.50, 0.015, rot=(0, 0, TAU * i / 12), tint=IVORY)
-    port(p, 0.40, (0, 0, 0.44), tint=BRASS)
+    p.blob("flesh", 1.12, (0, 0, -0.05), (1.05, 1, 0.50), amp=0.14, freq=1.4, tint=(0.62, 0.42, 0.45), tip=(1.0, 0.84, 0.80), sub=5)      # the same flesh, with the same vessels
+    high = lambda q: 0.56 * math.sqrt(max(0.0, 1 - (q / 1.14) ** 2)) - 0.04
+    for i in range(9):
+        a = TAU * i / 9 + 0.2
+        p.tube("flesh", [polar(0.14 + 0.24 * k, a + 0.22 * math.sin(k * 2 + i), high(0.14 + 0.24 * k) + 0.03) for k in range(5)], [0.05, 0.08, 0.08, 0.07, 0.04], n=8, amp=0.2, tint=(0.55, 0.10, 0.18))
+    for k in range(5):                                              # a band of brass, half grown over
+        b = 0.5 + 0.42 * k
+        box(p, "alloy", (0.40, 0.17, 0.12), polar(0.86, b, high(0.86) + 0.04), (0, 0.5, b), 0.03, tint=BRASS)
+    gap(p, [(-0.32, -0.20, high(0.38) + 0.05), (-0.10, -0.12, high(0.15) + 0.06), (0.12, -0.22, high(0.25) + 0.06), (0.36, -0.14, high(0.38) + 0.05)])
     export("enginecore", p)
     p = Part("pulse_1.4_bob")
     turn(p, "alloy", [(0.80, -0.30), (0.86, 0.0), (0.74, 0.18), (0.50, 0.24)], n=32, tint=BRASS)
-    port(p, 0.34, (0, 0, 0.30), tint=IVORY, iris=12)
+    turn(p, "alloy", [(0.50, 0.10), (0.50, 0.28), (0.36, 0.38), (0.02, 0.40)], n=28, tint=BRASS)
+    gap(p, [(-0.28, 0.0, 0.40), (-0.10, 0.0, 0.415), (0.10, 0.0, 0.415), (0.28, 0.0, 0.40)])
     export("bob", p)
     p = Part()                                                      # a pendulum with a blade
     for s in (-1, 1):
@@ -1074,169 +1099,468 @@ def limbs():
 
 # --- shots --------------------------------------------------------------------
 
+def shot(name, p):
+    for v in p.bm.verts:                                            # their grounds are full of edges and lamps, so they are a little larger than living ones
+        v.co *= 1.16
+    sharpen(p, (*HARD, "petal"))
+    M.wet(p)
+    M.export("shot_" + name, p)
+
+
 def shots():
-    """As in make_models.py: vertex colours are the glow itself, dark skin keeps it apart from any ground, and what points
-    somewhere flies along +Y. Living things throw curves. These are cut, straight and exact."""
-    HOT = (1.0, 0.96, 0.88)
-    def back(p, outline, tint, grow=0.09, at=(0, 0, 0), rot=(0, 0, 0)):
-        prism(p, "petal", inset(outline, -grow), -0.20, -0.10, 0.02, tint=tint, at=at, rot=rot, foot=0.7)
-    def cut(p, outline, tint, z=0.0, edge=0.05, **kw):
-        """A plate with a bright face and a darker rim."""
-        loft(p, "petal", [(outline, -0.10 + z), (outline, z)], tint=tuple(c * 0.62 for c in tint), foot=0.8, caps=False, **kw)
-        loft(p, "petal", [(outline, z), (inset(outline, edge), z + 0.06)], tint=tint, foot=0.85, **kw)
+    """What the machines throw. Each looks like whoever throws it, and like something that was once alive: dead skin and raw flesh, with metal grown
+    through it, needles, saws, hooks and cables, and a lens that has found you. Nothing is even, and nothing is whole.
+    As in make_models.py the vertex colours are all the light there is. What is grey glows: the game gives it the light of the region."""
+    BLACK, IRON, STEEL, EDGE = (0.010, 0.012, 0.018), (0.050, 0.058, 0.074), (0.17, 0.20, 0.25), (0.60, 0.70, 0.82)
+    SKIN, WELT, MEAT, BLOOD = (0.44, 0.35, 0.28), (0.26, 0.13, 0.13), (0.42, 0.030, 0.035), (0.80, 0.03, 0.03)
+    TUSK, LAMP, GLOW, EMBER = (0.80, 0.66, 0.44), (1.0, 1.0, 1.0), (0.80, 0.80, 0.80), (0.52, 0.52, 0.52)
 
-    p = Part()                                                      # filing: a sliver of steel
-    o = [(0, -0.52), (0.13, -0.10), (0.05, 0.58), (-0.05, 0.58), (-0.13, -0.10)]
-    back(p, o, (0.0, 0.10, 0.20))
-    cut(p, o, (0.35, 0.85, 1.0))
-    cut(p, [(x * 0.42, y * 0.62 + 0.05) for x, y in o], HOT, 0.09, 0.02)
-    export("shot_filing", p)
+    def ahead(o):
+        """Outlines run anticlockwise."""
+        return o if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(o, o[1:] + o[:1])) > 0 else o[::-1]
 
-    p = Part()                                                      # stitch: a curved needle and its thread
-    arc = [V(0.34 * math.cos(b) - 0.18, 0.46 * math.sin(b), 0) for b in (-1.35, -0.7, 0.0, 0.7, 1.45)]
-    p.tube("petal", [q - V(0, 0, 0.12) for q in arc], [0.10, 0.15, 0.16, 0.14, 0.04], n=8, steps=14, amp=0, tint=(0.10, 0.12, 0.0))
-    p.tube("petal", arc, [0.05, 0.075, 0.08, 0.065, 0.006], n=8, steps=14, amp=0, tint=(0.95, 0.92, 0.10), tip=HOT)
-    p.tube("petal", [arc[0], V(0.10, -0.72), V(-0.10, -0.90)], [0.035, 0.03, 0.01], n=6, amp=0, tint=(0.70, 0.62, 0.05))
-    export("shot_stitch", p)
+    def plate(p, o, face=IRON, rim=GLOW, edge=0.030, z=0.0, at=(0, 0, 0), rot=(0, 0, 0)):
+        """Black metal with an edge that glows. The skin below it keeps it apart from the ground."""
+        o, n, edge = ahead(o), len(o), edge * 1.35
+        loops = [(inset(o, -0.060), z - 0.15, BLACK), (inset(o, -0.060), z - 0.08, BLACK), (o, z - 0.05, rim), (o, z, rim), (inset(o, edge * 0.8), z + 0.012, rim), (inset(o, edge * 1.7), z + 0.022, face), (inset(o, edge * 2.0), z + 0.026, face)]
+        verts = [V(x, y, h) for q, h, _ in loops for x, y in q]
+        faces = [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i) for k in range(len(loops) - 1) for i in range(n)]
+        faces += [tuple((len(loops) - 1) * n + i for i in f) for f in geometry.tessellate_polygon([[V(x, y) for x, y in loops[-1][0]]])]
+        p.add("petal", verts, faces, [c for _, _, c in loops for _ in range(n)], at=at, rot=rot)
 
-    p = Part()                                                      # pulse: an open ring with four gaps
-    hoop(p, "petal", ngon(28, 0.56), ngon(28, 0.22), -0.18, -0.08, 0.02, tint=(0.0, 0.14, 0.03))
+    def sting(p, q, r, n=6, steps=8, tint=EMBER, tip=LAMP):
+        """A needle, a hook or a thorn, with black iron under it. Its point glows."""
+        p.tube("petal", [v - V(0, 0, r * 0.9) for v in q], [r * 1.9, r * 1.8, r * 1.5, r * 0.8], n=5, steps=steps, amp=0, tint=BLACK)
+        p.tube("petal", q, [r, r * 0.86, r * 0.54, 0.004], n=n, steps=steps, amp=0, tint=tint, tip=tip)
+
+    def needle(p, a, b, r, tint=STEEL, tip=EDGE):
+        p.tube("petal", [a - V(0, 0, r), b - V(0, 0, r)], [r * 1.7, r * 0.8], n=5, steps=2, amp=0, tint=BLACK)
+        p.tube("petal", [a, b], [r, r * 0.8, 0.003], n=6, steps=5, amp=0, tint=tint, tip=tip)
+
+    def cable(p, q, r, steps=14, every=3, bead=False):
+        """Ribbed, black, and torn off at the end. With beads there is still current in it."""
+        p.tube("petal", q, [r * 1.05, r, r * 0.85], n=6, steps=steps, amp=0, tint=STEEL, tip=IRON)
+        path = M.spline(q, steps)
+        for i in range(1, steps, every):
+            p.blob("petal", r * 1.32, path[i], (1, 1, 0.9), amp=0, sub=1, tint=GLOW if bead else IRON)
+        for k in (-1, 0, 1):
+            d = (path[-1] - path[-2]).normalized()
+            p.tube("petal", [path[-1], path[-1] + d * 0.05 + V(k * 0.035, 0)], [r * 0.30, 0.003], n=4, steps=2, amp=0, tint=GLOW)
+
+    def lens(p, at, r, turned=0.0, lid=True):
+        """An eye put in where there was one before: a turned ring, screws, a light with a slit, and half a lid of iron over it."""
+        x, y, z = at
+        turn(p, "petal", [(r * 1.62, -r * 0.7), (r * 1.58, r * 0.05), (r * 1.36, r * 0.26), (r * 1.12, r * 0.20), (r * 1.00, -r * 0.1)], at, n=14, tint=IRON, tip=STEEL)
+        p.blob("petal", r * 1.02, at, (1, 1, 0.60), amp=0, sub=2, tint=GLOW, tip=LAMP)
+        p.blob("petal", r, (x, y, z + r * 0.33), (0.22, 0.80, 0.42), amp=0, sub=1, tint=(0, 0, 0), rot=(0, 0, turned))
+        p.blob("petal", r * 0.17, (x - r * 0.36, y + r * 0.34, z + r * 0.56), amp=0, sub=1, tint=(1.0, 0.97, 0.94))
+        for i in range(3):
+            p.blob("petal", r * 0.17, (x + r * 1.34 * math.cos(turned + 0.4 + TAU * i / 3), y + r * 1.34 * math.sin(turned + 0.4 + TAU * i / 3), z + r * 0.24), amp=0, sub=1, tint=EDGE)
+        if lid:
+            c, s = math.cos(turned * 0.5 + 0.22), math.sin(turned * 0.5 + 0.22)
+            q = [V(x + c * u * r * 1.45 + s * r * w, y + s * u * r * 1.45 - c * r * w, z + r * h) for u, w, h in ((-1, 0.45, 0.30), (0, 0.72, 0.60), (1, 0.45, 0.30))]
+            p.tube("petal", q, [r * 0.24, r * 0.46, r * 0.24], n=5, steps=6, amp=0, tint=STEEL, tip=IRON)
+
+    def flesh(p, r, at, scale=(1, 1, 0.7), seed=0.0, tint=SKIN, tip=None, sub=3):
+        """Skin that died some time ago."""
+        p.blob("petal", r * 1.12, V(*at) - V(0, 0, r * 0.45), (scale[0], scale[1], scale[2] * 0.6), amp=0.10, freq=2, sub=2, seed=seed, tint=BLACK)
+        p.blob("petal", r, at, scale, amp=0.26, freq=2.8, sub=sub, seed=seed, tint=tint, tip=tip or tint)
+
+    def vein(p, q, r=0.016, tint=BLOOD, tip=MEAT):
+        p.tube("petal", q, [r * 0.6, r, r * 0.8, 0.003], n=5, steps=9, amp=0.35, tint=tint, tip=tip)
+
+    def staples(p, q, w=0.055):
+        """What holds skin and metal together."""
+        path = M.spline(q, 24)
+        p.tube("petal", q, [0.006, 0.018, 0.006], n=5, steps=10, amp=0.3, tint=BLOOD)
+        for i in range(3, 24, 6):
+            d = (path[i + 1] - path[i - 1]).normalized()
+            s = V(d.y, -d.x)
+            p.tube("petal", [path[i] - s * w, path[i] + V(0, 0, 0.022), path[i] + s * w], [0.012, 0.014, 0.012], n=5, steps=4, amp=0, tint=EDGE)
+
+    def saw(a, b, n, deep, lean=0.5):
+        """Teeth from a to b, pointing to the right of the way."""
+        a, b = Vector(a), Vector(b)
+        d = (b - a) / n
+        s = Vector((d.y, -d.x)).normalized()
+        return [tuple(q) for i in range(n) for q in (a + d * i, a + d * (i + lean) + s * deep * (1.0 if i % 2 else 0.70))]
+
+    around = lambda r, a, z=0.0: V(r * math.cos(a), r * math.sin(a), z)
+
+    # The waves.
+    p = Part()                                                      # wire moth: what is left of one, all blades, and it still comes at you
+    for k, l in ((-1, 0.90), (1, 1.06)):
+        o = [(k * 0.03, 0.26), (k * 0.03, -0.04)] + saw((k * 0.12, -0.12), (k * 0.52 * l, -0.50 * l), 4, 0.075 * k) + [(k * 0.68 * l, -0.52 * l), (k * 0.55 * l, -0.12), (k * 0.30, 0.14)]
+        plate(p, o, z=0.0, edge=0.034)
+        vein(p, [V(k * 0.06, 0.12, 0.04), V(k * 0.24, -0.02, 0.045), V(k * 0.36 * l, -0.20, 0.04), V(k * 0.54 * l, -0.38, 0.035)], 0.013, GLOW, EMBER)
+        sting(p, [V(k * 0.05, 0.20, 0.03), V(k * 0.14, 0.36, 0.05), V(k * 0.13, 0.52, 0.04), V(k * 0.03, 0.70 * l)], 0.034)
+    flesh(p, 0.115, (0.01, -0.02, 0.06), (0.95, 2.3, 0.8), 1)
+    staples(p, [V(-0.02, -0.20, 0.15), V(0.03, -0.10, 0.16), V(-0.01, 0.02, 0.16)], 0.05)
+    lens(p, (0, 0.17, 0.13), 0.092)
+    cable(p, [V(0, -0.24, 0.02), V(0.07, -0.42), V(-0.05, -0.56), V(0.04, -0.70)], 0.034)
+    shot("filing", p)
+
+    p = Part()                                                      # suture: a hand of curved needles that sews flesh shut, whoever's it is
+    flesh(p, 0.190, (0, -0.12, 0.02), (1, 1.1, 0.75), 2)
+    for i, (x, top) in enumerate(((-1.0, 0.44), (-0.45, 0.66), (0.10, 0.54), (0.52, 0.72), (1.05, 0.40))):
+        sting(p, [V(x * 0.12, -0.04, 0.03), V(x * 0.36, 0.14, 0.06), V(x * 0.38, top * 0.66, 0.04), V(x * 0.10, top)], 0.040, steps=10)
+    lens(p, (0.03, -0.10, 0.165), 0.090, 0.3)
+    staples(p, [V(-0.14, -0.22, 0.11), V(-0.03, -0.265, 0.12), V(0.12, -0.22, 0.10)], 0.045)
+    for x, w in ((-0.11, 0.62), (0.02, 0.86), (0.12, 0.70)):
+        cable(p, [V(x, -0.26), V(x * 2.2 + 0.05, -0.42, 0.02), V(x * 0.6 - 0.05, -0.56), V(x * 2.0, -w)], 0.032, bead=x == 0.02)
+    shot("stitch", p)
+
+    p = Part()                                                      # node: a mine. Skin has grown over half of it
+    plate(p, ngon(14, 0.34), z=0.0, edge=0.05)
+    for i in range(11):
+        a, l = TAU * i / 11, (0.70, 0.52, 0.62, 0.48)[i % 4]
+        sting(p, [around(0.26, a, 0.0), around(0.38, a + 0.03, 0.03), around(0.48, a + 0.08, 0.02), around(l, a + 0.18, -0.02)], 0.044, steps=5)
+    flesh(p, 0.225, (-0.12, -0.10, 0.03), (1.15, 1.0, 0.62), 4)
+    vein(p, [V(-0.30, -0.12, 0.13), V(-0.18, -0.22, 0.17), V(-0.02, -0.24, 0.13), V(0.10, -0.22, 0.06)])
+    staples(p, [V(-0.24, 0.10, 0.09), V(-0.04, 0.045, 0.13), V(0.08, -0.16, 0.10)], 0.05)
+    lens(p, (0.06, 0.06, 0.13), 0.135, 0.5)
+    shot("pulse", p)
+
+    p = Part()                                                      # hauler: a ram with tusks. Meat bulges between its ribs
+    plate(p, [(-0.20, -0.44), (0.16, -0.46), (0.30, -0.30), (0.34, 0.10), (0.22, 0.34), (-0.20, 0.32), (-0.35, 0.08), (-0.31, -0.32)], z=-0.02, edge=0.045)
+    flesh(p, 0.225, (0, -0.12, 0.03), (0.98, 1.25, 0.60), 5, MEAT, (0.62, 0.06, 0.06))
+    for i, y in enumerate((-0.33, -0.19, -0.05)):                   # ribs of iron, lit from inside
+        p.tube("petal", [V(-0.27, y - 0.03, 0.04), V(-0.12, y + 0.02, 0.185), V(0.12, y + 0.03, 0.185), V(0.27, y - 0.02, 0.04)], [0.030, 0.036, 0.030], n=6, steps=9, amp=0, tint=IRON, tip=STEEL)
+        p.tube("petal", [V(-0.19, y + 0.075, 0.12), V(0, y + 0.10, 0.175), V(0.19, y + 0.08, 0.12)], [0.006, 0.024, 0.006], n=5, steps=7, amp=0.2, tint=LAMP)
+    for k, l in ((-1, 0.70), (1, 0.60)):
+        q = [V(k * 0.20, 0.14, 0.02), V(k * 0.40, 0.26, 0.05), V(k * 0.38, 0.48, 0.03), V(k * 0.15, l)]
+        p.tube("petal", [v - V(0, 0, 0.07) for v in q], [0.10, 0.09, 0.07, 0.02], n=5, steps=9, amp=0, tint=BLACK)
+        p.tube("petal", q, [0.070, 0.062, 0.042, 0.004], n=7, steps=11, amp=0.04, tint=STEEL, tip=LAMP)
+        for y in (-0.30, -0.12, 0.06):
+            sting(p, [V(k * 0.30, y), V(k * 0.40, y + 0.01, 0.02), V(k * 0.47, y - 0.03), V(k * 0.52, y - 0.12)], 0.032, n=5, steps=5)
+    for x, y, r in ((-0.09, 0.17, 0.070), (0.08, 0.20, 0.052), (0.02, 0.06, 0.036)):
+        lens(p, (x, y, 0.12), r, x * 5, lid=r > 0.05)
     for i in range(4):
-        a = TAU * i / 4
-        o = [(0.48 * math.cos(a + b), 0.48 * math.sin(a + b)) for b in (0.18, 0.53, 0.88, 1.23, 1.39)] + [(0.33 * math.cos(a + b), 0.33 * math.sin(a + b)) for b in (1.39, 1.23, 0.88, 0.53, 0.18)]
-        cut(p, o, (0.30, 1.0, 0.28), 0, 0.03)
-    p.blob("petal", 0.10, V(0, 0, 0.05), amp=0, sub=2, tint=HOT)
-    export("shot_pulse", p)
+        x = (i - 1.5) * 0.085
+        needle(p, V(x, 0.30, 0.02), V(x * 0.9, 0.46 - 0.05 * (i % 2), 0.02), 0.030, TUSK, (1.0, 0.95, 0.80))
+    cable(p, [V(-0.10, -0.42), V(-0.20, -0.56), V(-0.08, -0.72)], 0.036)
+    shot("slug", p)
 
-    p = Part()                                                      # slug: heavy, blunt, hot at the front
-    o = [(-0.24, -0.46), (0.24, -0.46), (0.30, -0.34), (0.30, 0.22), (0.16, 0.50), (-0.16, 0.50), (-0.30, 0.22), (-0.30, -0.34)]
-    back(p, o, (0.20, 0.03, 0.0), 0.10)
-    cut(p, o, (1.0, 0.36, 0.05))
-    for y in (-0.30, -0.12, 0.06):
-        cut(p, rect(-0.23, y - 0.035, 0.23, y + 0.035), (0.40, 0.07, 0.0), 0.05, 0.01)
-    cut(p, [(-0.17, 0.18), (0.17, 0.18), (0.09, 0.42), (-0.09, 0.42)], HOT, 0.07, 0.03)
-    export("shot_slug", p)
+    p = Part()                                                      # emitter: its fan, broken, and used as a saw
+    o = []
+    for i in range(9):
+        a, r = TAU * i / 9, (0.70, 0.58, 0.66, 0.50)[i % 4]
+        o += [tuple(around(q, a + b)[:2]) for q, b in ((0.36, 0.00), (0.50, 0.10), (r, 0.42), (0.52, 0.44), (0.39, 0.54))]
+    plate(p, o, z=0.0, edge=0.030)
+    for i in range(3):
+        a = TAU * i / 3
+        cable(p, [around(0.12, a, 0.05), around(0.26, a + 0.5, 0.06), around(0.36, a + 1.1, 0.04)], 0.028, steps=8)
+        vein(p, [around(0.15, a + 1, 0.08), around(0.24, a + 1.2, 0.06), around(0.33, a + 1.1, 0.04), around(0.42, a + 1.3, 0.03)])
+    flesh(p, 0.185, (0.01, -0.01, 0.03), (1, 1, 0.7), 6, SKIN, WELT)
+    lens(p, (0, 0, 0.15), 0.108)
+    shot("arc", p)
 
-    p = Part()                                                      # arc: a discharge
-    zig = [V(-0.44, 0.20), V(-0.12, 0.02), V(-0.05, 0.22), V(0.12, -0.20), V(0.16, 0.0), V(0.46, -0.18)]
-    for a, b in zip(zig, zig[1:]):
-        rod(p, "petal", a - V(0, 0, 0.13), b - V(0, 0, 0.13), 0.13, 6, tint=(0.05, 0.02, 0.26))
-        rod(p, "petal", a, b, 0.066, 6, tint=(0.46, 0.44, 1.0))
-        rod(p, "petal", a + V(0, 0, 0.06), b + V(0, 0, 0.06), 0.028, 5, tint=HOT)
-    export("shot_arc", p)
+    # The guns, one in each region.
+    p = Part()                                                      # Plated Skin: a harpoon, still in the skin it was driven through
+    plate(p, [(0, 0.74), (-0.10, 0.44), (-0.27, 0.28), (-0.25, 0.20), (-0.10, 0.27), (-0.07, -0.02), (-0.22, -0.18), (-0.20, -0.25), (-0.06, -0.18), (-0.05, -0.50), (0.05, -0.50), (0.06, -0.12), (0.19, -0.20), (0.22, -0.13), (0.07, 0.03), (0.10, 0.30), (0.23, 0.18), (0.27, 0.25), (0.10, 0.46)], z=0.02, edge=0.026)
+    p.tube("petal", [V(0, -0.36, 0.05), V(0.012, 0.0, 0.06), V(-0.01, 0.30, 0.055), V(0, 0.56, 0.05)], [0.010, 0.030, 0.026, 0.006], n=5, steps=9, amp=0.2, tint=GLOW, tip=LAMP)
+    flesh(p, 0.150, (0.02, 0.10, 0.04), (1.50, 0.62, 0.62), 7, SKIN, WELT)
+    for x, y, l in ((-0.20, 0.10, 0.22), (0.23, 0.12, 0.28), (0.10, 0.04, 0.17), (-0.09, 0.03, 0.20)):       # shreds of it
+        p.tube("petal", [V(x, y, 0.03), V(x * 1.25, y - l * 0.5, 0.05), V(x * 1.10, y - l, 0.0)], [0.055, 0.034, 0.004], n=5, steps=6, amp=0.25, tint=WELT, tip=MEAT)
+    lens(p, (0.0, 0.10, 0.145), 0.066)
+    cable(p, [V(0, -0.48), V(0.07, -0.58), V(-0.04, -0.68), V(0.04, -0.80)], 0.034)
+    shot("rivet", p)
 
-    p = Part()                                                      # rivet
-    o = [(-0.10, -0.50), (0.10, -0.50), (0.10, 0.10), (0.26, 0.10), (0.26, 0.24), (0.13, 0.42), (-0.13, 0.42), (-0.26, 0.24), (-0.26, 0.10), (-0.10, 0.10)]
-    back(p, o, (0.03, 0.14, 0.0), 0.08)
-    cut(p, o, (0.62, 1.0, 0.22), 0, 0.03)
-    cut(p, [(-0.14, 0.18), (0.14, 0.18), (0.07, 0.32), (-0.07, 0.32)], HOT, 0.06, 0.02)
-    export("shot_rivet", p)
+    p = Part()                                                      # Red Mains: a tick made of a pump. It is full, and still thirsty
+    for i in range(6):
+        k, j = 1 if i > 2 else -1, i % 3
+        y = 0.06 - 0.15 * j
+        sting(p, [V(k * 0.15, y, 0.02), V(k * 0.36, y + 0.12 - 0.08 * j, 0.07), V(k * 0.50, y + 0.05 - 0.10 * j, 0.03), V(k * (0.54 + 0.04 * j), y - 0.16 - 0.05 * j, -0.03)], 0.034, steps=8)
+    p.blob("petal", 0.300, V(0, -0.18, -0.12), (1.02, 1.15, 0.4), amp=0.05, sub=2, tint=BLACK)
+    p.blob("petal", 0.265, V(0, -0.18, 0.02), (1.0, 1.16, 0.72), amp=0.10, freq=2.2, sub=3, tint=(0.55, 0.55, 0.55), tip=(0.95, 0.95, 0.95))
+    for k in (-0.75, 0.0, 0.75):                                    # hoops that hold it in
+        p.tube("petal", [V(k * 0.12, 0.10, 0.10), V(k * 0.27, -0.10, 0.20 - 0.06 * abs(k)), V(k * 0.26, -0.30, 0.17 - 0.05 * abs(k)), V(k * 0.08, -0.48, 0.03)], [0.020, 0.028, 0.026, 0.018], n=5, steps=10, amp=0, tint=IRON, tip=STEEL)
+    p.tube("petal", [V(-0.265, -0.20, 0.03), V(-0.13, -0.20, 0.17), V(0.0, -0.20, 0.215), V(0.13, -0.20, 0.17), V(0.265, -0.20, 0.03)], [0.030] * 2, n=5, steps=10, amp=0, tint=IRON)
+    flesh(p, 0.150, (0, 0.17, 0.04), (1.05, 0.95, 0.75), 8, SKIN, WELT)
+    for k in (-1, 1):
+        lens(p, (k * 0.075, 0.17, 0.140), 0.052, k * 0.7, lid=False)
+        sting(p, [V(k * 0.10, 0.24, 0.03), V(k * 0.19, 0.34, 0.05), V(k * 0.17, 0.46, 0.03), V(k * 0.06, 0.54)], 0.034)
+    needle(p, V(0, 0.26, 0.05), V(0, 0.82, 0.03), 0.032)
+    shot("coolant", p)
 
-    p = Part()                                                      # coolant: a jet that breaks into drops
-    p.blob("petal", 0.24, V(0, 0.20, -0.12), (0.95, 1.5, 0.4), amp=0, sub=3, tint=(0.20, 0.0, 0.05))
-    p.tube("petal", [V(0, -0.20), V(0, 0.18), V(0, 0.52)], [0.05, 0.16, 0.03], n=10, steps=10, amp=0, tint=(1.0, 0.10, 0.22), tip=(1.0, 0.72, 0.72))
-    for y, r in ((-0.30, 0.095), (-0.50, 0.070), (-0.66, 0.045)):
-        p.blob("petal", r * 1.5, V(0, y, -0.12), (1, 1, 0.4), amp=0, sub=2, tint=(0.20, 0.0, 0.05))
-        p.blob("petal", r, V(0, y), amp=0, sub=2, tint=(1.0, 0.16, 0.26))
-    p.blob("petal", 0.07, V(0.02, 0.26, 0.14), (0.8, 1.8, 0.5), amp=0, sub=2, tint=HOT)
-    export("shot_coolant", p)
+    p = Part()                                                      # Cradles: a maggot with a drill for a mouth
+    q = [V(0, 0.30, 0.02), V(-0.07, 0.12, 0.03), V(0.06, -0.14, 0.03), V(-0.04, -0.40, 0.02), V(0.06, -0.62)]
+    path = M.spline(q, 7)
+    for i in range(7):
+        r = 0.185 - 0.016 * i
+        p.blob("petal", r * 1.22, path[i] - V(0, 0, 0.12), (1, 0.8, 0.4), amp=0, sub=1, tint=BLACK)
+        p.blob("petal", r, path[i], (1, 0.70, 0.85), amp=0.14, freq=3, seed=i, sub=2, tint=SKIN, tip=(0.62, 0.52, 0.44))
+        if i < 6:
+            c, d = (path[i] + path[i + 1]) / 2, (path[i + 1] - path[i]).normalized()
+            s = V(d.y, -d.x)
+            p.tube("petal", [c + s * r * 0.98 * math.cos(b) + V(0, 0, r * 0.90 * math.sin(b)) for b in (0.0, PI / 4, PI / 2, 3 * PI / 4, PI)], [0.022, 0.030, 0.030, 0.030, 0.022], n=5, steps=8, amp=0, tint=GLOW if i % 2 else IRON)
+            for k in (-1, 1):
+                b = c + s * k * r * 0.86
+                sting(p, [b, b + s * k * 0.10 - d * 0.02 + V(0, 0, 0.04), b + s * k * 0.17, b + s * k * 0.19 + d * 0.11], 0.024, n=5, steps=5)
+    turn(p, "petal", [(0.160, 0.0), (0.150, 0.10), (0.115, 0.13), (0.090, 0.05)], (0, 0.33, 0.02), n=14, tint=IRON, tip=STEEL)
+    lens(p, (0.0, 0.31, 0.135), 0.090, lid=False)
+    for k, l in ((-1, 0.70), (1, 0.64)):
+        sting(p, [V(k * 0.10, 0.40, 0.02), V(k * 0.24, 0.48, 0.04), V(k * 0.20, 0.60, 0.03), V(k * 0.03, l)], 0.042)
+    needle(p, V(0, 0.42, 0.02), V(0, 0.62, 0.02), 0.045, STEEL, LAMP)
+    shot("larva", p)
 
-    p = Part()                                                      # larva: not finished, but on its way
-    for i in range(5):
-        y = 0.34 - 0.19 * i
-        x = 0.07 * math.sin(i * 1.4)
-        p.blob("petal", 0.235 - 0.026 * i, V(x, y, -0.12), (1.1, 0.85, 0.4), amp=0, sub=2, tint=(0.0, 0.14, 0.16))
-        p.blob("petal", 0.165 - 0.021 * i, V(x, y), (1.1, 0.80, 0.8), amp=0.05, sub=2, tint=lerp((0.86, 1.0, 0.94), (0.05, 0.72, 0.66), i / 4))
-    for s in (-1, 1):
-        rod(p, "petal", V(s * 0.07, 0.42), V(s * 0.17, 0.60), 0.030, 5, tint=(0.20, 1.0, 0.86), r1=0.006)
-    p.blob("petal", 0.05, V(0, 0.40, 0.14), amp=0, sub=2, tint=(1.0, 0.30, 0.20))
-    export("shot_larva", p)
+    p = Part()                                                      # Bone Works: a jaw that fell into the melt, and came out of it
+    plate(p, [(0.02, 0.56), (-0.13, 0.36), (-0.32, 0.30), (-0.28, 0.06), (-0.40, -0.14), (-0.20, -0.24), (-0.16, -0.50), (0.02, -0.36), (0.20, -0.46), (0.24, -0.20), (0.40, -0.06), (0.28, 0.10), (0.30, 0.34), (0.14, 0.34)], face=(0.065, 0.045, 0.040), z=0.0, edge=0.055)
+    for q in (((-0.18, 0.24), (-0.04, 0.10), (-0.10, -0.08), (0.04, -0.28)), ((0.22, 0.22), (0.10, 0.06), (-0.06, 0.02), (-0.24, -0.10)), ((0.10, 0.04), (0.18, -0.10), (0.12, -0.22), (0.16, -0.34))):
+        p.tube("petal", [V(x, y, 0.035) for x, y in q], [0.008, 0.032, 0.022, 0.006], n=5, steps=10, amp=0.4, freq=3, tint=LAMP, tip=GLOW)
+    for i, (x, l) in enumerate(((-0.24, 0.24), (-0.12, 0.34), (0.0, 0.22), (0.12, 0.38), (0.24, 0.27))):      # its teeth lead
+        b = V(x, 0.34 - abs(x) * 0.35, 0.04)
+        hook = [b, b + V(x * 0.20, l * 0.4, 0.03), b + V(x * 0.10, l * 0.75, 0.02), b + V(-x * 0.25, l)]
+        p.tube("petal", [v - V(0, 0, 0.06) for v in hook], [0.075, 0.066, 0.045, 0.012], n=5, steps=6, amp=0, tint=BLACK)
+        p.tube("petal", hook, [0.055, 0.050, 0.032, 0.004], n=6, steps=8, amp=0.06, tint=TUSK, tip=(1.0, 0.95, 0.80))
+    for k in (-1, 1):
+        sting(p, [V(k * 0.26, -0.04, 0.02), V(k * 0.42, 0.02, 0.05), V(k * 0.54, -0.06, 0.02), V(k * 0.60, -0.24)], 0.044)
+    lens(p, (-0.02, 0.10, 0.075), 0.092, 0.3)
+    shot("slag", p)
 
-    p = Part()                                                      # slag: a splinter of what was poured
-    o = [(-0.30, -0.26), (0.02, -0.44), (0.32, -0.20), (0.24, 0.12), (0.06, 0.50), (-0.12, 0.22), (-0.36, 0.10)]
-    back(p, o, (0.16, 0.02, 0.0), 0.10)
-    cut(p, o, (1.0, 0.24, 0.02), 0, 0.09)
-    cut(p, [(x * 0.52, y * 0.55 + 0.01) for x, y in o], (1.0, 0.76, 0.22), 0.08, 0.05)
-    export("shot_slag", p)
+    p = Part()                                                      # Quiet Mind: a brain in a clamp, with its nerves out
+    for i in range(7):
+        a, l = TAU * i / 7, (0.72, 0.54, 0.64)[i % 3]
+        sting(p, [around(0.14, a), around(0.32, a + 0.18, 0.03), around(0.48, a - 0.08, 0.02), around(l, a + 0.22, -0.02)], 0.044, steps=11)
+    flesh(p, 0.260, (0, 0, 0.0), (1, 1.06, 0.72), 9, (0.30, 0.17, 0.33), (0.46, 0.29, 0.46))
+    for i in range(6):                                              # its folds
+        a = TAU * i / 6
+        p.tube("petal", [around(0.05, a, 0.185), around(0.14, a + 0.5, 0.18), around(0.20, a - 0.05, 0.135), around(0.26, a + 0.25, 0.05)], [0.036, 0.044, 0.040, 0.020], n=6, steps=10, amp=0.16, freq=3, tint=(0.52, 0.32, 0.50), tip=(0.28, 0.15, 0.32))
+    for a in (0.5, 2.6, 4.7):                                       # the clamp
+        p.tube("petal", [around(0.33, a, -0.02), around(0.29, a, 0.14), around(0.15, a, 0.225), around(0.10, a, 0.19)], [0.038, 0.042, 0.034, 0.010], n=5, steps=7, amp=0, tint=IRON, tip=STEEL)
+    lens(p, (0.0, 0.0, 0.200), 0.095, 0.8)
+    shot("glyph", p)
 
-    p = Part()                                                      # glyph: one sign out of the word
-    sq = ngon(4, 0.52, 0.5)
-    hoop(p, "petal", inset(sq, -0.07), inset(sq, 0.20), -0.18, -0.08, 0.02, tint=(0.08, 0.02, 0.24))
+    p = Part()                                                      # Engine Heart: a piece of its gear with the muscle still on it
+    arc = lambda r, bs: [(r * math.cos(PI / 2 + b), r * math.sin(PI / 2 + b) - 0.40) for b in bs]
+    o = []
+    for i, r in enumerate((0.90, 1.02, 0.84, 1.00, 0.88)):
+        b = 0.86 - 0.40 * i
+        o += arc(0.68, (b,)) + arc(r, (b - 0.26,)) + arc(0.70, (b - 0.30,))
+    plate(p, o + arc(0.40, (-0.88, -0.50, -0.10, 0.30, 0.70)), face=(0.20, 0.115, 0.030), z=0.0, edge=0.036)
+    p.tube("petal", [V(-0.36, -0.04, 0.05), V(-0.14, 0.13, 0.12), V(0.12, 0.14, 0.12), V(0.35, -0.02, 0.05)], [0.050, 0.095, 0.080, 0.030], n=8, steps=12, amp=0.24, freq=2.6, tint=MEAT, tip=(0.66, 0.05, 0.05))
+    for x in (-0.24, -0.04, 0.17, 0.30):
+        p.tube("petal", [V(x, 0.06, 0.04), V(x * 1.1 + 0.03, -0.12, 0.05), V(x * 0.9, -0.28 - 0.08 * (x > 0), 0.0)], [0.050, 0.030, 0.004], n=5, steps=7, amp=0.25, tint=MEAT, tip=BLOOD)
+    lens(p, (-0.02, 0.10, 0.185), 0.090, 0.2)
+    shot("tooth", p)
+
+    # The wardens of the six regions.
+    p = Part()                                                      # Plate Warden: one of its shields that has learned to crawl
+    for i in range(8):
+        k, j = 1 if i > 3 else -1, i % 4
+        y = 0.24 - 0.19 * j
+        sting(p, [V(k * 0.18, y, 0.0), V(k * 0.38, y + 0.08, 0.05), V(k * 0.50, y + 0.02, 0.02), V(k * (0.55 + 0.02 * (j % 2)), y - 0.16, -0.03)], 0.034, steps=7)
+    plate(p, [(-0.13, -0.50), (0.15, -0.46), (0.20, -0.28), (0.33, 0.14), (0.27, 0.42), (0.10, 0.36), (0.0, 0.48), (-0.12, 0.36), (-0.28, 0.44), (-0.34, 0.16), (-0.20, -0.30)], z=0.03, edge=0.042)
+    flesh(p, 0.150, (0.10, -0.20, 0.05), (0.78, 1.25, 0.5), 11)
+    staples(p, [V(0.0, -0.36, 0.07), V(0.0, -0.18, 0.085), V(0.09, -0.01, 0.075)], 0.045)
+    p.tube("petal", [V(0, -0.16, 0.05), V(0, 0.02, 0.095), V(0, 0.14, 0.095), V(0, 0.32, 0.05)], [0.020, 0.105, 0.105, 0.020], n=8, steps=10, amp=0, tint=LAMP)
+    p.tube("petal", [V(0, -0.10, 0.12), V(0, 0.08, 0.185), V(0, 0.26, 0.12)], [0.006, 0.030, 0.006], n=5, steps=6, amp=0, tint=(0, 0, 0))
+    for k in (-1, 1):
+        p.tube("petal", [V(k * 0.02, -0.20, 0.09), V(k * 0.115, 0.0, 0.12), V(k * 0.115, 0.16, 0.12), V(k * 0.02, 0.37, 0.09)], [0.026, 0.040, 0.040, 0.022], n=5, steps=8, amp=0, tint=STEEL, tip=IRON)
+    shot("lens_skin", p)
+
+    p = Part()                                                      # Valve Warden: its wheel, with thorns on it for whoever wants to turn it off
+    for i in range(12):
+        a, l = TAU * i / 12, (0.72, 0.60, 0.66)[i % 3]
+        sting(p, [around(0.44, a, 0.0), around(0.53, a + 0.04, 0.03), around(0.59, a + 0.12, 0.02), around(l, a + 0.28, -0.02)], 0.040, n=5, steps=5)
+    p.tube("petal", [around(0.43, TAU * i / 14, -0.08) for i in range(16)], [0.105] * 16, n=6, steps=30, amp=0, tint=BLACK)
+    p.tube("petal", [around(0.43, TAU * i / 14, 0.02) for i in range(16)], [0.066] * 16, n=7, steps=36, amp=0.05, tint=(0.24, 0.085, 0.060))
+    p.tube("petal", [around(0.375, TAU * i / 14, 0.045) for i in range(16)], [0.022] * 16, n=5, steps=30, amp=0, tint=GLOW)
     for i in range(4):
-        a = PI / 2 * i
-        m = Matrix.Rotation(a, 2)
-        o = [tuple(m @ Vector(q)) for q in ((-0.36, -0.36), (0.18, -0.36), (0.18, -0.25), (-0.25, -0.25), (-0.25, 0.02), (-0.36, 0.02))]
-        cut(p, o, (0.62, 0.36, 1.0) if i % 2 else (0.86, 0.70, 1.0), 0, 0.02)
-    cut(p, ngon(4, 0.13), HOT, 0.03, 0.03)
-    export("shot_glyph", p)
+        a = TAU * i / 4 + 0.3
+        vein(p, [around(0.10, a, 0.04), around(0.20, a + 0.24, 0.06), around(0.30, a - 0.06, 0.05), around(0.42, a + 0.10, 0.07)], 0.060, MEAT, BLOOD)
+    cable(p, [around(0.40, 0.9, 0.09), around(0.46, 1.5, 0.10), around(0.36, 2.1, 0.10), around(0.45, 2.6, 0.08)], 0.034)
+    flesh(p, 0.185, (0, 0, 0.0), (1, 1, 0.75), 12, WELT, SKIN)
+    lens(p, (0, 0, 0.135), 0.112, 0.4)
+    shot("lens_mains", p)
 
-    p = Part()                                                      # tooth: broken off a gear
-    o = [(-0.36, -0.30), (0.36, -0.30), (0.30, -0.02), (0.16, 0.40), (-0.16, 0.40), (-0.30, -0.02)]
-    back(p, o, (0.10, 0.08, 0.03), 0.09)
-    cut(p, o, (0.98, 0.80, 0.42), 0, 0.06)
-    cut(p, rect(-0.16, -0.18, 0.16, -0.08), (0.30, 0.18, 0.05), 0.06, 0.01)
-    cut(p, [(-0.12, 0.06), (0.12, 0.06), (0.07, 0.30), (-0.07, 0.30)], HOT, 0.06, 0.02)
-    export("shot_tooth", p)
+    p = Part()                                                      # Cradle Warden: a hand, and it wants to hold something
+    flesh(p, 0.185, (0, -0.14, 0.02), (1.10, 1.0, 0.66), 13)
+    for i, (x, l) in enumerate(((-1.25, 0.34), (-0.62, 0.64), (-0.08, 0.74), (0.48, 0.66), (1.15, 0.44))):
+        q = [V(x * 0.13, -0.06, 0.03), V(x * 0.30, 0.14, 0.07), V(x * 0.37, l * 0.60, 0.06), V(x * 0.22, l, 0.0)]
+        p.tube("petal", [v - V(0, 0, 0.07) for v in q], [0.075, 0.068, 0.055, 0.02], n=5, steps=8, amp=0, tint=BLACK)
+        p.tube("petal", q[:3], [0.050, 0.044, 0.036], n=6, steps=8, amp=0, tint=EMBER, tip=GLOW)
+        sting(p, [q[2] - V(0, 0.02), q[2] * 0.6 + q[3] * 0.4 + V(x * 0.03, 0), q[2] * 0.3 + q[3] * 0.7 + V(x * 0.01, 0), q[3]], 0.040, n=5, steps=5)
+        for c in q[1:3]:
+            p.blob("petal", 0.056, c + V(0, 0, 0.02), amp=0, sub=1, tint=STEEL)
+    lens(p, (0.0, -0.12, 0.150), 0.098, 0.2)
+    staples(p, [V(-0.15, -0.24, 0.10), V(-0.02, -0.285, 0.115), V(0.13, -0.25, 0.10)], 0.042)
+    for x, w in ((-0.08, 0.66), (0.05, 0.80), (0.13, 0.60)):
+        cable(p, [V(x, -0.28), V(x * 1.8 + 0.04, -0.42), V(x * 0.8 - 0.04, -0.54), V(x * 1.6, -w)], 0.034, bead=x == 0.05)
+    shot("lens_cradle", p)
 
-    GREY, SHADE = (0.80, 0.80, 0.80), (0.07, 0.07, 0.07)            # the game colours these two by region
-    p = Part()                                                      # lens: a warden's shot
-    back(p, ngon(24, 0.44), SHADE)
-    hoop(p, "petal", ngon(24, 0.44), ngon(24, 0.33), -0.06, 0.06, 0.03, tint=GREY)
-    for i in range(3):
-        cut(p, [(0.30, -0.07), (0.62, -0.05), (0.62, 0.05), (0.30, 0.07)], GREY, 0, 0.02, rot=(0, 0, PI / 2 + TAU * i / 3))
-    p.blob("petal", 0.22, V(0, 0, 0.02), (1, 1, 0.6), amp=0, sub=3, tint=(0.62, 0.62, 0.62), tip=WHITE)
-    p.blob("petal", 0.10, V(0, 0, 0.14), amp=0, sub=2, tint=WHITE)
-    export("shot_lens", p)
-    p = Part()                                                      # mote: a small cross
-    cross = [(-0.09, -0.40), (0.09, -0.40), (0.09, -0.09), (0.40, -0.09), (0.40, 0.09), (0.09, 0.09), (0.09, 0.40), (-0.09, 0.40), (-0.09, 0.09), (-0.40, 0.09), (-0.40, -0.09), (-0.09, -0.09)]
-    back(p, cross, SHADE, 0.07)
-    cut(p, cross, GREY, 0, 0.03)
-    p.blob("petal", 0.11, V(0, 0, 0.08), amp=0, sub=2, tint=WHITE)
-    export("shot_mote", p)
+    p = Part()                                                      # Bone Warden: two jaws on one hub. It spins, and it bites with both
+    for k in (0, 1):
+        a = PI * k
+        q = [around(0.05, a), around(0.28, a + 0.06, 0.03), around(0.50, a + 0.40, 0.03), around(0.72 - 0.06 * k, a + 0.94)]
+        p.tube("petal", [v - V(0, 0, 0.10) for v in q], [0.15, 0.17, 0.14, 0.05], n=6, steps=10, amp=0, tint=BLACK)
+        p.tube("petal", q, [0.100, 0.112, 0.082, 0.005], n=8, steps=14, amp=0.10, freq=2.4, tint=(0.62, 0.46, 0.28), tip=(1.0, 0.93, 0.76))
+        path = M.spline(q, 24)
+        for j in range(6):
+            c, d = path[5 + 3 * j], (path[6 + 3 * j] - path[4 + 3 * j]).normalized()
+            s = V(-d.y, d.x)
+            sting(p, [c + s * 0.06, c + s * 0.13 + V(0, 0, 0.02), c + s * 0.18 + d * 0.02, c + s * (0.25 - 0.02 * (j % 2)) + d * 0.07], 0.032, n=5, steps=4)
+        plate(p, [(0.10, -0.07), (0.34, -0.12), (0.42, -0.02), (0.30, 0.06), (0.12, 0.06)], z=0.105, edge=0.020, rot=(0, 0, a + 0.10))
+        vein(p, [around(0.12, a + 1.2, 0.05), around(0.22, a + 0.8, 0.10), around(0.34, a + 0.55, 0.12), around(0.46, a + 0.62, 0.09)], 0.022)
+    flesh(p, 0.165, (0, 0, 0.03), (1, 1, 0.75), 14, MEAT, WELT)
+    lens(p, (0, 0, 0.150), 0.105, 0.5)
+    shot("lens_works", p)
 
-    p = Part()                                                      # glance: an eye that comes along
-    eye = [(0.0, -0.58), (0.17, -0.28), (0.22, 0.0), (0.17, 0.28), (0.0, 0.58), (-0.17, 0.28), (-0.22, 0.0), (-0.17, -0.28)]
-    back(p, eye, (0.02, 0.12, 0.0), 0.09)
-    cut(p, eye, (0.50, 1.0, 0.10), 0, 0.05)
-    cut(p, ngon(14, 0.15), (0.02, 0.10, 0.0), 0.06, 0.02)
-    p.blob("petal", 0.075, V(0, 0, 0.15), amp=0, sub=2, tint=HOT)
-    export("shot_glance", p)
+    p = Part()                                                      # Mind Warden: three of its threads, and each of them has seen you
+    for i, (x, top, r) in enumerate(((-0.33, 0.30, 0.080), (0.31, 0.38, 0.072), (-0.02, 0.60, 0.092))):
+        q = [V(x * 0.15, -0.34, 0.02), V(x * 0.7 + 0.09, -0.12, 0.04), V(x * 1.1 - 0.06, top * 0.45, 0.03), V(x, top, 0.02)]
+        p.tube("petal", [v - V(0, 0, 0.07) for v in q], [0.075, 0.07, 0.065], n=5, steps=12, amp=0, tint=BLACK)
+        cable(p, q, 0.040, steps=15, bead=True)
+        path = M.spline(q, 20)
+        for j in range(3):
+            c, s = path[5 + 4 * j], 1 if (i + j) % 2 else -1
+            sting(p, [c, c + V(s * 0.07, 0.0, 0.02), c + V(s * 0.12, -0.03), c + V(s * 0.15, -0.11)], 0.026, n=5, steps=4)
+        for b in (-0.5, 0.5):
+            sting(p, [q[3] + V(b * r, r), q[3] + V(b * r * 2.4, r * 1.6), q[3] + V(b * r * 2.0, r * 2.4), q[3] + V(b * r * 0.5, r * 3.0)], 0.024, n=5, steps=5)
+        lens(p, (x, top, 0.08), r, x)
+    flesh(p, 0.175, (0, -0.38, 0.03), (1, 1.05, 0.75), 15, (0.30, 0.17, 0.33), (0.48, 0.30, 0.48))
+    for a in (0.4, 1.7, 2.9, 4.2, 5.3):
+        p.tube("petal", [around(0.03, a, 0.155) + V(0, -0.38), around(0.10, a + 0.6, 0.15) + V(0, -0.38), around(0.17, a, 0.05) + V(0, -0.38)], [0.030, 0.036, 0.016], n=5, steps=7, amp=0.2, tint=(0.54, 0.34, 0.52), tip=(0.28, 0.15, 0.32))
+    for x in (-0.09, 0.09):
+        sting(p, [V(x, -0.48), V(x * 2.2, -0.56), V(x * 1.8, -0.64), V(x * 2.4, -0.76)], 0.032)
+    shot("lens_mind", p)
 
-    p = Part()                                                      # dose: a capsule, half full
-    pill = [(-0.17, -0.34), (-0.10, -0.46), (0.10, -0.46), (0.17, -0.34), (0.17, 0.34), (0.10, 0.46), (-0.10, 0.46), (-0.17, 0.34)]
-    back(p, pill, (0.18, 0.0, 0.02), 0.09)
-    cut(p, [q for q in pill if q[1] < 0] + [(0.17, 0.0), (-0.17, 0.0)], (1.0, 0.12, 0.12), 0, 0.03)
-    cut(p, [(-0.17, 0.04), (0.17, 0.04)] + [q for q in pill if q[1] > 0], HOT, 0, 0.03)
-    export("shot_dose", p)
+    p = Part()                                                      # Engine Warden: a saw round a heart that it does not let go
+    o = []
+    for i in range(13):
+        a = TAU * i / 13
+        o += [tuple(around(q, a + b)[:2]) for q, b in ((0.46, 0.0), ((0.70, 0.60, 0.66)[i % 3], 0.30), (0.48, 0.36))]
+    plate(p, o, face=(0.17, 0.10, 0.030), z=-0.02, edge=0.034)
+    for i in range(3):                                              # pistons, driven into it
+        a = TAU * i / 3 + 0.5
+        rod(p, "petal", around(0.24, a, 0.09), around(0.47, a, 0.03), 0.062, 7, tint=IRON)
+        rod(p, "petal", around(0.12, a, 0.13), around(0.30, a, 0.08), 0.034, 6, tint=EDGE)
+        p.blob("petal", 0.040, around(0.40, a + 1.05, 0.03), amp=0, sub=1, tint=GLOW)
+        vein(p, [around(0.18, a + 0.5, 0.12), around(0.28, a + 0.8, 0.07), around(0.36, a + 0.55, 0.04), around(0.45, a + 0.75, 0.03)], 0.026)
+    flesh(p, 0.235, (0, 0, 0.04), (1, 1.04, 0.70), 16, MEAT, (0.70, 0.06, 0.05))
+    lens(p, (0.01, 0.0, 0.190), 0.110, 0.6)
+    shot("lens_engine", p)
 
-    p = Part()                                                      # clamp: open jaws, going first
-    for s in (-1, 1):
-        q = [V(0, -0.36), V(s * 0.34, -0.22), V(s * 0.40, 0.14), V(s * 0.12, 0.46)]
-        p.tube("petal", [v - V(0, 0, 0.12) for v in q], [0.15, 0.17, 0.15, 0.05], n=7, steps=10, amp=0, tint=(0.0, 0.14, 0.14))
-        p.tube("petal", q, [0.075, 0.095, 0.08, 0.008], n=7, steps=10, amp=0, tint=(0.12, 0.92, 0.80), tip=HOT)
-    p.blob("petal", 0.12, V(0, -0.34, 0.04), amp=0, sub=2, tint=HOT)
-    export("shot_clamp", p)
+    p = Part()                                                      # satellite: four scalpels round a lens
+    for i, l in enumerate((0.74, 0.60, 0.70, 0.56)):
+        a = TAU * (i + 0.5) / 4
+        plate(p, [(0.14, -0.05), (0.34, -0.12), (l - 0.10, -0.10), (l, 0.10), (0.42, 0.03), (0.30, 0.07), (0.14, 0.06)], z=0.0, edge=0.026, rot=(0, 0, a))
+        sting(p, [around(0.20, a + 0.78, 0.0), around(0.30, a + 0.82, 0.03), around(0.37, a + 0.94, 0.02), around(0.43, a + 1.16)], 0.032, n=5, steps=5)
+    flesh(p, 0.200, (0.0, 0.0, 0.01), (1, 1, 0.66), 17, SKIN, WELT)
+    vein(p, [around(0.10, 0.2, 0.13), around(0.18, 0.7, 0.12), around(0.21, 1.3, 0.09), around(0.30, 1.6, 0.03)])
+    lens(p, (0, 0, 0.130), 0.112, 0.5)
+    shot("mote", p)
 
-    p = Part()                                                      # cog
-    gear(p, "petal", 8, 0.42, 0.60, 0.13, -0.18, -0.08, 0.02, tint=(0.18, 0.04, 0.0))
-    gear(p, "petal", 8, 0.34, 0.50, 0.17, -0.05, 0.06, 0.04, tint=(1.0, 0.48, 0.08))
-    hoop(p, "petal", ngon(18, 0.27), ngon(18, 0.18), 0.03, 0.11, 0.02, tint=HOT)
-    export("shot_cog", p)
+    # What is left are the bosses.
+    p = Part()                                                      # Unblinking: one of its eyes, torn out, lashes and all
+    for i in range(9):                                              # it cannot shut them any more
+        k = 1 if i > 4 else -1
+        a = PI / 2 + (i - 4) * 0.40
+        l = 0.70 - 0.05 * (i % 2)
+        sting(p, [around(0.24, a, 0.0), around(0.38, a + 0.02 * k, 0.05), around(0.50, a - 0.03 * k, 0.03), around(l, a - 0.12 * k, -0.02)], 0.032, n=5, steps=6)
+    p.blob("petal", 0.33, V(0, 0, -0.14), (1, 1, 0.35), amp=0, sub=2, tint=BLACK)
+    p.blob("petal", 0.270, V(0, 0, 0.0), (1, 1, 0.72), amp=0.03, sub=3, tint=(0.80, 0.70, 0.62), tip=(0.95, 0.88, 0.80))
+    for i in range(8):
+        a = TAU * i / 8 + 0.2
+        vein(p, [around(0.27, a, 0.02), around(0.225, a + 0.16, 0.11), around(0.19, a - 0.06, 0.145), around(0.145, a + 0.10, 0.170)], 0.015)
+    p.blob("petal", 0.150, V(0, 0.02, 0.115), (1, 1, 0.62), amp=0, sub=2, tint=GLOW, tip=LAMP)
+    p.blob("petal", 0.150, V(0, 0.02, 0.165), (0.22, 0.86, 0.40), amp=0, sub=1, tint=(0, 0, 0))
+    p.blob("petal", 0.026, V(-0.055, 0.08, 0.20), amp=0, sub=1, tint=(1.0, 0.97, 0.94))
+    for k in (-1, 1):                                               # the clamp that holds the lids open
+        p.tube("petal", [V(k * 0.10, -0.27, 0.06), V(k * 0.25, -0.13, 0.13), V(k * 0.27, 0.08, 0.12), V(k * 0.16, 0.24, 0.07)], [0.030, 0.044, 0.040, 0.012], n=5, steps=9, amp=0, tint=IRON, tip=STEEL)
+    cable(p, [V(0, -0.26, 0.0), V(0.08, -0.42), V(-0.06, -0.58), V(0.05, -0.78)], 0.050, bead=True)
+    vein(p, [V(-0.05, -0.24, 0.0), V(-0.10, -0.40), V(0.03, -0.54), V(-0.10, -0.70)], 0.028)
+    shot("glance", p)
 
-    p = Part()                                                      # word: the same sound three times
-    for i in range(3):
-        o = [(-0.34 + 0.07 * i, -0.36 + 0.30 * i), (0, -0.12 + 0.30 * i), (0.34 - 0.07 * i, -0.36 + 0.30 * i), (0.34 - 0.07 * i, -0.24 + 0.30 * i), (0, 0.02 + 0.30 * i), (-0.34 + 0.07 * i, -0.24 + 0.30 * i)]
-        back(p, o, (0.07, 0.02, 0.22), 0.06)
-        cut(p, o, lerp((1.0, 0.50, 0.92), HOT, i / 2), 0, 0.02)
-    export("shot_word", p)
+    p = Part()                                                      # Siphon: a syringe with something in it, and the needle first
+    plate(p, [(-0.16, -0.30), (0.16, -0.30), (0.18, 0.20), (0.07, 0.34), (-0.07, 0.34), (-0.18, 0.20)], z=-0.03, edge=0.03)
+    p.tube("petal", [V(0, -0.28, 0.04), V(0, -0.02, 0.05), V(0, 0.24, 0.04)], [0.125, 0.135, 0.075], n=10, steps=10, amp=0.05, tint=(0.95, 0.03, 0.02), tip=(1.0, 0.12, 0.05))
+    for y in (-0.24, -0.09, 0.06):
+        p.tube("petal", [V(-0.165, y, 0.02), V(-0.09, y, 0.150), V(0.09, y, 0.150), V(0.165, y, 0.02)], [0.022, 0.026, 0.022], n=5, steps=8, amp=0, tint=STEEL, tip=EDGE)
+    lens(p, (0.0, -0.01, 0.170), 0.062, lid=False)
+    needle(p, V(0, 0.28, 0.02), V(0.0, 0.84, 0.0), 0.042, STEEL, LAMP)
+    for k, l in ((-1, 0.52), (1, 0.60)):
+        sting(p, [V(k * 0.12, 0.18, 0.02), V(k * 0.28, 0.28, 0.05), V(k * 0.28, 0.42, 0.03), V(k * 0.10, l)], 0.036)
+        sting(p, [V(k * 0.10, -0.34, 0.02), V(k * 0.26, -0.34, 0.04), V(k * 0.36, -0.42, 0.02), V(k * 0.38, -0.58)], 0.038)
+    rod(p, "petal", V(0, -0.30, 0.02), V(0, -0.56, 0.02), 0.045, 7, tint=STEEL)
+    p.blob("petal", 0.085, V(0, -0.58, 0.02), (1.5, 0.5, 0.8), amp=0, sub=2, tint=IRON)
+    cable(p, [V(0.10, -0.24, 0.05), V(0.28, -0.20, 0.06), V(0.30, -0.02, 0.05), V(0.14, 0.12, 0.08)], 0.028, steps=9)
+    shot("dose", p)
 
-    p = Part()                                                      # tick: the hand of a clock
-    hand = [(-0.06, -0.62), (0.06, -0.62), (0.06, 0.12), (0.17, 0.12), (0.0, 0.62), (-0.17, 0.12), (-0.06, 0.12)]
-    back(p, hand, (0.04, 0.07, 0.14), 0.08)
-    cut(p, hand, (0.70, 0.88, 1.0), 0, 0.02)
-    cut(p, [(-0.07, 0.17), (0.07, 0.17), (0, 0.42)], HOT, 0.06, 0.02)
-    p.blob("petal", 0.13, V(0, -0.40, 0.02), amp=0, sub=2, tint=HOT)
-    export("shot_tick", p)
+    p = Part()                                                      # Midwife: her forceps. There are teeth in them
+    for k, l in ((-1, 0.72), (1, 0.66)):
+        q = [V(k * 0.04, -0.20, 0.02), V(k * 0.36, 0.02, 0.05), V(k * 0.38, 0.38, 0.04), V(k * 0.08, l)]
+        p.tube("petal", [v - V(0, 0, 0.09) for v in q], [0.12, 0.13, 0.11, 0.04], n=5, steps=10, amp=0, tint=BLACK)
+        p.tube("petal", q, [0.078, 0.086, 0.066, 0.005], n=7, steps=14, amp=0, tint=EMBER, tip=LAMP)
+        path = M.spline(q, 24)
+        for j in range(6):
+            c, d = path[6 + 3 * j], (path[7 + 3 * j] - path[5 + 3 * j]).normalized()
+            s = V(-d.y, d.x) * (1 if k > 0 else -1)
+            sting(p, [c + s * 0.04, c + s * 0.10 + V(0, 0, 0.02), c + s * 0.15, c + s * (0.24 - 0.05 * (j % 2)) + d * 0.03], 0.034, n=5, steps=4)
+        p.tube("petal", [path[3] + V(0, 0, 0.07), path[9] + V(k * 0.03, 0, 0.07), path[15] + V(k * 0.02, 0, 0.06)], [0.016, 0.044, 0.010], n=5, steps=9, amp=0.2, tint=IRON)
+        q = [V(k * 0.06, -0.26, 0.02), V(k * 0.20, -0.40, 0.03), V(k * 0.12, -0.54), V(k * 0.24, -0.72)]
+        cable(p, q, 0.044, bead=k > 0)
+    for y, w in ((0.02, 0.26), (0.13, 0.30)):                       # what hangs between them
+        p.tube("petal", [V(-w, y + 0.06, 0.03), V(-0.05, y - 0.05, 0.05), V(w, y + 0.03, 0.03)], [0.036, 0.012, 0.030], n=5, steps=10, amp=0.3, tint=MEAT, tip=BLOOD)
+    flesh(p, 0.170, (0, -0.20, 0.03), (1.05, 1.0, 0.70), 18)
+    lens(p, (0, -0.19, 0.155), 0.098, 0.3)
+    shot("clamp", p)
+
+    p = Part()                                                      # Millwheel: a wheel of bone and iron with a furnace for a mouth
+    for i in range(9):
+        a, l = TAU * i / 9, (0.74, 0.60, 0.68)[i % 3]
+        q = [around(0.32, a, 0.0), around(0.44, a + 0.03, 0.04), around(0.55, a + 0.14, 0.02), around(l, a + 0.36, -0.02)]
+        p.tube("petal", [v - V(0, 0, 0.09) for v in q], [0.12, 0.11, 0.08, 0.02], n=5, steps=6, amp=0, tint=BLACK)
+        p.tube("petal", q, [0.082, 0.074, 0.050, 0.004], n=6, steps=8, amp=0.06, tint=(0.52, 0.34, 0.18), tip=(1.0, 0.92, 0.72))
+    p.blob("petal", 0.300, V(0, 0, -0.06), (1, 1, 0.30), amp=0, sub=2, tint=BLACK)
+    p.blob("petal", 0.195, V(0, 0, -0.02), (1, 1, 0.40), amp=0.12, sub=2, tint=GLOW, tip=LAMP)
+    p.tube("petal", [around(0.315, TAU * i / 14, 0.03) for i in range(16)], [0.074] * 16, n=6, steps=32, amp=0, tint=IRON)
+    for i in range(9):
+        a = TAU * i / 9
+        p.blob("petal", 0.028, around(0.325, a, 0.105), amp=0, sub=1, tint=EDGE)
+        needle(p, around(0.29, a + 0.2, 0.08), around(0.10 + 0.06 * (i % 2), a + 0.42, 0.10), 0.036, STEEL, (1.0, 0.92, 0.72))
+    shot("cog", p)
+
+    p = Part()                                                      # Choir: one of its faces. Half of it is iron, and it screams
+    for i in range(6):
+        x = (i - 2.5) / 2.5
+        cable(p, [V(x * 0.20, -0.32, 0.0), V(x * 0.36 + 0.04, -0.46, 0.02), V(x * 0.30 - 0.05, -0.60), V(x * 0.46, -0.78 + 0.12 * abs(x))], 0.030, steps=10, bead=i % 2 == 0)
+    p.blob("petal", 0.40, V(0, 0.0, -0.14), (0.86, 1.18, 0.35), amp=0, sub=2, tint=BLACK)
+    p.blob("petal", 0.345, V(0, -0.02, 0.0), (0.86, 1.14, 0.60), amp=0.12, freq=2.4, sub=3, seed=3, tint=(0.50, 0.42, 0.52), tip=(0.66, 0.56, 0.60))
+    plate(p, [(0.02, -0.42), (0.20, -0.36), (0.33, -0.12), (0.31, 0.16), (0.20, 0.34), (0.13, 0.12), (0.04, 0.04), (0.06, -0.14)], z=0.185, edge=0.028)
+    staples(p, [V(0.02, -0.38, 0.17), V(0.03, -0.18, 0.21), V(0.02, 0.0, 0.215)], 0.050)
+    p.blob("petal", 0.088, V(-0.150, -0.10, 0.165), (1.0, 1.15, 0.6), amp=0.1, sub=2, tint=(0.0, 0.0, 0.0))        # one socket is empty
+    vein(p, [V(-0.15, -0.04, 0.205), V(-0.18, 0.06, 0.205), V(-0.15, 0.15, 0.185), V(-0.19, 0.26, 0.13)], 0.022)
+    lens(p, (0.165, -0.10, 0.225), 0.078, 0.4)
+    p.blob("petal", 0.150, V(-0.01, 0.23, 0.120), (0.95, 1.25, 0.6), amp=0, sub=2, tint=(0, 0, 0))
+    p.blob("petal", 0.080, V(-0.01, 0.24, 0.165), (0.9, 1.3, 0.6), amp=0.1, sub=2, tint=GLOW, tip=LAMP)
+    for i in range(10):
+        a = TAU * i / 10
+        c = V(-0.01 + 0.150 * math.cos(a), 0.23 + 0.195 * math.sin(a), 0.175)
+        needle(p, c, V(-0.01, 0.23, 0.215) + (c - V(-0.01, 0.23, 0.175)) * (0.42 + 0.12 * (i % 2)), 0.030, TUSK, (1.0, 0.95, 0.82))
+    for k in (-1, 1):
+        sting(p, [V(k * 0.22, 0.24, 0.02), V(k * 0.34, 0.34, 0.04), V(k * 0.32, 0.48, 0.02), V(k * 0.16, 0.64)], 0.040)
+    shot("word", p)
+
+    p = Part()                                                      # Metronome: its pendulum, ground to an axe, on a spine
+    o = [(-0.40, 0.10), (-0.50, 0.32)]
+    for i in range(7):
+        x = -0.42 + 0.14 * i
+        o += [(x, 0.50 - x * x * 0.9), (x + 0.07, (0.70, 0.62)[i % 2] - (x + 0.07) ** 2 * 1.0)]
+    o += [(0.52, 0.30), (0.42, 0.08), (0.16, 0.22), (0.0, 0.16), (-0.16, 0.22)]
+    plate(p, o, z=-0.01, edge=0.036)
+    for i in range(6):
+        y = -0.06 - 0.115 * i
+        p.blob("petal", 0.074 - 0.006 * i, V(0.012 * (-1) ** i, y, 0.02), (1.25, 0.66, 0.9), amp=0.12, freq=3, sub=2, tint=TUSK if i % 2 else STEEL, tip=EDGE)
+        if i < 5:
+            p.blob("petal", 0.030, V(0, y - 0.058, 0.05), amp=0, sub=1, tint=LAMP)
+            for k in (-1, 1):
+                sting(p, [V(k * 0.05, y, 0.0), V(k * 0.17, y + 0.02, 0.03), V(k * 0.24, y - 0.02, 0.01), V(k * (0.29 - 0.02 * i), y - 0.12, -0.02)], 0.026, n=5, steps=5)
+    p.blob("petal", 0.225, V(0, 0.13, 0.0), (1, 1, 0.62), amp=0.0, sub=3, tint=(0.26, 0.15, 0.040), tip=(0.40, 0.24, 0.07))
+    flesh(p, 0.150, (-0.07, 0.07, 0.07), (1.1, 0.9, 0.62), 20, MEAT, (0.66, 0.05, 0.05))
+    vein(p, [V(-0.16, 0.14, 0.15), V(-0.24, 0.24, 0.06), V(-0.20, 0.36, 0.03), V(-0.30, 0.44, 0.03)], 0.024)
+    lens(p, (0.03, 0.14, 0.165), 0.100, 0.4)
+    shot("tick", p)
 
     p = Part()                                                      # echo: brackets round the place where the ship was
     for i in range(4):

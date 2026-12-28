@@ -5,8 +5,6 @@ use bevy::{
     prelude::Component,
 };
 
-use crate::world::World;
-
 /// Half-extents of the playfield in world units. A 16:9 window shows 23.1 to each side.
 pub const HALF_W: f32 = 22.0;
 pub const HALF_H: f32 = 13.0;
@@ -120,7 +118,7 @@ impl Kind {
             Kind::Bloom => Ammo::Petal,
             Kind::Spitter => [Ammo::Thorn, Ammo::Toadstool, Ammo::Jelly, Ammo::Fang, Ammo::Icicle, Ammo::Fry, Ammo::Cinder][region],
             Kind::Matron => Ammo::Stamen(region),
-            Kind::Bud => Ammo::Bud(region),
+            Kind::Bud => Ammo::Bud,
             Kind::MawCore | Kind::Sac => if region == JUNGLE { Ammo::Trap } else { Ammo::Pearl },
             Kind::CapCore | Kind::Puff => if region == SWAMP { Ammo::Gill } else { Ammo::Frost },
             Kind::HeartCore | Kind::Club => if region == DESERT { Ammo::Bone } else { Ammo::Clot },
@@ -154,7 +152,8 @@ impl Kind {
     }
 }
 
-/// What enemies throw. Guardians throw the same two things in the colour of their region.
+/// What enemies throw: a small creature or a small machine that takes after whoever throws it. Each guardian has its own, and so its
+/// region says which one it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Ammo {
     Scale,
@@ -170,7 +169,7 @@ pub enum Ammo {
     Fry,
     Cinder,
     Stamen(usize),
-    Bud(usize),
+    Bud,
     Trap,
     Gill,
     Pearl,
@@ -193,7 +192,7 @@ pub enum Ammo {
     Glyph,
     Tooth,
     Lens(usize),
-    Mote(usize),
+    Mote,
     Glance,
     Dose,
     Clamp,
@@ -205,11 +204,16 @@ pub enum Ammo {
 }
 
 impl Ammo {
-    pub const MODELS: [&str; 42] = [
-        "scale", "drop", "spore", "pip", "petal", "thorn", "toadstool", "jelly", "fang", "icicle", "fry",
-        "cinder", "stamen", "bud", "trap", "gill", "pearl", "bone", "frost", "hoop", "clot", "seed",
-        "filing", "stitch", "pulse", "slug", "arc", "rivet", "coolant", "larva", "slag", "glyph",
-        "tooth", "lens", "mote", "glance", "dose", "clamp", "cog", "word", "tick", "echo",
+    pub const MODELS: [&str; 28] = [
+        "scale", "drop", "spore", "pip", "petal", "thorn", "toadstool", "jelly", "fang", "icicle", "fry", "cinder", "bud",
+        "stamen_jungle", "stamen_swamp", "stamen_water", "stamen_desert", "stamen_mountain", "stamen_trench", "stamen_lava",
+        "trap", "gill", "pearl", "bone", "frost", "hoop", "clot", "seed",
+    ];
+    /// Those of the bionic world. What is grey on them takes the light of the region.
+    pub const MACHINES: [&str; 25] = [
+        "filing", "stitch", "pulse", "slug", "arc", "rivet", "coolant", "larva", "slag", "glyph", "tooth", "mote",
+        "lens_skin", "lens_mains", "lens_cradle", "lens_works", "lens_mind", "lens_engine",
+        "glance", "dose", "clamp", "cog", "word", "tick", "echo",
     ];
 
     pub fn model(self) -> &'static str {
@@ -226,8 +230,8 @@ impl Ammo {
             Ammo::Icicle => "icicle",
             Ammo::Fry => "fry",
             Ammo::Cinder => "cinder",
-            Ammo::Stamen(_) => "stamen",
-            Ammo::Bud(_) => "bud",
+            Ammo::Stamen(r) => ["stamen_jungle", "stamen_swamp", "stamen_water", "stamen_desert", "stamen_mountain", "stamen_trench", "stamen_lava"][r.min(REGIONS - 1)],
+            Ammo::Bud => "bud",
             Ammo::Trap => "trap",
             Ammo::Gill => "gill",
             Ammo::Pearl => "pearl",
@@ -247,8 +251,8 @@ impl Ammo {
             Ammo::Slag => "slag",
             Ammo::Glyph => "glyph",
             Ammo::Tooth => "tooth",
-            Ammo::Lens(_) => "lens",
-            Ammo::Mote(_) => "mote",
+            Ammo::Lens(r) => ["lens_skin", "lens_mains", "lens_cradle", "lens_works", "lens_mind", "lens_engine"][r.min(5)],
+            Ammo::Mote => "mote",
             Ammo::Glance => "glance",
             Ammo::Dose => "dose",
             Ammo::Clamp => "clamp",
@@ -259,51 +263,55 @@ impl Ammo {
         }
     }
 
-    /// The world and the region whose colour it takes on.
-    pub fn tinted(self) -> Option<(World, usize)> {
-        match self {
-            Ammo::Stamen(r) | Ammo::Bud(r) => Some((World::Living, r)),
-            Ammo::Lens(r) | Ammo::Mote(r) => Some((World::Bionic, r)),
-            _ => None,
-        }
-    }
-
     /// Turns per second, in radians, for what spins flat. The others point where they fly.
     pub fn spin(self) -> Option<f32> {
         match self {
-            Ammo::Spore => Some(5.5),
-            Ammo::Pip => Some(7.5),
-            Ammo::Petal => Some(-9.0),
-            Ammo::Gill => Some(1.6),
-            Ammo::Pearl => Some(-4.5),
-            Ammo::Bone => Some(8.5),
-            Ammo::Frost => Some(-2.5),
-            Ammo::Hoop => Some(3.2),
+            Ammo::Spore => Some(3.0),
+            Ammo::Petal => Some(-7.0),
+            Ammo::Gill => Some(1.4),
+            Ammo::Pearl => Some(-2.6),
+            Ammo::Frost => Some(-1.6),
+            Ammo::Trap => Some(1.6),
             Ammo::Clot => Some(1.2),
-            Ammo::Seed => Some(4.0),
+            Ammo::Seed => Some(1.6),
+            // Of the guardians, those that are round.
+            Ammo::Stamen(SWAMP) => Some(1.0),
+            Ammo::Stamen(DESERT) => Some(-6.5),
+            Ammo::Stamen(TRENCH) => Some(1.0),
+            Ammo::Stamen(LAVA) => Some(2.2),
+            Ammo::Lens(_) => match self.model() {
+                "lens_mains" => Some(3.0),
+                "lens_works" => Some(7.5),
+                "lens_engine" => Some(-5.0),
+                _ => None,
+            },
             Ammo::Pulse => Some(1.0),
             Ammo::Arc => Some(14.0),
             Ammo::Glyph => Some(-2.0),
-            Ammo::Tooth => Some(6.0),
-            Ammo::Mote(_) => Some(3.0),
-            Ammo::Cog => Some(-6.0),
+            Ammo::Mote => Some(5.0),
+            Ammo::Cog => Some(-4.0),
             Ammo::Echo => Some(-3.0),
             _ => None,
         }
     }
 
-    /// How far one that points ahead rocks about its axis, and how fast. A wing scale flutters, a jellyfish drifts.
+    /// How far one that points ahead rolls about its axis, and how fast. A moth flutters, a polyp drifts. It never turns over: its face is on top.
     pub fn rock(self) -> (f32, f32) {
         match self {
-            Ammo::Scale => (1.0, 11.0),
-            Ammo::Drop => (0.25, 7.0),
-            Ammo::Jelly => (0.45, 3.0),
-            Ammo::Fry => (0.75, 14.0),
-            Ammo::Larva => (0.50, 9.0),
-            // Machined, so they fly straight.
-            Ammo::Filing | Ammo::Slug | Ammo::Rivet | Ammo::Glance | Ammo::Dose | Ammo::Lens(_) | Ammo::Tick => (0.0, 0.0),
-            _ => (0.55, 5.0),
+            Ammo::Scale => (0.9, 11.0),
+            Ammo::Jelly | Ammo::Hoop => (0.45, 3.0),
+            Ammo::Fry | Ammo::Bone => (0.6, 12.0),
+            Ammo::Larva => (0.5, 9.0),
+            Ammo::Filing | Ammo::Slug | Ammo::Rivet | Ammo::Dose | Ammo::Tick => (0.0, 0.0),
+            Ammo::Word => (0.12, 3.0),
+            _ => (0.4, 5.0),
         }
+    }
+
+    /// How much longer its body is than usual, `t` seconds on its way. It gets as much thinner. What is alive throbs all the time, and machines
+    /// lie still and then twitch.
+    pub fn throb(self, t: f32) -> f32 {
+        if Self::MACHINES.contains(&self.model()) { 1.0 + 0.20 * ((t * 5.3).sin() * (t * 7.9).sin()).max(0.0).powi(4) } else { 1.0 + 0.10 * (t * 12.0).sin() }
     }
 }
 
@@ -1256,6 +1264,7 @@ pub fn line_crosses_box(a: Vec2, b: Vec2, center: Vec2, half: Vec2) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::World;
 
     /// The rules for levels hold in both worlds.
     fn all_levels() -> Vec<Level> {
@@ -1473,7 +1482,7 @@ mod tests {
             let big = big[region];
             [Kind::Moth, Kind::Dangler, Kind::Puffball, Kind::Gourd, Kind::Bloom, Kind::Spitter, Kind::Matron, Kind::Bud, big]
         };
-        let mut seen: HashMap<Ammo, (World, Kind, usize)> = HashMap::new();
+        let mut seen: HashMap<&str, (World, Kind, usize)> = HashMap::new();
         for world in World::ALL {
             // The Long Chain has nobody like it in the bionic world.
             let mut big = vec![Kind::MawCore, Kind::CapCore, Kind::MawCore, Kind::HeartCore, Kind::CapCore, Kind::ChainHead, Kind::HeartCore];
@@ -1482,13 +1491,22 @@ mod tests {
             for region in 0..=last {
                 for kind in shooters(&big, region) {
                     let ammo = world.ammo(kind, region).unwrap_or_else(|| panic!("{kind:?} throws nothing"));
-                    assert!(Ammo::MODELS.contains(&ammo.model()));
+                    assert!(if world == World::Living { Ammo::MODELS.contains(&ammo.model()) } else { Ammo::MACHINES.contains(&ammo.model()) });
                     // The common ones come in every region, and stay the same.
-                    let common = world.ammo(kind, 0) == world.ammo(kind, last);
+                    let common = world.ammo(kind, 0).map(Ammo::model) == world.ammo(kind, last).map(Ammo::model);
                     let who = (world, kind, if common { 0 } else { region });
-                    assert_eq!(*seen.entry(ammo).or_insert(who), who, "{ammo:?} is thrown by two");
+                    assert_eq!(*seen.entry(ammo.model()).or_insert(who), who, "{ammo:?} is thrown by two");
                 }
             }
+        }
+    }
+
+    /// They move like living things, but never so much that one looks larger than what it hits with.
+    #[test]
+    fn shots_throb_a_little() {
+        for ammo in [Ammo::Spore, Ammo::Drop, Ammo::Filing, Ammo::Word] {
+            let all: Vec<f32> = (0..900).map(|i| ammo.throb(i as f32 / 100.0)).collect();
+            assert!(all.iter().all(|k| (0.85..=1.25).contains(k)) && all.iter().any(|k| (k - 1.0).abs() > 0.05), "{ammo:?}");
         }
     }
 

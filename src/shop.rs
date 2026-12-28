@@ -76,6 +76,10 @@ fn keeper(run: &Run) -> &'static Keeper {
     &KEEPERS[(run.level * 2 + (run.next_row >= run.here().rows.len()) as usize) % KEEPERS.len()]
 }
 
+/// Whether the player came here from the pause menu. The flight then stands still behind the shop, and waits in the pause menu.
+#[derive(Resource, Default)]
+pub struct Halted(pub bool);
+
 #[derive(Resource, Default)]
 struct Bench {
     /// A graft, or one past the last for the way out.
@@ -110,8 +114,9 @@ struct Chosen;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Bench>()
+        .init_resource::<Halted>()
         .add_systems(OnEnter(Screen::Shop), open)
-        .add_systems(OnExit(Screen::Shop), (clear::<Panel>, clear::<Stage>))
+        .add_systems(OnExit(Screen::Shop), (clear::<Panel>, clear::<Stage>, |mut halted: ResMut<Halted>| halted.0 = false))
         .add_systems(Update, (trade, show, try_on, liven).chain().run_if(in_state(Screen::Shop)));
 }
 
@@ -147,10 +152,17 @@ fn walk(at: usize, go: &Controls) -> usize {
     }
 }
 
-fn open(mut paint: Painter, mut bench: ResMut<Bench>, settings: Res<Settings>, run: Res<Run>, shots: Query<Entity, With<Shot>>) {
-    shots.iter().for_each(|e| paint.commands.entity(e).despawn());
+fn open(mut paint: Painter, mut bench: ResMut<Bench>, halted: Res<Halted>, settings: Res<Settings>, run: Res<Run>, shots: Query<Entity, With<Shot>>) {
+    // Nobody gets rid of shots by going shopping in the middle of a fight.
+    if !halted.0 {
+        shots.iter().for_each(|e| paint.commands.entity(e).despawn());
+    }
     *bench = Bench::default();
-    bench.say(if settings.god { "For you, everything is free today. Do not tell the others." } else { keeper(&run).hello });
+    bench.say(match () {
+        _ if settings.god => "For you, everything is free today. Do not tell the others.",
+        _ if halted.0 => "In the middle of a fight? Take your time. They will wait, I asked them.",
+        _ => keeper(&run).hello,
+    });
 
     const NEAR: f32 = 10.0;
     let half = paint.backdrop(keeper(&run).picture, LinearRgba::rgb(1.5, 1.5, 1.5), NEAR);
@@ -196,6 +208,7 @@ fn trade(
     input: Res<Controls>,
     opts: Res<Options>,
     settings: Res<Settings>,
+    halted: Res<Halted>,
     mut bench: ResMut<Bench>,
     mut run: ResMut<Run>,
     mut next: ResMut<NextState<Screen>>,
@@ -234,6 +247,11 @@ fn trade(
         sfx.write(Sfx("move"));
     }
     let item = ITEMS.get(bench.at).copied();
+    if halted.0 && (act.back || act.pause || (act.accept && item.is_none())) {
+        sfx.write(Sfx("power"));
+        next.set(Screen::Paused);
+        return;
+    }
     if act.back || (act.accept && item.is_none()) {
         sfx.write(Sfx("power"));
         // Leaving after a boss means the next level; mid-level, carry on.
@@ -269,7 +287,10 @@ fn trade(
                     }
                 }
             }
-            run.breath = run.breath_max();
+            // A stop in the middle of a fight is no rest.
+            if !halted.0 || item == Item::Breath {
+                run.breath = run.breath_max();
+            }
             bench.say(format!("{} {}", item.name(), keeper(&run).taken));
             bench.joy = 1.0;
             ship.iter().for_each(|e| {
@@ -309,7 +330,7 @@ fn nectar(art: &Art, amount: String, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, run: Res<Run>, mut bench: ResMut<Bench>, pads: Query<&Gamepad>, old: Query<Entity, With<Panel>>) {
+fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: Res<Halted>, run: Res<Run>, mut bench: ResMut<Bench>, pads: Query<&Gamepad>, old: Query<Entity, With<Panel>>) {
     if !bench.dirty {
         return;
     }
@@ -396,7 +417,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, run: Res
                 }
                 None => {
                     d.spawn(column(5.0)).with_children(|w| {
-                        w.spawn(text("Back into the air", 21.0, HONEY, 1.0));
+                        w.spawn(text(if halted.0 { "Back to the pause menu" } else { "Back into the air" }, 21.0, HONEY, 1.0));
                         w.spawn(text(format!("Ahead: {ahead}."), 15.0, IVORY, 0.0));
                     });
                 }
@@ -409,7 +430,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, run: Res
                     Node { padding: UiRect::axes(px(30), px(11)), border: UiRect::all(px(if on { 2 } else { 1 })), border_radius: round(24.0), column_gap: px(14), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() },
                     BackgroundColor(if on { Color::srgba(0.10, 0.42, 0.36, 0.95) } else { GLASS.with_alpha(0.86) }),
                     BorderColor::all(if on { TEAL } else { LINE }),
-                    children![text("FLY ON", 17.0, if on { IVORY } else { TEAL }, 5.0), text(leave, 11.0, DIM, 1.0)],
+                    children![text(if halted.0 { "BACK" } else { "FLY ON" }, 17.0, if on { IVORY } else { TEAL }, 5.0), text(leave, 11.0, DIM, 1.0)],
                 ));
             });
         });

@@ -112,10 +112,16 @@ while the screen is locked. Take frame times from a run without it.
   in `src/burst.rs` are `FITTINGS`, `ENGINES` and `HALLS`. Code asks for a region by its name in `src/design.rs`, such as
   `TRENCH`, never by number. The order may change. The high scores keep a number of their own for each region (`PLACE` and
   `MACHINE_PLACE` in `src/scores.rs`), and a new region takes the next free one.
+- **Bosses hide their weak points.** Small enemies and guns wear a lamp in a collar (`nectary` in `tools/make_models.py`, `port` in
+  `tools/make_bionic.py`) as a sign to shoot there. The cores of bosses look like the rest of the boss and only have a thin crack of
+  light (`seam`, `gap`). A hit tells the player: `Armored` parts throw shots off, all others flash.
 - **The dark**: where `World::dark(region)` holds, sun and sky are almost off and light comes from what lives there. The ship, its
   shield and every third volley carry lamps, each enemy that swims has one, and `edge_` models glow where a wall ends in the open.
-- **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model. A test fails when two enemies share one.
-  Those in the waves also have a `Make` of their own in `src/burst.rs`.
+- **Every enemy has its own shot**: an `Ammo` in `src/design.rs` and a `shot_` model, a small creature or machine that takes after whoever
+  throws it and looks dangerous. A test fails when two enemies share one. They are drawn without light: `wet` in `tools/make_models.py`
+  paints it on. Whatever is pure grey on those of the machines is a lamp, and `relight` in `src/art.rs` gives it the light of the region.
+  All of them throb or twitch (`Ammo::throb`). Those that point somewhere fly along +Y, mouth first. Those in the waves also have a
+  `Make` of their own in `src/burst.rs`.
 - **The shield’s colour is its temperature**, on the skin, on the light it throws and on its bar. All three take it from
   `shield_tint`. `src/shield.wesl` and the structs in `src/shield.rs` have to match. A shader that does not compile only shows as
   an `ERROR` in the log, and the shield is missing.

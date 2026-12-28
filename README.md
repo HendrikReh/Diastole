@@ -75,7 +75,8 @@ The table shows the Classic layout. Settings, Controller has three more, and you
 keepers take turns behind the bench. They look worse than they are. The Hollow sells a stronger gun, a
 spread, a rear gun, rockets, a laser, drones, bombs, a stronger shield, a faster engine, more breath, repairs and
 lives, each with a picture, and shows on your ship what you are about to buy. Give an upgrade back and you get half of
-its price. Shooting down a whole formation leaves a capsule with a surprise, sometimes a gun level.
+its price. Equip in the pause menu opens the Hollow at any time in a flight, which waits for you meanwhile. Shooting down a whole
+formation leaves a capsule with a surprise, sometimes a gun level.
 
 **The bionic world** has six regions of its own: the Plated Skin, the Red Mains, the Cradles, the Bone Works, the Quiet Mind and
 the Engine Heart. The ships, the Hollow and the gifts are the same. What flies there does not act alone: a wave of three or more
@@ -108,7 +109,8 @@ your shield heats up faster. There are nine, and none comes twice.
 **Regions** on the title screen shows every region of a world in a drop on one branch, with its land and its boss behind it. Finish
 a region once and you can start there from then on; in god mode all of them are open. Your ship brings about the upgrades it would
 have by then. A flight that begins later than the first region does not enter the high scores, and when it ends you are back at the
-branch. Left and right choose, the number keys jump, up and down lead to the other world, Enter flies.
+branch. Left and right choose, the number keys jump, up and down lead to the other world, Enter flies, and Escape or Circle leads
+back to the title screen.
 
 **High scores.** The ten best flights in each world are kept with a name, the region they reached, the game speed and the ship.
 Flights from before near misses counted are marked as flown under old rules.

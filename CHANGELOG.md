@@ -8,6 +8,22 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ### Added
 
 - **Frames per second.** Switch on Show FPS in the settings, under Display, and the number stands at the bottom right while you fly.
+- **Equip in the pause menu.** It opens the Grafter’s Hollow in the middle of a flight. Everything out there waits until you are back,
+  and what you bought is on the ship when you fly on.
+
+### Changed
+
+- **Shots are alive, and they take after whoever fires them.** In the living world they are small creatures with eyes, jaws and stingers:
+  gourds spit angry little gourds, the spine of Old Bones comes at you in pieces that crawl. In the bionic world they are dead flesh with
+  needles, saws and cables grown through it, and a lens that has found you. They throb and twitch on their way, and glow in the colour of
+  their region. Every guardian of either world now has a shot of its own.
+- **Bosses hide their weak points.** No big light in the middle says where to shoot any more. A thin crack is all that shows. Watch
+  your shots: armour throws them off, and what can be hurt flashes white.
+- **New voices in the living world.** Two girls announce it now, nearly as one. The machine of the bionic world sounds as before.
+
+### Fixed
+
+- **The way back from Regions.** With a controller connected, the Back button did not say which button leads back. It is Circle.
 
 ## [0.3.0] - 2026-12-28
 

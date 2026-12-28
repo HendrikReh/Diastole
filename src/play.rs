@@ -1162,7 +1162,7 @@ fn flyers(
     }
 }
 
-/// How an enemy's shot turns on its way.
+/// How an enemy's shot turns and moves on its way.
 #[derive(Component)]
 pub struct Whirl(pub Ammo);
 
@@ -1173,10 +1173,12 @@ fn heading(vel: Vec2) -> Quat {
 
 fn whirl(clock: Res<Clock>, mut q: Query<(&mut Transform, &Shot, &Whirl)>) {
     for (mut t, s, w) in &mut q {
+        // However it is stretched just now, this is how large it is meant to be.
+        let (size, long) = ((t.scale.x * t.scale.y).sqrt(), w.0.throb(s.life));
+        t.scale = vec3(size / long, size * long, size);
         if let Some(spin) = w.0.spin() {
             t.rotate_local_z(spin * clock.dt);
         } else {
-            // It rocks rather than turning over, because its glowing side is on top.
             let (far, fast) = w.0.rock();
             t.rotation = heading(s.vel) * Quat::from_rotation_y(far * (s.life * fast).sin());
         }

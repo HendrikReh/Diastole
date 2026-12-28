@@ -580,7 +580,7 @@ fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>
     }
     let (world, at) = (gate.settings.world, chart.at);
     let (guardian, boss, _) = boss::cast(world)[at];
-    let press = if pads.is_empty() { "ENTER" } else { bindings::button_name(GamepadButton::South, bindings::sony(pads.iter())) };
+    let named = |key: &'static str, button| if pads.is_empty() { key } else { bindings::button_name(button, bindings::sony(pads.iter())) };
 
     commands.spawn((Panel, Node { position_type: PositionType::Absolute, left: percent(4.2), top: percent(7.0), width: percent(46), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, ..default() })).with_children(|p| {
         p.spawn((written(format!("{}   REGION {} OF {}", world.words().name, at + 1, world.regions()), 14.0, HONEY, 4.0), Slide(0.0), UiTransform::IDENTITY));
@@ -619,7 +619,7 @@ fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>
             p.spawn((Note, written(note, 13.0, FAINT, 0.0), Node { margin: UiRect::top(px(11)), ..default() }, Slide(0.18), UiTransform::IDENTITY));
         }
         p.spawn((Node { column_gap: px(14), margin: UiRect::top(px(17)), align_items: AlignItems::Center, ..default() }, Slide(0.21), UiTransform::IDENTITY)).with_children(|r| {
-            for (row, label, key, strong) in [(FLY, "FLY FROM HERE", press, true), (BACK, "BACK", if pads.is_empty() { "ESC" } else { "" }, false)] {
+            for (row, label, key, strong) in [(FLY, "FLY FROM HERE", named("ENTER", GamepadButton::South), true), (BACK, "BACK", named("ESC", GamepadButton::East), false)] {
                 r.spawn((
                     Row(row),
                     Node { padding: UiRect::axes(px(if strong { 26 } else { 18 }), px(11)), border: UiRect::all(px(if strong { 2 } else { 1 })), border_radius: BorderRadius::all(px(if world == World::Living { 22 } else { 4 })), column_gap: px(12), align_items: AlignItems::Center, ..default() },
@@ -628,9 +628,7 @@ fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>
                 ))
                 .with_children(|b| {
                     b.spawn(text(label, if strong { 19.0 } else { 14.0 }, if strong { IVORY } else { DIM }, 4.0));
-                    if !key.is_empty() {
-                        b.spawn(text(key, 11.0, if strong { HONEY } else { DIM }, 2.0));
-                    }
+                    b.spawn(text(key, 11.0, if strong { HONEY } else { DIM }, 2.0));
                 });
             }
         });

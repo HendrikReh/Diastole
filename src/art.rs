@@ -10,13 +10,14 @@ use bevy::{
     asset::RenderAssetUsages,
     gltf::GltfMaterialName,
     math::Affine2,
+    mesh::VertexAttributeValues,
     image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension},
 };
 use half::f16;
 
-use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, shield::Membrane, world::{self, BIONIC_LANDS, World}};
+use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, scene::Theme, shield::Membrane, world::{self, BIONIC_LANDS, World}};
 
 const MODELS: [&str; 141] = [
     "samara", "seed_dandelion", "seed_burr", "seed_coconut", "seed_hook", "nursery", "clod", "regrowth", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -96,8 +97,8 @@ const MACHINED: [(&str, f32, f32); 5] = [("plate", 0.25, 0.0), ("alloy", 0.35, 0
 const DEPTHS: [(&str, &str, &str); 5] =
     [("plate", "near_plate", "deep_plate"), ("alloy", "near_alloy", "deep_alloy"), ("hide", "near_hide", "deep_hide"), ("cable", "near_cable", "deep_cable"), ("lumen", "near_lumen", "deep_lumen")];
 
-/// Colours of light for shots: a plain one, and one for each region of each world.
-const EMBERS: usize = 1 + REGIONS + BIONIC_LANDS.len();
+/// The light of each region of the bionic world on what flies there and is to be dodged. It is paler than `accent`, to be seen on its own ground.
+const SPARKS: [[f32; 3]; BIONIC_LANDS.len()] = [[0.55, 1.0, 0.10], [1.0, 0.52, 0.46], [0.52, 1.0, 0.92], [1.0, 0.76, 0.32], [0.90, 0.72, 1.0], [0.78, 0.92, 1.0]];
 
 /// Emissive palette. Amber is yours, ruby and violet are theirs. Signal belongs to the bionic world and changes with its regions.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -153,9 +154,10 @@ pub struct Art {
     /// Unit beam along Y; the laser scales it.
     pub ray: Handle<Mesh>,
     pub orb: Handle<Mesh>,
-    /// What enemies throw, and the light it is made of: plain, then one for each region of each world.
+    /// What enemies throw, as it was modelled, what the machines throw in the light of the region, and what all of it is made of.
     foes: HashMap<&'static str, Handle<Mesh>>,
-    embers: [Handle<StandardMaterial>; EMBERS],
+    lit: HashMap<&'static str, Handle<Mesh>>,
+    ember: Handle<StandardMaterial>,
     /// Around whoever keeps the time for a wave.
     pub ring: Handle<Mesh>,
     pub sphere: Handle<Mesh>,
@@ -180,8 +182,8 @@ impl Art {
 
     /// The body of an enemy's shot.
     pub fn foe(&self, a: Ammo) -> (Mesh3d, MeshMaterial3d<StandardMaterial>) {
-        let ember = a.tinted().map_or(0, |(w, r)| 1 + r.min(w.regions() - 1) + if w == World::Living { 0 } else { REGIONS });
-        (Mesh3d(self.foes[a.model()].clone()), MeshMaterial3d(self.embers[ember].clone()))
+        let mesh = self.lit.get(a.model()).unwrap_or_else(|| &self.foes[a.model()]);
+        (Mesh3d(mesh.clone()), MeshMaterial3d(self.ember.clone()))
     }
 
     /// A piece of something, by its name in [`BITS`].
@@ -224,7 +226,7 @@ impl Art {
 
 pub fn plugin(app: &mut App) {
     app.add_systems(PreStartup, load)
-        .add_systems(Update, finish_loading.run_if(in_state(Screen::Loading)))
+        .add_systems(Update, (finish_loading.run_if(in_state(Screen::Loading)), relight.run_if(not(in_state(Screen::Loading)))))
         // Scenes are instantiated after Update; dress them before they are drawn.
         .add_systems(PostUpdate, (share_materials, find_moving_parts));
 }
@@ -377,13 +379,9 @@ fn load(
         ray: meshes.add(Cylinder::new(1.0, 1.0)),
         orb: meshes.add(Sphere::new(0.24).mesh().ico(3).expect("valid subdivision")),
         // Only their meshes: a scene for every shot would cost far more than the shot.
-        foes: Ammo::MODELS.into_iter().map(|name| (name, only_mesh(&server, &format!("shot_{name}")))).collect(),
-        embers: [
-            (1.0, 1.0, 1.0),
-            (1.0, 0.22, 0.42), (1.0, 0.36, 0.06), (0.62, 0.24, 1.0), (1.0, 0.15, 0.08), (0.30, 0.66, 1.0), (0.74, 1.0, 0.10), (1.0, 0.52, 0.06),
-            (0.55, 1.0, 0.10), (1.0, 0.14, 0.20), (0.10, 1.0, 0.82), (1.0, 0.45, 0.08), (0.84, 0.62, 1.0), (0.72, 0.90, 1.0),
-        ]
-            .map(|(r, g, b)| mats.add(StandardMaterial { base_color: (LinearRgba::rgb(r, g, b) * 3.4).into(), unlit: true, fog_enabled: false, ..default() })),
+        foes: Ammo::MODELS.into_iter().chain(Ammo::MACHINES).map(|name| (name, only_mesh(&server, &format!("shot_{name}")))).collect(),
+        lit: Ammo::MACHINES.into_iter().map(|name| (name, meshes.reserve_handle())).collect(),
+        ember: mats.add(StandardMaterial { base_color: LinearRgba::rgb(3.4, 3.4, 3.4).into(), unlit: true, fog_enabled: false, ..default() }),
         ring: meshes.add(Torus::new(0.94, 1.0)),
         sphere: meshes.add(Sphere::new(1.0).mesh().ico(5).expect("valid subdivision")),
         membrane: skins.add(Membrane::default()),
@@ -411,6 +409,35 @@ fn load(
 /// For what flies by the hundred: a scene for every shot would cost far more than the shot.
 fn only_mesh(server: &AssetServer, name: &str) -> Handle<Mesh> {
     server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("models/{name}.glb")))
+}
+
+/// Whatever is grey glows in the light of the region, and is almost white where it is brightest. Skin, meat and iron keep their colours.
+fn spark(c: [f32; 4], light: [f32; 3]) -> [f32; 4] {
+    let most = c[0].max(c[1]).max(c[2]);
+    if most - c[0].min(c[1]).min(c[2]) > 0.02 * most {
+        return c;
+    }
+    let hot = ((most - 0.94) / 0.06).clamp(0.0, 1.0) * 0.35;
+    let [r, g, b] = light.map(|l| most * (l + (1.0 - l) * hot));
+    [r, g, b, c[3]]
+}
+
+/// Gives the shots of the machines the light of the region they are in.
+fn relight(art: Res<Art>, theme: Res<Theme>, mut meshes: ResMut<Assets<Mesh>>, mut done: Local<Option<usize>>) {
+    let region = theme.1.min(SPARKS.len() - 1);
+    if theme.0 == World::Living || *done == Some(region) {
+        return;
+    }
+    for (name, lit) in &art.lit {
+        let Some(mut mesh) = meshes.get(&art.foes[name]).cloned() else { continue };
+        if let Some(VertexAttributeValues::Float32x4(colours)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+            colours.iter_mut().for_each(|c| *c = spark(*c, SPARKS[region]));
+        }
+        if let Err(e) = meshes.insert(lit, mesh) {
+            error!("{name} stays dark: {e}");
+        }
+    }
+    *done = Some(region);
 }
 
 fn finish_loading(
@@ -558,12 +585,22 @@ fn find_moving_parts(mut commands: Commands, q: Query<(Entity, &Name, &Transform
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_grey_takes_the_light_of_the_region() {
+        let light = SPARKS[1];
+        assert_eq!(spark([0.44, 0.35, 0.28, 1.0], light), [0.44, 0.35, 0.28, 1.0], "skin");
+        assert_eq!(spark([0.050, 0.058, 0.074, 1.0], light), [0.050, 0.058, 0.074, 1.0], "iron");
+        assert_eq!(spark([0.5, 0.5, 0.5, 1.0], light), [0.5, 0.26, 0.23, 1.0]);
+        assert!(spark([1.0; 4], light)[1] > light[1], "the brightest is almost white");
+        assert_eq!(spark([0.0, 0.0, 0.0, 1.0], light), [0.0, 0.0, 0.0, 1.0], "a pupil");
+    }
+
     /// The game waits for all of them, so one that is missing would keep it on the loading screen for ever.
     #[test]
     fn every_file_is_there() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let models = MODELS.iter().chain(&MACHINES).chain(&MACHINE_LANDS).map(|m| format!("models/{m}.glb"));
-        let small = BITS.iter().map(|b| format!("models/bit_{}.glb", b.0)).chain(Ammo::MODELS.iter().map(|m| format!("models/shot_{m}.glb")));
+        let small = BITS.iter().map(|b| format!("models/bit_{}.glb", b.0)).chain(Ammo::MODELS.iter().chain(&Ammo::MACHINES).map(|m| format!("models/shot_{m}.glb")));
         for file in models.chain(small).chain(PICTURES.iter().chain(&WORLDS).chain(&DROPS).map(|p| format!("pictures/{p}.png"))) {
             assert!(assets.join(&file).exists(), "{file} is missing. The scripts in tools make it.");
         }

@@ -8,7 +8,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 
-use crate::{Clock, Options, Screen, boss::{self, Boss}, design, play::Run, scene::Theme, scores::Scores, settings::Settings, voice::Speaking, world::World};
+use crate::{Clock, Options, Screen, boss::{self, Boss}, design, play::Run, scene::Theme, scores::Scores, settings::Settings, shop::Halted, voice::Speaking, world::World};
 
 /// Plays `assets/audio/sfx_<name>.flac`.
 #[derive(Message, Clone, Copy)]
@@ -128,12 +128,13 @@ fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
     commands.insert_resource(Deck { clips, last: HashMap::new(), now: "", place: "", muted: opts.mute, duck: 1.0 });
 }
 
-fn choose(mut commands: Commands, screen: Res<State<Screen>>, settings: Res<Settings>, theme: Res<Theme>, run: Option<Res<Run>>, boss: Query<(), With<Boss>>, tracks: Query<&Track>, mut listening: ResMut<Listening>, mut deck: ResMut<Deck>) {
+fn choose(mut commands: Commands, screen: Res<State<Screen>>, halted: Res<Halted>, settings: Res<Settings>, theme: Res<Theme>, run: Option<Res<Run>>, boss: Query<(), With<Boss>>, tracks: Query<&Track>, mut listening: ResMut<Listening>, mut deck: ResMut<Deck>) {
     deck.place = match screen.get() {
         Screen::Loading => return,
         Screen::Title | Screen::Scores | Screen::Ships => if settings.world == World::Living { "music_title" } else { "music_title_bionic" },
         Screen::Regions => regions(theme.0)[theme.1].0,
         Screen::Paused | Screen::Settings | Screen::About => deck.place,
+        Screen::Shop if halted.0 => deck.place,
         Screen::Gift | Screen::Shop => "music_shop",
         Screen::GameOver => "jingle_over",
         Screen::Victory => "jingle_win",

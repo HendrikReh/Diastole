@@ -27,6 +27,7 @@ use crate::{
     scores::Scores,
     seed::Seed,
     settings::Settings,
+    shop::Halted,
     voice::Say,
     world::World,
 };
@@ -116,9 +117,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(Screen::Playing), hud)
         // These fill the window with something of their own.
         .add_systems(OnEnter(Screen::Gift), clear::<Hud>)
-        .add_systems(OnEnter(Screen::Shop), clear::<Hud>)
+        .add_systems(OnEnter(Screen::Shop), (clear::<Hud>, clear::<Callout>))
         .add_systems(OnEnter(Screen::Scores), clear::<Hud>)
-        .add_systems(OnEnter(Screen::Paused), pause_panel)
+        // The shop clears away what a flight shows, and may be left for the pause menu.
+        .add_systems(OnEnter(Screen::Paused), (hud, pause_panel))
         .add_systems(OnExit(Screen::Paused), clear::<Panel>)
         // A flight waits behind the settings, and what it shows comes back with it.
         .add_systems(OnEnter(Screen::Settings), |mut hud: Query<&mut Visibility, Or<(With<Hud>, With<Callout>)>>| hud.iter_mut().for_each(|mut v| *v = Visibility::Hidden))
@@ -740,13 +742,26 @@ fn blink(time: Res<Time>, mut q: Query<&mut TextColor, With<Blink>>) {
 
 // --- pause -----------------------------------------------------------------------------
 
-fn pause(input: Res<Controls>, screen: Res<State<Screen>>, run: Option<Res<Run>>, scores: Res<Scores>, mut menu: ResMut<Menu>, mut mouse: Mouse, mut sfx: MessageWriter<Sfx>, mut next: ResMut<NextState<Screen>>) {
+/// What the pause menu offers. There is nothing to equip while the ship is gone or a boss has just fallen, and the demo shops by itself.
+fn offers(run: Option<&Run>) -> &'static [&'static str] {
+    match run {
+        Some(r) if r.demo => &["RESUME", "SETTINGS", "END THE DEMO"],
+        Some(r) if r.respawn.is_none() && r.outro.is_none() => &["RESUME", "EQUIP", "SETTINGS", "GIVE UP"],
+        _ => &["RESUME", "SETTINGS", "GIVE UP"],
+    }
+}
+
+fn pause(input: Res<Controls>, screen: Res<State<Screen>>, run: Option<Res<Run>>, scores: Res<Scores>, mut halted: ResMut<Halted>, mut menu: ResMut<Menu>, mut mouse: Mouse, mut sfx: MessageWriter<Sfx>, mut next: ResMut<NextState<Screen>>) {
     match screen.get() {
         Screen::Playing if input.pause => next.set(Screen::Paused),
         Screen::Paused if input.pause => next.set(Screen::Playing),
-        Screen::Paused => match menu.choose(&input, &mut mouse, &mut sfx) {
-            Some(0) => next.set(Screen::Playing),
-            Some(1) => next.set(Screen::Settings),
+        Screen::Paused => match menu.choose(&input, &mut mouse, &mut sfx).map(|i| offers(run.as_deref())[i]) {
+            Some("RESUME") => next.set(Screen::Playing),
+            Some("SETTINGS") => next.set(Screen::Settings),
+            Some("EQUIP") => {
+                halted.0 = true;
+                next.set(Screen::Shop);
+            }
             // A good flight gets its place even when it is given up.
             Some(_) => next.set(match run {
                 Some(r) if r.counts() && scores.place(r.score).is_some() => Screen::GameOver,
@@ -760,13 +775,13 @@ fn pause(input: Res<Controls>, screen: Res<State<Screen>>, run: Option<Res<Run>>
 }
 
 fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
-    let leave = if run.as_ref().is_some_and(|r| r.demo) { "END THE DEMO" } else { "GIVE UP" };
-    commands.insert_resource(Menu { row: 0, rows: 3 });
+    let offers = offers(run.as_deref());
+    commands.insert_resource(Menu { row: 0, rows: offers.len() });
     commands.spawn((
         Panel,
         overlay(JustifyContent::Center),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        children![(card(340.0), children![(text("PAUSED", 26.0, IVORY, 8.0), Node { align_self: AlignSelf::Center, margin: UiRect::bottom(px(10)), ..default() }), menu(&["RESUME", "SETTINGS", leave], 16.0)])],
+        children![(card(340.0), children![(text("PAUSED", 26.0, IVORY, 8.0), Node { align_self: AlignSelf::Center, margin: UiRect::bottom(px(10)), ..default() }), menu(offers, 16.0)])],
     )).with_children(|p| {
         let Some(run) = run.filter(|r| !r.gifts.is_empty()) else { return };
         gift::medallions(p, &art, &run);
@@ -776,6 +791,19 @@ fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_ship_in_the_air_can_be_equipped() {
+        let offered = |change: fn(&mut Run)| {
+            let mut run = Run::new(0);
+            change(&mut run);
+            offers(Some(&run)).contains(&"EQUIP")
+        };
+        assert!(offered(|_| ()));
+        assert!(!offered(|r| r.respawn = Some(1.0)), "lost a moment ago");
+        assert!(!offered(|r| r.outro = Some(1.0)), "the shop comes by itself");
+        assert!(!offered(|r| r.demo = true));
+    }
 
     #[test]
     fn the_frame_rate_is_a_mean_over_half_a_second() {

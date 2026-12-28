@@ -196,7 +196,7 @@ impl World {
             Kind::Bloom => Ammo::Arc,
             Kind::Spitter => [Ammo::Rivet, Ammo::Coolant, Ammo::Larva, Ammo::Slag, Ammo::Glyph, Ammo::Tooth][region],
             Kind::Matron => Ammo::Lens(region),
-            Kind::Bud => Ammo::Mote(region),
+            Kind::Bud => Ammo::Mote,
             Kind::MawCore | Kind::Sac | Kind::CapCore | Kind::Puff | Kind::HeartCore | Kind::Club => [Ammo::Glance, Ammo::Dose, Ammo::Clamp, Ammo::Cog, Ammo::Word, Ammo::Tick][region],
             Kind::Spore | Kind::Dart | Kind::Lure | Kind::Bell | Kind::ChainHead => return None,
         })
