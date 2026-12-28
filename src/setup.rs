@@ -36,8 +36,11 @@ const COLUMNS: usize = 4;
 const TUNES: usize = REGIONS;
 /// Lines on the music page, with the colours of their frames: regions and fights of each world, and the rest.
 const SHELVES: [Color; 5] = [LEAF, RUBY, FROST, RUBY, HONEY];
-/// The longest name on the music page needs this much in one line.
-const NAME: f32 = 156.0;
+/// The size of the names below them, and how wide each of their letters is with the gap behind it.
+const PRINT: f32 = 12.5;
+const LETTER: f32 = PRINT * 0.6 + 0.2;
+/// Smaller than this their pictures would say nothing.
+const SMALLEST: f32 = 34.0;
 /// How much of the page's width the pieces get beside the flower.
 const SHELF: f32 = 0.63;
 /// How far in front of the camera things stand, and how many points of the interface half the picture's height is.
@@ -1021,20 +1024,41 @@ fn cover(name: &str) -> (String, bool, Option<Rect>) {
     }
 }
 
+/// How many lines a name takes where so many letters stand side by side.
+fn folds(name: &str, letters: usize) -> usize {
+    let (mut lines, mut used) = (1, 0);
+    for word in name.split(' ').map(|w| w.chars().count()) {
+        let whole = if used > 0 { used + 1 + word } else { word };
+        (lines, used) = if used > 0 && whole > letters { (lines + 1, word) } else { (lines, whole) };
+    }
+    lines
+}
+
+/// How large the pictures on the music page can be. They share what the names leave, whose number of lines depends on the window.
+fn medal(wide: f32, tall: f32) -> f32 {
+    let (all, rows, room) = (audio::pieces(), audio::rows(), wide * SHELF / TUNES as f32);
+    let letters = ((room - 4.0) / LETTER) as usize;
+    let mut left = all.iter().map(|p| folds(&p.1, letters));
+    let names: usize = rows.iter().map(|n| left.by_ref().take(*n).max().unwrap_or(1)).sum();
+    // Title, hint, way out, headings and all the gaps in `show` and `records`, with some air where there is room for it.
+    // Small windows need 24 of it, because every height is rounded up to whole pixels there.
+    let rest = if tall < TIGHT { 325.0 } else { 465.0 };
+    (room - 10.0).min((tall - rest - names as f32 * PRINT * 1.2) / rows.len() as f32).min(116.0)
+}
+
 /// The music page: the flower stands at the left, and beside it lie the pieces as round pictures.
 fn records(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, playing: Option<&str>, wide: f32, tall: f32) {
     let all = audio::pieces();
     let tight = tall < TIGHT;
-    let room = wide * SHELF / TUNES as f32;
-    // All else on the page needs this much, and more where the names take two lines.
-    let across = (room - 10.0).min((tall - if room < NAME { 585.0 } else { 515.0 }) / SHELVES.len() as f32).clamp(40.0, 116.0);
+    let across = medal(wide, tall).max(SMALLEST);
+    let (above_it, below_it, between, under) = if tight { (3, 0, 4.0, 1.0) } else { (7, 2, 7.0, 4.0) };
     let (mut above, mut first) = ("", 0);
     body.spawn(Node { width: percent(SHELF * 100.0), margin: UiRect::new(auto(), px(0), px(if tight { 2 } else { 8 }), px(0)), ..column(if tight { 2.0 } else { 5.0 }) }).with_children(|shelf| {
         for (r, count) in audio::rows().into_iter().enumerate() {
             let (row, start) = (&all[first..first + count], first);
             first += count;
             let hue = SHELVES[r.min(SHELVES.len() - 1)];
-            shelf.spawn((Grow(1 + r, vec2(1200.0, 0.0)), column(4.0))).with_children(|s| {
+            shelf.spawn((Grow(1 + r, vec2(1200.0, 0.0)), column(under))).with_children(|s| {
                 // In front of the light of what is chosen below it.
                 if row[0].0 != above {
                     above = row[0].0;
@@ -1044,7 +1068,7 @@ fn records(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, playing: Opt
                     for (c, (_, label, name)) in row.iter().enumerate() {
                         let at = start + c;
                         let (on, plays) = (at == desk.at, playing == Some(name));
-                        line.spawn((Row(at), Node { width: percent(100.0 / TUNES as f32), align_items: AlignItems::Center, padding: UiRect::new(px(2), px(2), px(7), px(2)), ..column(7.0) })).with_children(|p| {
+                        line.spawn((Row(at), Node { width: percent(100.0 / TUNES as f32), align_items: AlignItems::Center, padding: UiRect::new(px(2), px(2), px(above_it), px(below_it)), ..column(between) })).with_children(|p| {
                             let edge = if plays { TEAL } else if on { HONEY } else { hue.with_alpha(0.35) };
                             let mut frame = p.spawn((
                                 Node { width: px(across), height: px(across), border: UiRect::all(px(if on || plays { 3 } else { 2 })), border_radius: BorderRadius::MAX, align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() },
@@ -1067,7 +1091,7 @@ fn records(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, playing: Opt
                                     i.insert(Turning);
                                 }
                             });
-                            p.spawn((text(label.clone(), 12.5, if plays { TEAL } else if on { IVORY } else { IVORY.with_alpha(0.80) }, 0.2), TextLayout::justify(Justify::Center), shadow(1.0)));
+                            p.spawn((text(label.clone(), PRINT, if plays { TEAL } else if on { IVORY } else { IVORY.with_alpha(0.80) }, 0.2), TextLayout::justify(Justify::Center), shadow(1.0)));
                         });
                     }
                 });
@@ -1250,6 +1274,16 @@ mod tests {
         assert_eq!(limb("vein_2_11"), Some(Limb::Runner(2, 11)));
         assert_eq!(limb("body"), None);
         assert_eq!(limb("pulse_1.2_heart"), None);
+    }
+
+    #[test]
+    fn the_names_of_the_music_leave_room_for_the_hint() {
+        assert_eq!([20, 17, 12, 9].map(|n| folds("THE GRAFTER'S HOLLOW", n)), [1, 2, 3, 3]);
+        // Windows of 600x338, 640x360, 1024x768, 16:9 and wider ones, in points of the interface.
+        for (w, h) in [(1200.0, 676.0), (1280.0, 720.0), (1200.0, 900.0), (1600.0, 900.0), (2100.0, 900.0)] {
+            let across = medal((w * 0.94f32).min(WIDEST), h);
+            assert!(across >= SMALLEST, "{w}x{h}: only {across} are left for a picture");
+        }
     }
 
     #[test]
