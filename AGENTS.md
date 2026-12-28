@@ -79,11 +79,11 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    of the same build differ by up to a fifth while other programs draw, so believe only what is clearly more than that, or add
    `--rounds`. To find out what one thing costs, let the code ask for an environment variable of your own while you try, and switch it
    off in one of the variants: `--vs="NO_CLOUDS=1"`.
-6. Whatever should make the game faster on a phone has to show there: `python3 tools/phone.py --name "<what is new>"`, and look at the
-   pictures on the page it makes. Go by the change of the fastest tenth of the frames, from three percent on. The median moves by up to a
-   sixth with the heat alone. Below 16.7 ms the chip slows itself down, so a gain there does not show in full. Every run ends the game that
-   is on the phone, so ask before you start one: the phone belongs to the user, and other sessions fly on it, too. `README.md` says how
-   to prepare the phone.
+6. Whatever should make the game faster on a phone has to show there: `python3 tools/phone.py --name "<what is new>"`, and look at
+   the pictures on the page it makes. Go by the frames per second, and where those stay the same, by the change of the fastest tenth
+   of the frames, from three percent on. The median moves by up to a sixth with the heat alone. Below 16.7 ms the chip slows itself
+   down, so a gain there does not show in full. Every run ends the game that is on the phone, so ask before you start one: the phone
+   belongs to the user, and other sessions fly on it, too. `README.md` says how to prepare the phone.
 
 With `--shots` the game draws into an image and shows that in its window, so pictures also come out behind other windows and
 while the screen is locked. Take frame times from a run without it.
@@ -169,6 +169,12 @@ while the screen is locked. Take frame times from a run without it.
   (`keep_sky` in `src/scene.rs`). `--touch` does all of that on this Mac, too. Measure on a phone: the simulator uses the Mac's chip.
   `MTL_HUD_ENABLED` and `MTL_HUD_LOG_ENABLED` in the environment log the time of the chip for every frame, and `tools/measure.py --read`
   makes a table of such logs. How to get one from a phone is at the start of that script, and `tools/phone.py` does it for all regions.
+- **Never let a camera write into the window of a phone.** iOS lends three images of the screen, and Bevy borrows one before it prepares a
+  frame. That alone held every region at 40 frames per second. So the last camera keeps its picture (`keeps_its_picture` in
+  `src/handover.rs`), and `hand_over` borrows an image when the frame is on its way to the chip. The sign of the old fault are frames that
+  stay for one refresh, two, one, two in the log of the phone. That camera cannot clear, so whatever it shows has to fill it. `--shots` takes
+  the usual way, so look at `--touch` without it, or at the phone, after changes there. Judge by frames per second: the time of the chip
+  does not show whether a frame had to wait.
 - **A run on the phone** is a folder in `dist/phone` with a `run.json`, a picture and a log for each region. `tools/phone.html` is the page
   around them: the script puts all runs in as data, and `python3 tools/phone.py --page` does only that, to try out changes to the page.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus

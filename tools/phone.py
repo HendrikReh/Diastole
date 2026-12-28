@@ -225,13 +225,14 @@ def page():
 
 
 def table(now, before):
-    print(f"\n{'':24}typical    9 of 10 within   frames/s   {'since ' + (before['name'] or before['when']) if before else ''}")
+    print(f"\n{'':24}typical    9 of 10 within   frames/s         {'since ' + (before['name'] or before['when']) if before else ''}")
     old = {f["key"]: f for f in before["flights"]} if before else {}
     for f in now["flights"]:
         change = f"{(f['quiet'] / old[f['key']]['quiet'] - 1) * 100:+.0f} %" if f["key"] in old else ""
-        print(f"{f['key']} {f['title']:20} {f['gpu']:5.1f} ms   {f['slow']:8.1f} ms   {f['fps']:9.0f}   {change:>8}")
-    print(f"\n60 frames a second need {LIMIT:.1f} ms. The change compares the fastest tenth of the frames: heat moves the others by up to a sixth,")
-    print(f"that one hardly. Everything with pictures: {os.path.relpath(RUNS, os.getcwd())}/index.html")
+        rate = f"{f['fps']:.0f}, was {old[f['key']]['fps']:.0f}" if f["key"] in old else f"{f['fps']:.0f}        "
+        print(f"{f['key']} {f['title']:20} {f['gpu']:5.1f} ms   {f['slow']:8.1f} ms   {rate:>14}   {change:>8}")
+    print(f"\n60 frames a second need {LIMIT:.1f} ms. The change is that of the chip and compares the fastest tenth of its frames. Where the frames/s")
+    print(f"moved, go by those: a chip that never rests gets hot and slows down. Everything with pictures: {os.path.relpath(RUNS, os.getcwd())}/index.html")
 
 
 def main():

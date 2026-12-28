@@ -156,6 +156,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `src/setup.rs` | The settings screen with its four pages |
 | `src/gift.rs` | The three gifts after a boss |
 | `src/touch.rs` | Fingers on an iPhone, and the buttons drawn for them |
+| `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
 | `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
@@ -227,9 +228,10 @@ flies the build that is on the phone already. Ctrl-C stops a run and keeps the r
 Open `dist/phone/index.html` for the results. It compares any two runs:
 
 - **Typical frame** is what the player gets. 60 frames a second need 16.7 ms. Heat moves this number by up to a sixth.
-- **Change** compares the fastest tenth of the frames, which heat hardly touches. Believe it from three percent on. Only runs of the same
-  phone and the same `--seconds` are offered for a comparison.
-- **Frames a second** is what arrives on the screen. A region just below 16.7 ms can still miss 60.
+- **Its change** compares the fastest tenth of the frames, because heat moves the others more. Believe it from three percent on, but only
+  between runs with about the same frames a second: a chip that never rests gets hot and slows down, and then that tenth takes longer, too.
+  Otherwise go by the frames a second. Only runs of the same phone and the same `--seconds` are offered for a comparison.
+- **Frames a second** is what arrives on the screen. A region around 16.7 ms comes close to 60, but not all the way.
 - **How it looks** shows both runs at the same moment of the flight. Compare the land, because the autopilot flies differently every time.
 
 ## Licence

@@ -56,13 +56,13 @@
   <div class="pick"><label>Run <select id="now"></select></label><label>compared with <select id="before"></select></label></div>
   <section class="tiles" id="tiles"></section>
   <section>
-    <div><h2>Time on the graphics chip for a typical frame</h2><p>In milliseconds. Right of the dashed line 60 frames a second are out of reach. Just left of it, some frames still come late.</p></div>
+    <div><h2>Time on the graphics chip for a typical frame</h2><p>In milliseconds. Right of the dashed line 60 frames a second are out of reach. Close to it, some frames still come late.</p></div>
     <div class="legend" id="legend"></div><div class="chart" id="chart"></div>
     <p>The chip slows itself down as soon as it has time to spare. So bars left of the line do not show how much room is left.</p>
   </section>
   <section>
     <h2>All numbers</h2><div class="wide"><table id="table"></table></div>
-    <p>The change compares the fastest tenth of the frames. Heat slows the others by up to a sixth from one flight to the next, that tenth by about one percent. Trust it from three percent on.</p>
+    <p>The change compares the fastest tenth of the frames. Heat moves the others more. Trust it from three percent on, but only between runs with about the same frames a second: a chip that never rests gets hot and slows down, and then that tenth takes longer, too. Otherwise go by the frames a second.</p>
   </section>
   <section><div><h2>How it looks</h2><p id="looks"></p></div><div id="pictures"></div></section>
 </main>
@@ -98,8 +98,9 @@
     $('about').textContent = `iOS ${now.ios}, ${day(now)}. ${now.seconds} seconds of autopilot in every region. ` + (now.installed ? 'The build that was on the phone already.' : `Built from ${now.commit}${now.changed ? ' with changes that are not committed' : ''}.`) + (before && before.ios !== now.ios ? ` The other run was on iOS ${before.ios}, which may make a difference of its own.` : '')
 
     const smooth = all.filter(f => f.fps >= 58).length, worst = all.reduce((a, b) => b.gpu > a.gpu ? b : a), hot = all.filter(f => ['Serious', 'Critical'].includes(f.heat)).length, silent = all.filter(f => !f.heat).length
-    const mean = all.reduce((s, f) => s + f.fps, 0) / all.length
-    $('tiles').replaceChildren(...[[`${smooth} of ${all.length}`, 'regions run at 60 frames a second'], [mean.toFixed(0), 'frames a second on average'], [ms(worst.gpu), `slowest region: ${worst.title}`], [hot ? `${hot} of ${all.length}` : 'None', 'flights started on a hot phone' + (silent ? `, ${silent} unknown` : '')]].map(([b, t]) => { const d = el('div'); d.append(el('b', '', b), el('span', 'soft', t)); return d }))
+    // The rate can change while the time of the chip does not, when frames no longer wait for the display.
+    const mean = list => (list.reduce((s, f) => s + f.fps, 0) / list.length).toFixed(0), was = f => old[f.key] ? `, was ${old[f.key].fps.toFixed(0)}` : ''
+    $('tiles').replaceChildren(...[[`${smooth} of ${all.length}`, 'regions run at 60 frames a second'], [mean(all), 'frames a second on average' + (all.every(f => old[f.key]) ? `, was ${mean(all.map(f => old[f.key]))}` : '')], [ms(worst.gpu), `slowest region: ${worst.title}`], [hot ? `${hot} of ${all.length}` : 'None', 'flights started on a hot phone' + (silent ? `, ${silent} unknown` : '')]].map(([b, t]) => { const d = el('div'); d.append(el('b', '', b), el('span', 'soft', t)); return d }))
 
     const legend = [['bar', label(now)], ...(before ? [['tick', label(before)]] : [])].map(([c, t]) => { const s = el('span'); s.append(el('i', c), t); return s })
     $('legend').replaceChildren(...before ? legend : [])
@@ -114,7 +115,7 @@
       fill.style.width = at(f.gpu); row.append(fill, value)
       if (w) { const t = el('div', 'was'); t.style.left = at(w.gpu); row.append(t) }
       row.tabIndex = 0
-      const rows = [[ms(f.gpu), 'typical frame'], [ms(f.slow), '9 of 10 frames within'], [f.fps.toFixed(0), 'frames a second'], ...(w ? [[ms(w.gpu), 'typical frame in ' + label(before)], [change(f, w), 'fastest tenth']] : []), [f.heat ?? 'Unknown', 'heat at the start']]
+      const rows = [[ms(f.gpu), 'typical frame'], [ms(f.slow), '9 of 10 frames within'], [f.fps.toFixed(0), 'frames a second' + was(f)], ...(w ? [[ms(w.gpu), 'typical frame in ' + label(before)], [change(f, w), 'fastest tenth']] : []), [f.heat ?? 'Unknown', 'heat at the start']]
       row.ariaLabel = `${f.title}: ` + rows.map(r => r.join(' ')).join(', ')
       row.onpointermove = e => tip({ x: e.clientX, y: e.clientY }, f.title, rows)
       row.onfocus = () => { const b = row.getBoundingClientRect(); tip({ x: b.left + 80, y: b.top + 16 }, f.title, rows) }
@@ -125,9 +126,9 @@
     const over = el('div', 'plot'); over.append(line); chart.append(over, el('div', 'foot'))
 
     const head = el('tr'), body = [head]
-    head.append(...['Region', 'Typical frame', '9 of 10 within', 'Fastest tenth', 'Change', 'Frames a second', 'Memory', 'Heat at the start'].map(t => el('th', '', t)))
+    head.append(...['Region', 'Typical frame', '9 of 10 within', 'Fastest tenth', 'Its change', 'Frames a second', 'Memory', 'Heat at the start'].map(t => el('th', '', t)))
     for (const f of all) {
-      const r = el('tr'); r.append(...[f.title, ms(f.gpu), ms(f.slow), ms(f.quiet), change(f, old[f.key]) || 'new', f.fps.toFixed(0), f.memory.toFixed(1) + ' GB', f.heat ?? 'Unknown'].map(t => el('td', '', t))); body.push(r)
+      const r = el('tr'); r.append(...[f.title, ms(f.gpu), ms(f.slow), ms(f.quiet), change(f, old[f.key]) || 'new', f.fps.toFixed(0) + was(f), f.memory.toFixed(1) + ' GB', f.heat ?? 'Unknown'].map(t => el('td', '', t))); body.push(r)
     }
     $('table').replaceChildren(...body)
 

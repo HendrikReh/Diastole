@@ -12,6 +12,7 @@ mod design;
 mod ending;
 mod fx;
 mod gift;
+mod handover;
 mod nerve;
 mod nursery;
 mod play;
@@ -278,7 +279,7 @@ fn main() -> AppExit {
         .init_state::<Screen>()
         .init_resource::<Clock>()
         .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
-        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin, touch::plugin))
+        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin, touch::plugin, handover::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()
@@ -322,7 +323,9 @@ fn darkroom(mut commands: Commands, opts: Res<Options>, fingers: Res<touch::Fing
         let layer = RenderLayers::layer(order);
         commands.spawn((Sprite { image: handle.clone(), custom_size: Some(window.size()), ..default() }, layer.clone()));
         commands.entity(from).insert(RenderTarget::Image(ImageRenderTarget { handle, scale_factor: size.x as f32 / window.width() }));
-        commands.spawn((Camera2d, Camera { order: order as isize, ..default() }, Msaa::Off, layer)).id()
+        // The picture from the camera before fills all of this one, so a phone may hand it over late.
+        let camera = if fingers.on && opts.shots.is_none() { handover::keeps_its_picture(order as isize) } else { Camera { order: order as isize, ..default() } };
+        commands.spawn((Camera2d, camera, Msaa::Off, layer)).id()
     };
     let finished = if fingers.on { hang(*cam, (size.as_vec2() * COARSE).as_uvec2(), 1) } else { *cam };
     if opts.shots.is_some() {
