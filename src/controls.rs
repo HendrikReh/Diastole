@@ -5,6 +5,7 @@ use bevy::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
         mouse::AccumulatedMouseMotion,
+        touch::TouchInput,
     },
     prelude::*,
     window::{CursorGrabMode, CursorOptions},
@@ -17,12 +18,13 @@ use crate::{
     design::{COLS, HALF_H, HALF_W, circle_vs_box, column_x},
     play::{Enemy, Pickup, Player, Run, Shot, Solid},
     settings::Settings,
+    touch::{self, Fingers, Pad},
 };
 
 #[derive(Resource, Default, Clone, Copy, Debug)]
 pub struct Controls {
     pub dir: Vec2,
-    /// How far the mouse asks the ship to move this frame.
+    /// How far the mouse or a finger asks the ship to move this frame.
     pub mouse: Vec2,
     pub fire: bool,
     pub slow: bool,
@@ -50,7 +52,7 @@ pub fn plugin(app: &mut App) {
 /// World units per point the mouse moves, at sensitivity 5.
 const MOUSE_REACH: f32 = 0.032;
 
-fn read(
+pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
     clicks: Res<ButtonInput<MouseButton>>,
@@ -64,6 +66,8 @@ fn read(
     mut tilt: Local<Vec2>,
     window: Single<Entity, With<Window>>,
     mut typed: MessageWriter<KeyboardInput>,
+    fingers: Res<Fingers>,
+    mut touched: MessageWriter<TouchInput>,
 ) {
     use KeyCode::*;
     let hit = |k: &[KeyCode]| keys.any_just_pressed(k.iter().copied());
@@ -86,12 +90,21 @@ fn read(
         back: hit(&[Tab]),
         pause: hit(&[Escape]),
     };
-    if settings.mouse > 0 && !run.is_some_and(|r| r.demo) && *screen.get() == Screen::Playing && !opts.unattended() {
+    if settings.mouse > 0 && !run.is_some_and(|r| r.demo) && *screen.get() == Screen::Playing && !opts.unattended() && !fingers.on {
         c.mouse = motion.delta * vec2(1.0, -1.0) * MOUSE_REACH * settings.mouse as f32 / 5.0;
         c.fire |= clicks.pressed(MouseButton::Left);
         c.slow |= clicks.pressed(MouseButton::Right);
         c.bomb |= clicks.just_pressed(MouseButton::Middle);
         c.shield |= clicks.any_just_pressed([MouseButton::Back, MouseButton::Forward]);
+    }
+    if fingers.on {
+        c.mouse = fingers.pull;
+        c.fire |= fingers.flies();
+        c.slow |= fingers.holds(Pad::Breath);
+        c.bomb |= fingers.tapped(Pad::Bomb);
+        c.shield |= fingers.tapped(Pad::Shield);
+        c.pause |= fingers.tapped(Pad::Pause);
+        c.back |= fingers.tapped(Pad::Back);
     }
     let mut lean = Vec2::ZERO;
     for p in &pads {
@@ -142,6 +155,12 @@ fn read(
             "pause" => c.pause = true,
             "bomb" => c.bomb = true,
             "shield" => c.shield = true,
+            finger if finger.contains('@') => match touch::script(finger, *window) {
+                Some(t) => {
+                    touched.write_batch(t);
+                }
+                None => warn!("cannot touch {finger}"),
+            },
             // Any other key goes in where the real ones do, to try out assigning it.
             _ => match Bind::read(what) {
                 Some(k) => {
@@ -244,9 +263,9 @@ fn autopilot(
 }
 
 /// In flight the mouse belongs to the ship. In menus it is a pointer again.
-fn hold_cursor(settings: Res<Settings>, screen: Res<State<Screen>>, run: Option<Res<Run>>, opts: Res<Options>, window: Single<(&Window, &mut CursorOptions)>) {
+fn hold_cursor(settings: Res<Settings>, screen: Res<State<Screen>>, run: Option<Res<Run>>, opts: Res<Options>, fingers: Res<Fingers>, window: Single<(&Window, &mut CursorOptions)>) {
     let (window, mut cursor) = window.into_inner();
-    let hold = settings.mouse > 0 && !run.is_some_and(|r| r.demo) && window.focused && *screen.get() == Screen::Playing && !opts.unattended();
+    let hold = settings.mouse > 0 && !run.is_some_and(|r| r.demo) && window.focused && *screen.get() == Screen::Playing && !opts.unattended() && !fingers.on;
     let mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if cursor.grab_mode != mode {
         cursor.grab_mode = mode;

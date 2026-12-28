@@ -16,6 +16,7 @@ use crate::{
     scene::{Painter, Stage},
     seed::{MARKS, SEEDS, Seed},
     settings::Settings,
+    touch::Fingers,
     ui::{DIM, HONEY, IVORY, LINE, Mouse, Panel, RUBY, Row, TEAL, clear, text},
     voice::Say,
     world::World,
@@ -122,7 +123,7 @@ fn choose(
     }
     let (was, n) = (pod.at, SEEDS.len());
     let mut accept = input.accept;
-    if let Some((at, click)) = mouse.row() {
+    if let Some((at, click)) = mouse.card(pod.at, SEEDS.len()) {
         pod.at = at;
         accept |= click;
     }
@@ -253,7 +254,7 @@ fn awaits(seed: Seed) -> String {
     format!("Grows when the boss\nof region {} falls.", NUMERALS[seed.needs().max(1) - 1])
 }
 
-fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, progress: Res<Progress>, opts: Res<Options>, mut pod: ResMut<Pod>, old: Query<Entity, With<Panel>>) {
+fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, progress: Res<Progress>, opts: Res<Options>, fingers: Res<Fingers>, mut pod: ResMut<Pod>, old: Query<Entity, With<Panel>>) {
     if !pod.dirty {
         return;
     }
@@ -315,7 +316,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, progress
                 } else {
                     w.spawn((text(awaits(seed), 21.0, HONEY, 0.0), shadow));
                 }
-                w.spawn((text(if grown { "ENTER, CLICK OR CROSS" } else { "NOT GROWN YET" }, 12.0, IVORY.with_alpha(0.6), 3.0), shadow, Node { margin: UiRect::top(px(14)), ..default() }));
+                w.spawn((text(if !grown { "NOT GROWN YET" } else if fingers.on { "TAP IT AGAIN" } else { "ENTER, CLICK OR CROSS" }, 12.0, IVORY.with_alpha(0.6), 3.0), shadow, Node { margin: UiRect::top(px(14)), ..default() }));
             });
         });
 }

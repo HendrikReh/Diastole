@@ -22,6 +22,7 @@ import sys
 import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
+from mathutils.bvhtree import BVHTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "models")
@@ -310,11 +311,105 @@ def graft(p, q, m):
     q.bm.free()
 
 
+# What makes up a region is drawn many times over, and once more for the shadows. So it loses what nobody can ever see, and is then
+# simplified until this many triangles are left. A wall block is only 180 pixels wide, and what stands on the ground is far below.
+# The first line that fits counts. The mountains need more, because half of their ground is a border between snow and rock.
+SPARE = {"wall_": 6000, "gun_": 5000, "edge_": 2300, "bg_pines": 15500, "bg_palm": 15500, "bg_worms": 15500, "bg_graft": 9000, "bg_frill": 7500, "bg_pipes": 7500, "bg_": 5000, "bones_": 16000, "land_mountain": 42000, "land_": 26000}
+# From where the camera and the sun look at all that: from above, up to 47 degrees to every side, because the game turns it about Z.
+EYES = [Vector((0, 0, 1))] + [polar(math.sin(t), TAU * (i + t) / n, math.cos(t)) for t, n in ((0.28, 6), (0.55, 10), (0.82, 14)) for i in range(n)]
+
+
+def unseen(o, tree):
+    """Removes the faces of `o` that everything in `tree` hides from all `EYES`, such as undersides and what is stuck in a wall."""
+    def hidden(q, eye):
+        # The game draws no face from behind, so nothing hides behind one either.
+        hit = tree.ray_cast(q, eye)
+        while hit[0] and hit[1].dot(eye) <= 0:
+            hit = tree.ray_cast(hit[0] + eye * 0.001, eye)
+        return hit[0]
+    me, seen = o.data, set()
+    for tri in me.loop_triangles:
+        a, b, c = (me.vertices[i].co + o.location for i in tri.vertices)
+        n = (b - a).cross(c - a).normalized()
+        eyes = [e for e in EYES if n.dot(e) > 0.02]
+        if tri.polygon_index in seen or not eyes:
+            continue
+        # Each is looked at in several places, since only a corner of it may show.
+        k = min(24, 1 + math.ceil(max((b - a).length, (c - a).length, (c - b).length) / 0.10))
+        spots = (a + (b - a) * ((i + 1 / 3) / k) + (c - a) * ((j + 1 / 3) / k) + n * 0.003 for i in range(k) for j in range(k - i))
+        if any(not hidden(q, e) for q in spots for e in eyes):
+            seen.add(tri.polygon_index)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in seen], context="FACES")
+    bm.to_mesh(me)
+    bm.free()
+
+
+def count(objs):
+    return sum(len(p.vertices) - 2 for o in objs for p in o.data.polygons)
+
+
+def thin(name, parts, objs):
+    """Leaves of a model that belongs to a region only what the player can tell apart."""
+    spare = next((n for start, n in SPARE.items() if name.startswith(start)), None)
+    if not spare:
+        return
+    moving = [o.name.split("_")[0] in ("spin", "flap", "sway", "pulse") for o in objs]
+
+    def tree(group):
+        verts, faces = [], []
+        for o in group:
+            o.data.calc_loop_triangles()                            # the same ones as in `unseen`, or a bent face would hide itself
+            faces += [[i + len(verts) for i in t.vertices] for t in o.data.loop_triangles]
+            verts += [v.co + o.location for v in o.data.vertices]
+        return BVHTree.FromPolygons(verts, faces)
+    # What moves is only hidden by itself, all else also by its neighbours.
+    still = tree([o for o, m in zip(objs, moving) if not m])
+    fine = [o.copy() for o in objs]
+    for o, f, m in zip(objs, fine, moving):
+        f.data = o.data.copy()
+        bpy.context.scene.collection.objects.link(f)
+        unseen(o, tree([f]) if m else still)
+    # In a land only the ground gives way: a plate that lies on it has no triangle to lose.
+    ground = [o for p, o in zip(parts, objs) if isinstance(p, Sheet)]
+    soft = ground if name.startswith("land_") else objs
+    ratio = spare / count(soft) if soft else 1
+    for o, f in zip(objs, fine):
+        if ratio < 1 and o in soft:
+            d = o.modifiers.new("thin", "DECIMATE")
+            d.ratio, d.use_collapse_triangulate = ratio, True
+            if o in ground:                                         # its strips have to join, and the line between two materials stays smooth
+                touched = [set() for _ in o.data.vertices]
+                for q in o.data.polygons:
+                    for i in q.vertices:
+                        touched[i].add(q.material_index)
+                g = o.vertex_groups.new(name="inside")
+                g.add([v.index for v in o.data.vertices if len(touched[v.index]) < 2 and abs(v.co.y) < Sheet.H / 2 - 0.01], 1.0, "REPLACE")
+                d.vertex_group, d.vertex_group_factor = g.name, 1000
+        # Light still falls on it as on the fine shape. That hides most of what is gone.
+        n = o.modifiers.new("light", "DATA_TRANSFER")
+        n.object, n.use_loop_data, n.data_types_loops, n.loop_mapping = f, True, {"CUSTOM_NORMAL"}, "NEAREST_POLYNOR"
+        now = bpy.context.evaluated_depsgraph_get()
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(now), preserve_all_data_layers=True, depsgraph=now)
+        o.modifiers.clear()
+        o.data = me
+        me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
+        bpy.data.objects.remove(f)
+    # Small pieces cannot shrink any further, and then everything large would have to pay for them.
+    if count(soft) > spare * 1.05:
+        sys.exit(f"{name} has {count(soft)} triangles instead of {spare}: make its small pieces simpler, or spare more")
+
+
 SHEET = []
 
 
 def export(name, *parts):
     objs = [p.build() for p in parts]
+    thin(name, parts, objs)
+    for p, o in zip(parts, objs):
+        if isinstance(p, Sheet):
+            p.shade(o)
     bpy.context.view_layer.update()
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
@@ -322,8 +417,7 @@ def export(name, *parts):
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True,
                               export_yup=False, export_tangents=True, export_apply=True, export_animations=False,
                               export_vertex_color="ACTIVE", export_all_vertex_colors=False)  # else COLOR_0 is a white dummy
-    tris = sum(len(p.vertices) - 2 for o in objs for p in o.data.polygons)
-    print(f"model {name:12} {tris:6} tris")
+    print(f"model {name:12} {count(objs):6} tris")
     for o in objs:              # node names must stay free for the next export
         o.name = o.data.name = "done_" + name
     SHEET.append((name, objs))
@@ -1700,7 +1794,7 @@ def pine(p, x, y, z, h, r, seed):
         for i in range(8):
             a = TAU * i / 8 + t * 0.4 + g.uniform(-.1, .1)
             p.petal("petal", r * k, r * 0.20 * k + 0.04, (x, y, z + h * (0.18 + 0.17 * t)), (-0.42, 0, a), cup=-0.3, ruffle=0.03, vein=0.0,
-                    tint=(0.06, 0.20, 0.15), tip=(0.62, 0.78, 0.80), nu=6, nv=4, thick=0.05, seed=i)
+                    tint=(0.06, 0.20, 0.15), tip=(0.62, 0.78, 0.80), nu=3, nv=2, thick=0.05, seed=i)
 
 
 def walls():
@@ -1824,14 +1918,19 @@ class Sheet:
         # Walking a circle in noise space makes the strip repeat without a seam.
         return self.height(Vector((x * 0.16, 0.815 * math.cos(a), 0.815 * math.sin(a))), x)
 
+    def normal(self, x, y, e=0.12):
+        return Vector((self.z(x - e, y) - self.z(x + e, y), self.z(x, y - e) - self.z(x, y + e), 2 * e)).normalized()
+
+    def shade(self, o):
+        """Light falls on it as on the exact shape, however few triangles are left, and does not break where two strips join."""
+        o.data.normals_split_custom_set_from_vertices([self.normal(v.co.x, v.co.y) for v in o.data.vertices])
+
     def build(self):
-        verts, normals, cols, faces, slots, cut = [], [], [], [], [], {}
+        verts, cols, faces, slots, cut = [], [], [], [], {}
 
         def vertex(x, y):
-            z, e = self.z(x, y), 0.12
-            n = Vector((self.z(x - e, y) - self.z(x + e, y), self.z(x, y - e) - self.z(x, y + e), 2 * e)).normalized()
+            z, n = self.z(x, y), self.normal(x, y)
             verts.append(Vector((x, y, z)))
-            normals.append(n)
             shade = 0.62 + 0.38 * n.z ** 2
             cols.append(tuple(min(1.0, c * shade) for c in self.tint(z)) + (1.0,))
             a = TAU * y / self.H
@@ -1845,7 +1944,6 @@ class Sheet:
                 u = f[a] / (f[a] - f[b])
                 cut[k] = len(verts)
                 verts.append(verts[a].lerp(verts[b], u))
-                normals.append(normals[a].lerp(normals[b], u).normalized())
                 cols.append(tuple(p + (q - p) * u for p, q in zip(cols[a], cols[b])))
             return cut[k]
         for j in range(self.NY):
@@ -1875,7 +1973,6 @@ class Sheet:
             uv.data[l.index].uv = (v.x / 8, v.y / 8)
             col.data[l.index].color = cols[l.vertex_index]
         me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
-        me.normals_split_custom_set_from_vertices(normals)
         o = bpy.data.objects.new(self.name, me)
         bpy.context.scene.collection.objects.link(o)
         return o
@@ -2169,7 +2266,7 @@ def props():
         p.tube("bark", rib, [0.13, 0.09, 0.03], n=6, tint=(0.8, 1.2, 0.5))
         for k, q in enumerate(spline(rib, 15)[2:]):
             for s in (-1, 1):
-                p.petal("petal", 1.55 * math.sin(PI * (k + 2.5) / 17) + 0.25, 0.13, q, (-0.25, 0, a - s * 1.0), curl=-0.22, ruffle=0.0, vein=0.0, tint=LEAF, tip=LIME, nu=5, nv=2, thick=0.03)
+                p.petal("petal", 1.55 * math.sin(PI * (k + 2.5) / 17) + 0.25, 0.13, q, (-0.25, 0, a - s * 1.0), curl=-0.22, ruffle=0.0, vein=0.0, tint=LEAF, tip=LIME, nu=3, nv=2, thick=0.03)
     for i in range(5):
         p.blob("bark", 0.42, polar(0.55, TAU * i / 5, -0.3), amp=0.1, sub=3, tint=(1.4, 1.1, 0.6))
     export("bg_palm", p)
@@ -2230,8 +2327,8 @@ def props():
     p = Part("sway_0.03_bg")                                        # mountains: pine stand on a crag
     for i in range(5):
         q = polar(1.5 + 0.5 * i, i * 1.35, -1.6)
-        p.blob("rock", 1.9 - 0.15 * i, q, (1.2, 1, 0.8), amp=0.42, freq=1.4, seed=i, tint=(0.75, 0.76, 0.82))
-        p.blob("snow", 1.7 - 0.15 * i, q + Vector((-0.1, 0.15, 0.45)), (1.15, 0.95, 0.72), amp=0.38, freq=1.4, seed=i)
+        p.blob("rock", 1.9 - 0.15 * i, q, (1.2, 1, 0.8), amp=0.42, freq=1.4, seed=i, sub=3, tint=(0.75, 0.76, 0.82))
+        p.blob("snow", 1.7 - 0.15 * i, q + Vector((-0.1, 0.15, 0.45)), (1.15, 0.95, 0.72), amp=0.38, freq=1.4, seed=i, sub=3)
     for i in range(13):
         q = polar(0.6 + 0.33 * i, i * 2.4, -0.5)
         pine(p, q.x, q.y, q.z, rnd.uniform(2.4, 4.0), rnd.uniform(1.1, 1.7), i)
@@ -2471,7 +2568,7 @@ def trench():
         p.tube("pith", [c + V(0, 0, -0.8), c + lean * 0.6, c + lean], [0.17, 0.15, 0.18], n=8, steps=7, tint=(0.40, 0.44, 0.52), tip=(1.0, 0.95, 0.90))
         for j in range(7):
             b = TAU * j / 7 + i
-            p.tube("petal", [c + lean, c + lean + polar(0.24, b, 0.36), c + lean + polar(0.50, b + 0.3, 0.32)], [0.10, 0.09, 0.02], n=5, steps=5, amp=0, tint=(0.30, 0.03, 0.06), tip=(0.62, 0.20, 0.18))
+            p.tube("petal", [c + lean, c + lean + polar(0.24, b, 0.36), c + lean + polar(0.50, b + 0.3, 0.32)], [0.10, 0.09, 0.02], n=4, steps=3, amp=0, tint=(0.30, 0.03, 0.06), tip=(0.62, 0.20, 0.18))
         if i % 6 == 0:
             p.blob("glow_moon", 0.12, c + lean + V(0, 0, 0.30), amp=0, sub=2)
     export("bg_worms", p)

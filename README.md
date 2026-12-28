@@ -155,6 +155,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `src/ending.rs` | The screen after a flight |
 | `src/setup.rs` | The settings screen with its four pages |
 | `src/gift.rs` | The three gifts after a boss |
+| `src/touch.rs` | Fingers on an iPhone, and the buttons drawn for them |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
 | `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
@@ -164,6 +165,8 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `tools/make_signs.py` | Draws the small signs that say what a gift changes or what a setting is about |
 | `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
+| `tools/ios.sh` | Build the prototype for an iPhone or its simulator, and start it there |
+| `tools/measure.py` | Measures how long the graphics chip works on a frame, and compares variants or builds |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |
 | `AGENTS.md` | Rules and facts for coding agents. `CLAUDE.md` only imports it |
 | `pages/` | Project page and help. Not online, open `pages/index.html` in a browser |
@@ -190,6 +193,15 @@ cargo run --release -- --demo --god --level 4 --kit 2 --shots shots/desert --eve
 ```
 
 `cargo run --release -- --help` lists all options.
+
+How long the graphics chip works on a frame, and what a change does to that, shows `tools/measure.py`. This compares two window sizes
+over the High Ridge, in turns, and prints a table:
+
+```bash
+python3 tools/measure.py --level 5 --size 1920x1080 --vs="--size 1280x720"
+```
+
+`--vs="@<program>"` compares with another build, and `--read` evaluates the log of an iPhone. The start of the script says how to get one.
 
 ## Licence
 

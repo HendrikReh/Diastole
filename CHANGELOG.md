@@ -10,6 +10,11 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - **Frames per second.** Switch on Show FPS in the settings, under Display, and the number stands at the bottom right while you fly.
 - **Equip in the pause menu.** It opens the Grafter’s Hollow in the middle of a flight. Everything out there waits until you are back,
   and what you bought is on the ship when you fly on.
+- **A first prototype for the iPhone.** One finger flies and fires, and the buttons for shield, bomb, breath and pause are on the right.
+  It runs in the simulator (`./tools/ios.sh sim`) and on a phone (`./tools/ios.sh device`). The menus are still small, and an iPhone 14
+  draws 30 to 40 frames per second.
+- **A tool that measures the graphics chip**, for whoever works on the game. `tools/measure.py` flies variants of the game in turns and
+  says how long the chip works on a frame in each of them. It reads the logs of an iPhone, too.
 
 ### Changed
 
@@ -19,6 +24,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   their region. Every guardian of either world now has a shot of its own.
 - **Bosses hide their weak points.** No big light in the middle says where to shoot any more. A thin crack is all that shows. Watch
   your shots: armour throws them off, and what can be hurt flashes white.
+- **The regions are easier to draw.** Walls, plants, skeletons and grounds of all thirteen consist of less than half as many triangles and
+  look the same. The graphics chip has less to do, above all in a phone, and the game is 44 MB smaller.
 - **New voices in the living world.** Two girls announce it now, nearly as one. The machine of the bionic world sounds as before.
 
 ### Fixed

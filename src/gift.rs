@@ -14,6 +14,7 @@ use crate::{
     design::{Gift, Nature, OFFER},
     play::{Pickup, Player, Run, Shot},
     scene::{Painter, Stage},
+    touch::Fingers,
     ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, ORCHID, Panel, RUBY, Row, TEAL, clear, text},
     voice::Say,
 };
@@ -304,7 +305,7 @@ fn choose(
     }
     let (was, cards) = (altar.at, altar.offer.len());
     let mut accept = input.accept;
-    if let Some((at, click)) = mouse.row() {
+    if let Some((at, click)) = mouse.card(altar.at, altar.offer.len() + 1) {
         altar.at = at;
         accept |= click;
     }
@@ -484,11 +485,11 @@ pub fn medallions(p: &mut ChildSpawnerCommands, art: &Art, run: &Run) {
 }
 
 /// The mouse points at a gift, or left and right walk along them. Up and down belong to the menu above.
-fn point_out(input: Res<Controls>, run: Option<Res<Run>>, window: Single<&Window>, mut pointer: Local<Option<Vec2>>, mut at: ResMut<Pointed>, places: Query<(&Medallion, &ComputedNode, &UiGlobalTransform)>, mut round: Query<(&Round, &mut BorderColor, &mut BoxShadow)>, mut terms: Query<(&Terms, &mut Text)>, mut sfx: MessageWriter<Sfx>) {
+fn point_out(input: Res<Controls>, run: Option<Res<Run>>, window: Single<&Window>, fingers: Res<Fingers>, mut pointer: Local<Option<Vec2>>, mut at: ResMut<Pointed>, places: Query<(&Medallion, &ComputedNode, &UiGlobalTransform)>, mut round: Query<(&Round, &mut BorderColor, &mut BoxShadow)>, mut terms: Query<(&Terms, &mut Text)>, mut sfx: MessageWriter<Sfx>) {
     let Some(run) = run.filter(|r| !r.gifts.is_empty()) else { return };
     let (was, n) = (at.0, run.gifts.len());
     // A mouse at rest says nothing, so it does not fight the keys.
-    let here = window.physical_cursor_position();
+    let here = fingers.pointer(&window);
     if here != *pointer {
         *pointer = here;
         at.0 = here.and_then(|p| places.iter().find(|(_, n, t)| n.contains_point(**t, p)).map(|(m, ..)| m.0));

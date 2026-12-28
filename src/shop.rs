@@ -15,6 +15,7 @@ use crate::{
     scene::{Painter, Stage},
     settings::Settings,
     shield,
+    touch::Fingers,
     ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, Panel, RUBY, Row, TEAL, clear, group, text},
     voice::Say,
 };
@@ -220,7 +221,7 @@ fn trade(
 ) {
     let mut act = *input;
     let was = bench.at;
-    if let Some((at, click)) = mouse.row() {
+    if let Some((at, click)) = mouse.card(bench.at, ITEMS.len()) {
         act.accept |= click;
         bench.at = at;
     }
@@ -330,7 +331,7 @@ fn nectar(art: &Art, amount: String, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: Res<Halted>, run: Res<Run>, mut bench: ResMut<Bench>, pads: Query<&Gamepad>, old: Query<Entity, With<Panel>>) {
+fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: Res<Halted>, run: Res<Run>, mut bench: ResMut<Bench>, pads: Query<&Gamepad>, fingers: Res<Fingers>, old: Query<Entity, With<Panel>>) {
     if !bench.dirty {
         return;
     }
@@ -347,7 +348,9 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
     if rear {
         ahead += ". Some come from behind";
     }
-    let [graft, back, leave] = if pads.is_empty() {
+    let [graft, back, leave] = if fingers.on && pads.is_empty() {
+        ["TAP AGAIN", "", ""]
+    } else if pads.is_empty() {
         ["ENTER", "BACKSPACE", "TAB"]
     } else {
         [GamepadButton::South, GamepadButton::West, GamepadButton::East].map(|b| bindings::button_name(b, bindings::sony(pads.iter())))
@@ -410,7 +413,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
                             (format!("{graft}  GRAFT"), TEAL)
                         };
                         w.spawn(text(line, 15.0, color, 1.5));
-                        if let Some(worth) = item.resale(have) {
+                        if let Some(worth) = item.resale(have).filter(|_| !back.is_empty()) {
                             w.spawn(text(if settings.god { format!("{back}  GIVE BACK") } else { format!("{back}  GIVE BACK FOR {worth}") }, 12.0, DIM, 1.0));
                         }
                     });

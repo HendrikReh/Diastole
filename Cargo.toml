@@ -10,9 +10,13 @@ rust-version = "1.97.1"
 publish = false
 
 [dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "audio", "flac", "system_clipboard"] }
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "audio", "flac"] }
 fastrand = "2"
 half = "2"
+
+# What copies to the clipboard knows no iPhone.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["system_clipboard"] }
 
 [features]
 # Faster incremental builds while developing: cargo run --features dev

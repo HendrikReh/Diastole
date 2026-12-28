@@ -8,10 +8,11 @@ use bevy::{
 };
 
 use crate::{
-    Options,
+    Options, Screen,
     bindings::{self, ACTIONS, Bind, FIRE, Keys, LAYOUTS, Pad},
     progress::Progress,
     seed::Seed,
+    touch::Fingers,
     world::World,
 };
 
@@ -296,7 +297,7 @@ impl Settings {
 pub fn file(name: &str) -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" })?);
     Some(match std::env::consts::OS {
-        "macos" => home.join("Library/Application Support/Diastole"),
+        "macos" | "ios" => home.join("Library/Application Support/Diastole"),
         "windows" => home.join("Diastole"),
         _ => home.join(".local/share/diastole"),
     })
@@ -345,7 +346,8 @@ fn shape_window(
             resize(&mut window);
         }
     }
-    if before == Some(settings.display) || opts.size.is_some() {
+    // An iPhone gives its whole screen and asks nobody.
+    if before == Some(settings.display) || opts.size.is_some() || cfg!(target_os = "ios") {
         return;
     }
     window.mode = settings.display.mode();
@@ -356,9 +358,11 @@ fn shape_window(
     }
 }
 
-/// The interface is laid out for a window 900 points high and grows with it.
-fn scale_interface(window: Single<&Window, Changed<Window>>, mut scale: ResMut<UiScale>) {
-    let k = (window.height() / 900.0).min(window.width() / 720.0).clamp(0.5, 3.0);
+/// The interface is laid out for a window 900 points high and grows with it. On a phone that makes the texts of a flight too
+/// small to read. There are few of them, so they may be larger.
+fn scale_interface(window: Single<&Window>, screen: Res<State<Screen>>, fingers: Res<Fingers>, mut scale: ResMut<UiScale>) {
+    let larger = if fingers.on && matches!(screen.get(), Screen::Playing | Screen::Paused) { 1.9 } else { 1.0 };
+    let k = ((window.height() / 900.0).min(window.width() / 720.0) * larger).clamp(if fingers.on { 0.4 } else { 0.5 }, 3.0);
     if (scale.0 - k).abs() > 1e-3 {
         scale.0 = k;
     }

@@ -18,6 +18,7 @@ use crate::{
     scene::{Painter, Stage},
     seed::{SEEDS, Seed},
     settings::{self, Settings},
+    touch::Fingers,
     ui::{Blink, DIM, HONEY, IVORY, ORCHID, Panel, TEAL, clear, group, text},
     world::World,
 };
@@ -279,6 +280,7 @@ fn type_name(
     input: Res<Controls>,
     opts: Res<Options>,
     clicks: Res<ButtonInput<MouseButton>>,
+    fingers: Res<Fingers>,
     mut typed: MessageReader<KeyboardInput>,
     mut scores: ResMut<Scores>,
     mut next: ResMut<NextState<Screen>>,
@@ -319,11 +321,13 @@ fn type_name(
         if input.left {
             name.pop();
         }
-        done = input.accept || input.pause;
+        done = input.accept || input.pause || fingers.on && clicks.just_pressed(MouseButton::Left);
     }
     for k in &keys {
         match &k.logical_key {
             Key::Enter | Key::Escape => done = true,
+            // So does the keyboard on the screen of a phone.
+            Key::Character(c) if c == "\n" => done = true,
             Key::Backspace | Key::ArrowLeft => {
                 name.pop();
             }

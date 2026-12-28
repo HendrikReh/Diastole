@@ -1807,7 +1807,7 @@ def lands():
                 if k < 0.40:                                        # someone is in there
                     a = rnd.uniform(0, TAU)
                     q = V(x, y, -0.10)
-                    p.tube("hide", [q + polar(0.62, a), q + polar(0.55, a + 1.4, 0.12), q + polar(0.60, a + 2.8), q + polar(0.42, a + 4.0)], [0.10, 0.30, 0.26, 0.08], n=9, amp=0.12, tint=RAW, tip=PALE)
+                    p.tube("hide", [q + polar(0.62, a), q + polar(0.55, a + 1.4, 0.12), q + polar(0.60, a + 2.8), q + polar(0.42, a + 4.0)], [0.10, 0.30, 0.26, 0.08], n=8, amp=0.12, steps=10, tint=RAW, tip=PALE)
             else:
                 prism(p, "lumen" if k > 0.90 else "plate", ngon(6, R * 0.985), -2.0, z + 0.12, 0.16, at=(x, y, 0), tint=WHITE if k > 0.90 else tint, foot=0.3)
                 if k < 0.80:
@@ -1840,7 +1840,7 @@ def lands():
         for k in range(3):
             a = rnd.uniform(0, TAU)
             q = V(x, y, z)
-            hose(p, [q + polar(r * 0.7, a, 0.1), q + polar(r * 1.6, a + 0.2, 0.35), q + polar(r * 2.6, a - 0.1, -1.6)], 0.10, n=7)
+            hose(p, [q + polar(r * 0.7, a, 0.1), q + polar(r * 1.6, a + 0.2, 0.35), q + polar(r * 2.6, a - 0.1, -1.6)], 0.10, n=6, steps=8)
     export("land_mind", folds, p)
 
     rnd = random.Random(306)                                        # engine: the floor of a clock

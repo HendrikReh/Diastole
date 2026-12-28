@@ -19,6 +19,7 @@ use crate::{
     play::Run,
     scene::{Painter, Stage},
     settings::{Dial, Settings},
+    touch::Fingers,
     ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, ORCHID, Panel, RUBY, Row, TEAL, clear, text},
 };
 
@@ -258,6 +259,7 @@ fn work(
     pads: Query<&Gamepad>,
     run: Option<Res<Run>>,
     window: Single<&Window, With<PrimaryWindow>>,
+    fingers: Res<Fingers>,
     clicks: Res<ButtonInput<MouseButton>>,
     spots: Query<(&Spot, &ComputedNode, &UiGlobalTransform)>,
     mut held: Local<Option<usize>>,
@@ -314,7 +316,7 @@ fn work(
     if let Some((at, _)) = point {
         desk.at = at;
     }
-    let pointer = window.physical_cursor_position();
+    let pointer = fingers.pointer(&window);
     let mut grip = pointer.and_then(|p| spots.iter().find(|(_, n, t)| n.contains_point(**t, p))).map(|(s, ..)| (s.0, s.1));
     // The mouse takes hold of a scale and pulls it along, even where it slips off the line.
     if !clicks.pressed(MouseButton::Left) {
@@ -1191,6 +1193,7 @@ mod tests {
         world.init_resource::<Settings>();
         world.init_resource::<Listening>();
         world.init_resource::<Desk>();
+        world.init_resource::<Fingers>();
         world.init_resource::<ButtonInput<MouseButton>>();
         world.init_resource::<NextState<Screen>>();
         world.init_resource::<Messages<KeyboardInput>>();

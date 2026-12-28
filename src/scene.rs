@@ -1,14 +1,16 @@
 //! Camera, lighting, atmosphere and the living landscapes below the action.
 
+use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+
 use bevy::{
     anti_alias::smaa::Smaa,
     camera::Hdr,
     core_pipeline::tonemapping::Tonemapping,
     light::{
         CascadeShadowConfigBuilder, DirectionalLightShadowMap, EnvironmentMapLight, FogVolume, GeneratedEnvironmentMapLight,
-        NotShadowCaster, NotShadowReceiver, VolumetricFog, VolumetricLight,
+        NotShadowCaster, NotShadowReceiver, ShadowFilteringMethod, VolumetricFog, VolumetricLight,
     },
-    pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
+    pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel, generate::{GeneratorBindGroups, GeneratorPipelines, RenderEnvironmentMap}},
     post_process::{
         bloom::Bloom,
         dof::{DepthOfField, DepthOfFieldMode},
@@ -17,7 +19,7 @@ use bevy::{
     ecs::system::SystemParam,
     math::Affine2,
     prelude::*,
-    render::view::{ColorGrading, ColorGradingGlobal},
+    render::{Render, RenderApp, RenderSystems, render_resource::PipelineCache, view::{ColorGrading, ColorGradingGlobal}},
 };
 
 use crate::{
@@ -26,6 +28,7 @@ use crate::{
     design::{DESERT, HALF_H, HALF_W, JUNGLE, REEF, RIDGE, SWAMP, TRENCH},
     play::{Player, Run},
     settings::{Graphics, Settings},
+    touch::Fingers,
     world::World,
 };
 
@@ -283,17 +286,27 @@ fn machine_look(region: usize) -> Look {
     }
 }
 
+/// How often the sky has been filtered into light so far. The renderer counts.
+#[derive(Resource, Clone, Default)]
+struct Skies(Arc<AtomicU32>);
+
 pub fn plugin(app: &mut App) {
+    let skies = Skies::default();
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.insert_resource(skies.clone()).add_systems(Render, count_skies.in_set(RenderSystems::Cleanup));
+    }
+    app.insert_resource(skies);
     app.insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
-        .insert_resource(Quality::High)
+        // A phone need not find out first that it is no Mac.
+        .insert_resource(if cfg!(target_os = "ios") { Quality::Fast } else { Quality::High })
         .init_resource::<Shake>()
         .init_resource::<Theme>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (toggle_quality, apply_quality, retheme, daylight, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
+            (toggle_quality, apply_quality, (retheme, keep_sky).chain(), daylight, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
         )
         .add_systems(PostUpdate, aim_camera.before(TransformSystems::Propagate));
 }
@@ -301,8 +314,8 @@ pub fn plugin(app: &mut App) {
 #[derive(Component)]
 struct KeyLight;
 
-fn setup(mut commands: Commands, art: Res<Art>) {
-    commands.spawn((
+fn setup(mut commands: Commands, art: Res<Art>, fingers: Res<Fingers>) {
+    let mut cam = commands.spawn((
         Camera3d::default(),
         Hdr,
         Msaa::Off,
@@ -317,11 +330,18 @@ fn setup(mut commands: Commands, art: Res<Art>) {
         Vignette { intensity: 0.45, ..default() },
         ChromaticAberration { intensity: 0.0, ..default() },
     ));
+    // On a phone one shadow map of a quarter of the size covers all, from the ship down to the land.
+    let mut near = 46.0;
+    if fingers.on {
+        cam.insert(ShadowFilteringMethod::Hardware2x2);
+        commands.insert_resource(DirectionalLightShadowMap { size: 2048 });
+        near = 80.0;
+    }
     commands.spawn((
         KeyLight,
         DirectionalLight { shadow_maps_enabled: true, ..default() },
         Transform::from_xyz(-9.0, 13.0, 17.0).looking_at(Vec3::ZERO, Vec3::Y),
-        CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: 46.0, maximum_distance: 80.0, minimum_distance: 20.0, ..default() }.build(),
+        CascadeShadowConfigBuilder { num_cascades: if fingers.on { 1 } else { 2 }, first_cascade_far_bound: near, maximum_distance: 80.0, minimum_distance: 20.0, ..default() }.build(),
     ));
 }
 
@@ -501,7 +521,7 @@ fn retheme(
     art: Res<Art>,
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<Backdrop>>,
-    cam: Single<(&mut DistanceFog, &mut GeneratedEnvironmentMapLight)>,
+    cam: Single<(Entity, &mut DistanceFog), With<Camera3d>>,
     mut clear: ResMut<ClearColor>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut worn: Local<Option<Theme>>,
@@ -510,10 +530,12 @@ fn retheme(
         return;
     }
     let look = look(*theme);
-    let (mut fog, mut sky) = cam.into_inner();
+    let (cam, mut fog) = cam.into_inner();
     fog.color = look.fog;
     let machine = theme.0 == World::Bionic;
-    sky.environment_map = if machine { art.hall.clone() } else { art.studio.clone() };
+    if worn.is_none_or(|w| w.0 != theme.0) {
+        commands.entity(cam).insert(GeneratedEnvironmentMapLight { environment_map: if machine { art.hall.clone() } else { art.studio.clone() }, intensity: 1000.0, ..default() });
+    }
     if machine {
         art.tune(&mut mats, theme.1);
     }
@@ -524,6 +546,29 @@ fn retheme(
     old.iter().for_each(|e| commands.entity(e).despawn());
     build_backdrop(&mut commands, &art, &mut meshes, *theme);
     *worn = Some(*theme);
+}
+
+/// Bevy filters the sky into light anew with every frame, though it only changes with the world. That is a ninth of all a phone's
+/// graphics chip has to do. So there it stops as soon as the light is done, which stays where it is.
+fn keep_sky(mut commands: Commands, fingers: Res<Fingers>, skies: Res<Skies>, sky: Query<(Entity, Ref<GeneratedEnvironmentMapLight>)>, mut from: Local<u32>) {
+    let count = skies.0.load(Ordering::Relaxed);
+    for (e, s) in &sky {
+        if s.is_changed() {
+            *from = count;
+        // The renderer is a frame or two behind, and the first ones may still have shown the sky before.
+        } else if fingers.on && count >= *from + 5 {
+            commands.entity(e).remove::<GeneratedEnvironmentMapLight>();
+            info!("sky filtered, and kept");
+        }
+    }
+}
+
+/// Counts under the conditions under which Bevy really filters: everything is loaded, and its shaders are compiled.
+fn count_skies(skies: Res<Skies>, all: Query<(), (With<GeneratorBindGroups>, With<RenderEnvironmentMap>)>, cache: Res<PipelineCache>, pipes: Option<Res<GeneratorPipelines>>) {
+    let done = pipes.is_some_and(|p| [p.downsample_first, p.downsample_second, p.copy, p.radiance, p.irradiance].into_iter().all(|p| cache.get_compute_pipeline(p).is_some()));
+    if done && !all.is_empty() {
+        skies.0.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// Sun and sky of the region. A stage in front of it brings its own daylight along, or nobody would see the ship on the bench.

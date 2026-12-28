@@ -30,6 +30,9 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 | Play from the source | `cargo run --release` |
 | Build `dist/Diastole.app` | `./tools/package.sh` |
 | Build the signed download. Sends the app to Apple, so only when asked to release | `./tools/release.sh` |
+| Fly by touch on this Mac, in the shape of an iPhone | `cargo run --release -- --touch --size 1748x804` |
+| Build the iPhone prototype and start it in the simulator | `./tools/ios.sh sim` |
+| Measure the GPU time of a frame, and compare variants or builds | `python3 tools/measure.py --level 5 --vs="--size 1280x720"` |
 | List all options for test runs | `cargo run --release -- --help` |
 | Retake the project page's pictures and film | `./tools/pages.sh`, or only some: `./tools/pages.sh boss-4 shop` |
 | Redraw the icon | `./tools/icon.sh <picture of the title screen at 3400x2000>` |
@@ -69,6 +72,12 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    to x1.2 to x3. With `--god` and no `--kit` both get to x5.
 4. The log ends with frame times. At 1920×1080 on an M4 Pro the median is 16.7 ms, and the 99th percentile stays below 25.
    Time it only on a quiet Mac: builds and other programs that keep the CPU busy push it past 33 with nothing wrong in the game.
+5. After changes to light, shadows, materials or models, compare with before. Frame times hide a slower picture until it no longer
+   fits between two refreshes of the display, `tools/measure.py` shows it at once. Keep a copy of the old `target/release/diastole`
+   and fly both in turns: `python3 tools/measure.py --level 5 --vs="@/tmp/before/diastole"`. The first line is the new one. Rounds
+   of the same build differ by up to a fifth while other programs draw, so believe only what is clearly more than that, or add
+   `--rounds`. To find out what one thing costs, let the code ask for an environment variable of your own while you try, and switch it
+   off in one of the variants: `--vs="NO_CLOUDS=1"`.
 
 With `--shots` the game draws into an image and shows that in its window, so pictures also come out behind other windows and
 while the screen is locked. Take frame times from a run without it.
@@ -144,6 +153,16 @@ while the screen is locked. Take frame times from a run without it.
 - **The screen after a flight** is `src/ending.rs`. Its models `clod`, `regrowth` and `mast` move by the names of their nodes, which `limb`
   reads. `STEPS` in `tools/make_models.py` has to be the number of regions in the living world, and `FLOORS` in
   `tools/make_bionic.py` that of the bionic one.
+- **Fingers** are `src/touch.rs`. What one does is settled when it goes down: fly, press a `Pad`, or stand for the mouse in a menu.
+  Ask `Fingers::pointer` where the mouse is, not the window, and `Mouse::card` where a first tap should only show what a card is.
+  With `--touch`, `--press 2:tap@437x258` taps at that point of the window. On iOS `tools/ios.sh` claims an older SDK, because
+  winit 0.30 does not start by scenes as iOS 27 wants. Its log goes to the system: `xcrun simctl spawn booted log show --last 5m
+  --info --predicate 'process == "Diastole"'`. `--quit-after` prints the frame times there but cannot end the app.
+- **A phone's graphics chip is the bottleneck**, not the rules. With `Fingers::on` the world is painted with two thirds of the pixels along
+  each side (`COARSE` in `src/main.rs`) while texts stay sharp, there is one shadow map instead of two, and the sky is filtered once
+  (`keep_sky` in `src/scene.rs`). `--touch` does all of that on this Mac, too. Measure on a phone: the simulator uses the Mac's chip.
+  `MTL_HUD_ENABLED` and `MTL_HUD_LOG_ENABLED` in the environment log the time of the chip for every frame, and `tools/measure.py --read`
+  makes a table of such logs. How to get one from a phone is at the start of that script.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
   the name. The ship on the bench hides everything below the shoulders.
 - **Settings** are read tolerantly: a line the game does not understand keeps its default. New ones get a line in `rows`,
@@ -152,6 +171,12 @@ while the screen is locked. Take frame times from a run without it.
 - **The settings screen** is `src/setup.rs`. Its three models move by the names of their nodes, which `limb` reads: `chamber_0`,
   `vein_0_3`, `key_south`, `disc`. An action that can be assigned needs its key on the keyboard drawn in `keyboard`.
 - **Fixed keys.** Arrows, Enter, Escape, Tab, Backspace, M and F2 cannot be reassigned, so that nobody is locked out.
+- **Models of a region are thinned** when they are written (`thin` in `tools/make_models.py`, for both worlds). Whatever nobody can see
+  from `EYES` goes, from above and up to 47 degrees to every side, and what is left is simplified until the number in `SPARE` for the
+  start of its name is reached. So build them as fine as you like, but do not tilt them in the game or look at them from below. If the
+  generator stops because a model has too many triangles, it consists of small pieces that cannot shrink: give those fewer sides and
+  steps, or the model a line of its own in `SPARE`. In a land only the ground (`Sheet`) is simplified, never its ends or the line
+  between its two materials. The light still falls as on the fine shape, so compare pictures at the size of the game, not the wireframe.
 - **glTF export** needs `export_all_vertex_colors=False` and the first colour attribute as render colour. Otherwise Blender
   writes a white one first, and every model turns grey.
 

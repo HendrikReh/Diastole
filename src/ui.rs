@@ -27,6 +27,7 @@ use crate::{
     scores::Scores,
     seed::Seed,
     settings::Settings,
+    touch::Fingers,
     shop::Halted,
     voice::Say,
     world::World,
@@ -85,6 +86,9 @@ struct Menu {
     rows: usize,
 }
 
+/// How many points beside a line a finger still means it.
+const THICK: f32 = 16.0;
+
 /// The mouse over the lines of a menu.
 #[derive(SystemParam)]
 pub struct Mouse<'w, 's> {
@@ -92,6 +96,7 @@ pub struct Mouse<'w, 's> {
     rows: Query<'w, 's, (&'static Row, &'static ComputedNode, &'static UiGlobalTransform)>,
     buttons: Res<'w, ButtonInput<MouseButton>>,
     moved: MessageReader<'w, 's, CursorMoved>,
+    fingers: Res<'w, Fingers>,
 }
 
 impl Mouse<'_, '_> {
@@ -99,11 +104,25 @@ impl Mouse<'_, '_> {
     /// says nothing, so it does not fight the keys.
     pub fn row(&mut self) -> Option<(usize, bool)> {
         let click = self.buttons.just_pressed(MouseButton::Left);
-        if self.moved.read().count() == 0 && !click {
+        let moved = self.moved.read().count() > 0 && !self.fingers.on || self.fingers.moved;
+        if !moved && !click {
             return None;
         }
-        let at = self.window.physical_cursor_position()?;
-        self.rows.iter().find(|(_, n, t)| n.contains_point(**t, at)).map(|(r, ..)| (r.0, click))
+        let at = self.fingers.pointer(&self.window)?;
+        if !self.fingers.on {
+            return self.rows.iter().find(|(_, n, t)| n.contains_point(**t, at)).map(|(r, ..)| (r.0, click));
+        }
+        // On a phone some lines are thinner than a finger, so the nearest one is meant.
+        let far = |n: &ComputedNode, t: &UiGlobalTransform| ((at - t.translation).abs() - n.size() / 2.0).max(Vec2::ZERO).length();
+        let (gap, row) = self.rows.iter().map(|(r, n, t)| (far(n, t), r.0)).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        (gap < THICK * self.window.scale_factor()).then_some((row, click))
+    }
+
+    /// The same where the first lines are cards, which say what they do only once they are chosen. A finger cannot hover, so
+    /// its first tap is for reading and the second one takes the card.
+    pub fn card(&mut self, was: usize, cards: usize) -> Option<(usize, bool)> {
+        let hovers = !self.fingers.on;
+        self.row().map(|(at, click)| (at, click && (hovers || at == was || at >= cards)))
     }
 }
 
@@ -135,7 +154,7 @@ pub fn plugin(app: &mut App) {
                 (choose_world, title_input).chain().run_if(in_state(Screen::Title)),
                 pause,
                 about_input.run_if(in_state(Screen::About)),
-                (menu_cursor, flanks, title_help, pause_when_away),
+                (menu_cursor, flanks, make_way, title_help, pause_when_away),
                 (readouts, gauges).run_if(resource_exists::<Run>),
                 callouts,
                 blink,
@@ -193,9 +212,14 @@ fn loading_text(mut commands: Commands) {
 
 const TITLE: [&str; 8] = ["FLY", "REGIONS", "SHIP", "DEMO", "HIGH SCORES", "SETTINGS", "ABOUT", "QUIT"];
 
+/// Nobody quits a program on an iPhone.
+fn title_lines() -> &'static [&'static str] {
+    if cfg!(target_os = "ios") { &TITLE[..TITLE.len() - 1] } else { &TITLE }
+}
+
 fn title(mut commands: Commands, opts: Res<Options>, art: Res<Art>, settings: Res<Settings>, progress: Res<Progress>, mut scores: ResMut<Scores>, mut theme: ResMut<crate::scene::Theme>) {
     commands.remove_resource::<Run>();
-    commands.insert_resource(Menu { row: 0, rows: TITLE.len() });
+    commands.insert_resource(Menu { row: 0, rows: title_lines().len() });
     dress_title(&mut commands, &opts, &art, settings.world, settings.flies(&progress, &opts), &mut scores, &mut theme);
 }
 
@@ -213,7 +237,7 @@ fn dress_title(commands: &mut Commands, opts: &Options, art: &Art, world: World,
         overlay(JustifyContent::FlexEnd),
         BackgroundGradient::from(LinearGradient::to_bottom(vec![ColorStop::percent(Color::BLACK.with_alpha(0.0), 60.0), ColorStop::percent(Color::BLACK.with_alpha(0.82), 100.0)])),
         children![
-            menu(&TITLE, 18.0),
+            menu(title_lines(), 18.0),
             (text(scores.table.first().map_or(String::new(), |e| format!("{}   {}", e.name, group(e.score))), 14.0, HONEY, 4.0), Node { margin: UiRect::vertical(px(8)), ..default() }),
             (Help, text("", 14.0, IVORY, 0.0), TextLayout::justify(Justify::Center), Node { margin: UiRect::bottom(px(18)), ..default() }),
         ],
@@ -265,6 +289,7 @@ fn choose_world(
     opts: Res<Options>,
     art: Res<Art>,
     window: Single<&Window>,
+    fingers: Res<Fingers>,
     clicks: Res<ButtonInput<MouseButton>>,
     gates: Query<(&Gate, &ComputedNode, &UiGlobalTransform)>,
     old: Query<Entity, With<Panel>>,
@@ -279,7 +304,7 @@ fn choose_world(
     if opts.demo {
         return;
     }
-    let clicked = clicks.just_pressed(MouseButton::Left).then(|| window.physical_cursor_position()).flatten().and_then(|at| gates.iter().find(|(_, n, t)| n.contains_point(**t, at)).map(|(g, ..)| g.0));
+    let clicked = clicks.just_pressed(MouseButton::Left).then(|| fingers.pointer(&window)).flatten().and_then(|at| gates.iter().find(|(_, n, t)| n.contains_point(**t, at)).map(|(g, ..)| g.0));
     let world = match clicked {
         Some(w) => w,
         None if input.left => World::Living,
@@ -303,8 +328,12 @@ struct Showpiece;
 struct Help;
 
 /// The keys or, once one is connected, the buttons of the controller.
-fn title_help(settings: Res<Settings>, pads: Query<&Gamepad>, mut q: Query<&mut Text, With<Help>>) {
+fn title_help(settings: Res<Settings>, pads: Query<&Gamepad>, fingers: Res<Fingers>, mut q: Query<&mut Text, With<Help>>) {
     let Ok(mut t) = q.single_mut() else { return };
+    if fingers.on && pads.is_empty() {
+        t.set_if_neq(Text("DRAG anywhere to fly and fire\nBUTTONS on the right for breath, bomb and shield".into()));
+        return;
+    }
     let [fire, bomb, breath, shield] = if pads.is_empty() {
         [FIRE, BOMB, BREATH, SHIELD].map(|a| settings.keys[a].name())
     } else {
@@ -559,6 +588,7 @@ fn hud(mut commands: Commands, opts: Res<Options>, art: Res<Art>, run: Res<Run>,
     }
     commands.spawn((
         Hud,
+        Clear(62.0),
         Node { align_items: AlignItems::FlexStart, ..row(UiRect { top: px(16), bottom: auto(), ..default() }) },
         children![
             (
@@ -573,11 +603,12 @@ fn hud(mut commands: Commands, opts: Res<Options>, art: Res<Art>, run: Res<Run>,
     ));
     commands.spawn((
         Hud,
+        Clear(0.0),
         row(UiRect { top: auto(), bottom: px(18), ..default() }),
         children![
             (
                 Node { flex_direction: FlexDirection::Column, row_gap: px(9), width: percent(16), ..default() },
-                children![(Readout::Kit, text("", 13.0, IVORY, 1.0)), gauge(Gauge::Shield, (Readout::Shield, label("SHIELD")), TEAL, percent(100)), gauge(Gauge::Hull, label("LIFE"), HONEY, percent(100))],
+                children![(Readout::Kit, text("", 13.0, IVORY, 1.0), TextLayout::no_wrap()), gauge(Gauge::Shield, (Readout::Shield, label("SHIELD")), TEAL, percent(100)), gauge(Gauge::Hull, label("LIFE"), HONEY, percent(100))],
             ),
             (
                 Node { flex_direction: FlexDirection::Column, row_gap: px(9), width: percent(16), ..default() },
@@ -592,6 +623,23 @@ fn hud(mut commands: Commands, opts: Res<Options>, art: Res<Art>, run: Res<Run>,
         Node { position_type: PositionType::Absolute, top: px(18), left: percent(30), right: percent(30), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(5), ..default() },
         children![(Readout::BossName, text("", 13.0, IVORY, 5.0)), boss_gauge()],
     ));
+}
+
+/// Keeps the edges of the display free on a phone, where the camera is cut out of one side, and so many points more on the
+/// right for the button of the pause.
+#[derive(Component)]
+struct Clear(f32);
+
+fn make_way(fingers: Res<Fingers>, scale: Res<UiScale>, mut q: Query<(&Clear, &mut Node)>) {
+    if !fingers.on {
+        return;
+    }
+    for (more, mut n) in &mut q {
+        let (left, right) = (px(fingers.margin / scale.0), px((fingers.margin + more.0) / scale.0));
+        if (n.left, n.right) != (left, right) {
+            (n.left, n.right) = (left, right);
+        }
+    }
 }
 
 fn flanks(window: Single<&Window>, mut q: Query<&mut Node, With<Flank>>) {

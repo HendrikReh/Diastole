@@ -24,6 +24,7 @@ mod settings;
 mod setup;
 mod shield;
 mod shop;
+mod touch;
 mod ui;
 mod unison;
 mod voice;
@@ -32,14 +33,15 @@ mod world;
 use std::{path::PathBuf, time::Duration};
 
 use bevy::{
-    camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin},
+    camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin, visibility::RenderLayers},
+    log::{DEFAULT_FILTER, LogPlugin},
     prelude::*,
     render::{
         render_resource::TextureFormat,
         view::screenshot::{Screenshot, save_to_disk},
     },
     time::TimeUpdateStrategy,
-    window::{PresentMode, WindowOccluded},
+    window::{PresentMode, ScreenEdge, WindowOccluded},
 };
 
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -112,6 +114,8 @@ pub struct Options {
     pub uncapped: bool,
     /// No interface, for pictures.
     pub bare: bool,
+    /// The mouse is a finger, to try out on a Mac what an iPhone does.
+    pub touch: bool,
     /// Presses to make at set times, for walking through menus unattended.
     pub press: Vec<(f32, String)>,
 }
@@ -153,6 +157,8 @@ const HELP: &str = "DIASTOLE
   --over <end>        skip to the screen after a flight that was lost or won
   --size <w>x<h>      window size, instead of the display setting
   --press <list>      press these at these seconds, such as 2:down,3:accept
+  --touch             the mouse is a finger, as on an iPhone. Goes with --size 1748x804, the iPhone lying on its side.
+                      In --press, tap@437x200 taps there, and down@, move@ and up@ move a finger that stays
   --uncapped          do not wait for the display, to measure speed";
 
 fn options() -> Result<Options, String> {
@@ -181,6 +187,7 @@ fn options() -> Result<Options, String> {
             "--warp" => o.warp = number(value()?)?.clamp(0.1, 8.0),
             "--uncapped" => o.uncapped = true,
             "--bare" => o.bare = true,
+            "--touch" => o.touch = true,
             "--bursts" => o.bursts = true,
             "--size" => {
                 let v = value()?;
@@ -232,6 +239,9 @@ fn main() -> AppExit {
     let mut settings = if opts.demo { settings::Settings::default() } else { settings::Settings::load() };
     settings.world = opts.world.unwrap_or(settings.world);
     settings.ship = opts.ship.unwrap_or(settings.ship);
+    if cfg!(target_os = "ios") {
+        settings.display = settings::Display::Full;
+    }
     let size = opts.size.unwrap_or(settings::Display::size(1000.0));
     let film = opts.shots.is_some() && opts.every == 0.0;
     let mut app = App::new();
@@ -240,14 +250,27 @@ fn main() -> AppExit {
         // Every frame counts as a thirtieth of a second, however long saving it takes.
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 30.0)));
     }
+    let mut resolution = settings::resolution(size);
+    if opts.touch {
+        // Two pixels a point, whatever this display does, so that `--size 1748x804` has the points of an iPhone.
+        resolution = resolution.with_scale_factor_override(2.0);
+    }
     app.add_plugins(DefaultPlugins.set(AssetPlugin { file_path: asset_dir(), ..default() }).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "DIASTOLE".into(),
-                resolution: settings::resolution(size),
+                resolution,
                 mode: if opts.size.is_some() { default() } else { settings.display.mode() },
                 present_mode: if opts.uncapped { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
+                // On an iPhone nothing but the game shows, and a thumb near the edge does not call the system at once.
+                prefers_home_indicator_hidden: true,
+                prefers_status_bar_hidden: true,
+                preferred_screen_edges_deferring_system_gestures: ScreenEdge::All,
                 ..default()
             }),
+            ..default()
+        }).set(LogPlugin {
+            // On iOS winit reports a mistake of its own with every frame.
+            filter: if cfg!(target_os = "ios") { format!("{DEFAULT_FILTER}winit=off") } else { DEFAULT_FILTER.into() },
             ..default()
         }))
         .insert_resource(opts)
@@ -255,7 +278,7 @@ fn main() -> AppExit {
         .init_state::<Screen>()
         .init_resource::<Clock>()
         .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, nerve::plugin, ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
-        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin))
+        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin, touch::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()
@@ -278,35 +301,50 @@ fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, 
     c.t_real += dt;
 }
 
+/// How many of the window's pixels a phone paints the world with, along each side. That is two for a point instead of three.
+const COARSE: f32 = 2.0 / 3.0;
+
 /// Whoever wants pictures gets them drawn into an image of the window's size. macOS leaves the window itself black
-/// while the screen is locked. A second camera hangs the image in the window, for whoever is watching.
-fn darkroom(mut commands: Commands, opts: Res<Options>, window: Single<&Window, Changed<Window>>, cam: Single<(Entity, &RenderTarget), With<Camera3d>>, hung: Query<Entity, Or<(With<Camera2d>, With<Sprite>)>>, mut images: ResMut<Assets<Image>>) {
-    let (cam, target) = *cam;
+/// while the screen is locked. Another camera hangs the image in the window, for whoever is watching.
+/// A phone paints the world into a smaller image, because every pixel of it costs time. The camera that hangs that one
+/// also draws texts and buttons, which stay sharp.
+fn darkroom(mut commands: Commands, opts: Res<Options>, fingers: Res<touch::Fingers>, window: Single<&Window, Changed<Window>>, cam: Single<Entity, With<Camera3d>>, hung: Query<Entity, Or<(With<Camera2d>, With<Sprite>)>>, mut images: ResMut<Assets<Image>>, mut was: Local<UVec2>) {
     let size = window.physical_size();
-    if opts.shots.is_none() || size.min_element() == 0 || target.as_image().and_then(|i| images.get(i)).is_some_and(|i| i.size() == size) {
+    if (opts.shots.is_none() && !fingers.on) || size.min_element() == 0 || *was == size {
         return;
     }
-    let handle = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None));
+    *was = size;
     hung.iter().for_each(|e| commands.entity(e).despawn());
-    commands.spawn((Camera2d, Msaa::Off));
-    commands.spawn(Sprite { image: handle.clone(), custom_size: Some(window.size()), ..default() });
-    commands.entity(cam).insert((RenderTarget::Image(ImageRenderTarget { handle, scale_factor: window.scale_factor() }), IsDefaultUiCamera, ShadowLodOrigin));
+    commands.entity(*cam).insert(ShadowLodOrigin);
+    // What one camera paints is all that the next one sees.
+    let mut hang = |from: Entity, size: UVec2, order: usize| {
+        let handle = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None));
+        let layer = RenderLayers::layer(order);
+        commands.spawn((Sprite { image: handle.clone(), custom_size: Some(window.size()), ..default() }, layer.clone()));
+        commands.entity(from).insert(RenderTarget::Image(ImageRenderTarget { handle, scale_factor: size.x as f32 / window.width() }));
+        commands.spawn((Camera2d, Camera { order: order as isize, ..default() }, Msaa::Off, layer)).id()
+    };
+    let finished = if fingers.on { hang(*cam, (size.as_vec2() * COARSE).as_uvec2(), 1) } else { *cam };
+    if opts.shots.is_some() {
+        hang(finished, size, 2);
+    }
+    commands.entity(finished).insert(IsDefaultUiCamera);
 }
 
 /// Unattended screenshots, timing and exit for test runs.
-fn camera_roll(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<Vec<f32>>, mut covered: MessageReader<WindowOccluded>, target: Single<&RenderTarget, With<Camera3d>>, mut exit: MessageWriter<AppExit>) {
+fn camera_roll(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<Vec<f32>>, mut covered: MessageReader<WindowOccluded>, target: Option<Single<&RenderTarget, With<IsDefaultUiCamera>>>, mut exit: MessageWriter<AppExit>) {
     for c in covered.read() {
         info!("window {}", if c.occluded { "covered: the system stops drawing it" } else { "visible" });
     }
     *since += time.delta_secs();
     *age += time.delta_secs();
-    if let Some(dir) = &opts.shots
+    if let (Some(dir), Some(target)) = (&opts.shots, &target)
         && *since >= opts.every
     {
         *since = 0.0;
         *n += 1;
         if std::fs::create_dir_all(dir).is_ok() {
-            commands.spawn(Screenshot(target.clone())).observe(save_to_disk(dir.join(format!("shot-{:04}.png", *n))));
+            commands.spawn(Screenshot((**target).clone())).observe(save_to_disk(dir.join(format!("shot-{:04}.png", *n))));
         }
     }
     // The first seconds are spent loading and compiling shaders.
