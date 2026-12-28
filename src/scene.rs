@@ -650,12 +650,16 @@ pub struct Painter<'w, 's> {
     mats: ResMut<'w, Assets<StandardMaterial>>,
 }
 
+/// Half of what the camera sees at this distance, in a window that is `aspect` times as wide as it is high.
+pub fn view(aspect: f32, distance: f32) -> Vec2 {
+    let half = HALF_H.max(HALF_W / aspect) / CAM_Z * distance;
+    vec2(half * aspect, half)
+}
+
 impl Painter<'_, '_> {
-    /// Half of what the camera sees at this distance.
+    /// The same for the window as it is now.
     pub fn view(&self, distance: f32) -> Vec2 {
-        let aspect = self.window.width() / self.window.height().max(1.0);
-        let half = HALF_H.max(HALF_W / aspect) / CAM_Z * distance;
-        vec2(half * aspect, half)
+        view(self.window.width() / self.window.height().max(1.0), distance)
     }
 
     /// Paints the backdrop so that it covers the window, and returns half its size as seen at `distance`.

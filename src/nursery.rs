@@ -57,6 +57,9 @@ struct Berth(usize);
 /// The light on the one that has risen.
 #[derive(Component)]
 struct Halo;
+/// Where something can be pointed at: its middle and half its width, on the plane in which the pod lies.
+#[derive(Component)]
+struct Patch(f32, f32);
 /// Something light in the air: where it began in parts of the picture, how far away it is, and its own turn.
 #[derive(Component)]
 struct Fluff(Vec3, f32);
@@ -65,7 +68,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Pod>()
         .add_systems(OnEnter(Screen::Ships), open)
         .add_systems(OnExit(Screen::Ships), (clear::<Panel>, clear::<Stage>))
-        .add_systems(Update, (choose, show, darken, rise).chain().run_if(in_state(Screen::Ships)));
+        .add_systems(Update, (choose, show, fit, darken, rise).chain().run_if(in_state(Screen::Ships)));
 }
 
 fn open(mut paint: Painter, mut pod: ResMut<Pod>, settings: Res<Settings>, progress: Res<Progress>, opts: Res<Options>) {
@@ -192,7 +195,7 @@ fn rise(
     let no = 0.16 * (pod.refused * 34.0).sin() * (1.0 - pod.refused / 0.45).max(0.0);
     for (Berth(i), mut pose) in &mut ships {
         let (k, phase) = (pod.out[*i], *i as f32 * 1.9);
-        let x = (*i as f32 - (SEEDS.len() as f32 - 1.0) / 2.0) * BEDS;
+        let x = aside(*i);
         let bed = floor + rock * vec3(x, 0.34 * ((x / 5.3).powi(2) - 0.4), 0.28) * POD;
         let high = vec3(no, HIGH * view.y + 0.10 * (t * 1.1).sin(), -NEAR + 1.0);
         // Up first and then to the middle, so that it does not cut through its neighbours.
@@ -218,6 +221,30 @@ fn rise(
         *pose = Transform::from_xyz((drift + 0.03 * (t * 0.8 + phase).sin()) * view.x, climb * view.y, -from.z)
             .with_scale(Vec3::splat(0.55))
             .with_rotation(Quat::from_euler(EulerRot::XYZ, 0.4 * (t * 0.7 + phase).sin(), t * 0.4 + phase, *phase));
+    }
+}
+
+/// How far a bed is from the middle of the pod.
+fn aside(i: usize) -> f32 {
+    (i as f32 - (SEEDS.len() as f32 - 1.0) / 2.0) * BEDS
+}
+
+fn patch(i: usize) -> Patch {
+    Patch(aside(i) * POD, 0.5 * BEDS * POD)
+}
+
+/// The left edge and the width of such a place, in percent of a window that shows this much to each side of its middle.
+fn share(Patch(x, half): &Patch, view: f32) -> (f32, f32) {
+    (50.0 + 50.0 * (x - half) / view, 100.0 * half / view)
+}
+
+/// A wide window shows more beside the pod, but no larger pod. So what can be pointed at follows the camera.
+fn fit(paint: Painter, mut patches: Query<(&Patch, &mut Node)>) {
+    let view = paint.view(NEAR).x;
+    for (p, mut n) in &mut patches {
+        let (left, width) = share(p, view);
+        let to = Node { left: percent(left), width: percent(width), ..n.clone() };
+        n.set_if_neq(to);
     }
 }
 
@@ -256,9 +283,9 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, progress
             }
             // Every bed can be pointed at, and so can the ship that has risen.
             for i in 0..SEEDS.len() {
-                root.spawn((Row(i), Node { position_type: PositionType::Absolute, left: percent(50.0 + 15.9 * (i as f32 - 1.5) - 7.9), width: percent(15.8), top: percent(71), height: percent(25), ..default() }));
+                root.spawn((Row(i), patch(i), Node { position_type: PositionType::Absolute, top: percent(71), height: percent(25), ..default() }));
             }
-            root.spawn((Row(pod.at), Node { position_type: PositionType::Absolute, left: percent(35), width: percent(30), top: percent(18), height: percent(50), ..default() }));
+            root.spawn((Row(pod.at), Patch(0.0, 2.08), Node { position_type: PositionType::Absolute, top: percent(18), height: percent(50), ..default() }));
             // On the left what it can do, in seeds, and on the right what that means.
             root.spawn(Node { position_type: PositionType::Absolute, left: percent(3), width: percent(27), top: percent(28), align_items: AlignItems::FlexEnd, ..column(20.0) }).with_children(|m| {
                 for (sign, what, n) in seed.marks() {
@@ -296,6 +323,21 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, progress
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::view;
+
+    /// The height of the window decides how large the pod is, so a place is as wide in every wide window, measured in heights.
+    #[test]
+    fn beds_can_be_pointed_at_in_every_window() {
+        for aspect in [16.0 / 10.0, 16.0 / 9.0, 64.0 / 27.0] {
+            let view = view(aspect, NEAR);
+            let places: Vec<_> = (0..SEEDS.len()).map(|i| share(&patch(i), view.x)).collect();
+            assert!(places.windows(2).all(|p| (p[0].0 + p[0].1 - p[1].0).abs() < 1e-3), "no gap and no overlap: {places:?}");
+            assert!(places[0].0 > 0.0 && places[3].0 + places[3].1 < 100.0, "all of it is in the picture: {places:?}");
+            for (left, width) in places {
+                assert!((width / 100.0 * aspect - BEDS * POD / (2.0 * view.y)).abs() < 1e-4, "{left} {width} at {aspect}");
+            }
+        }
+    }
 
     #[test]
     fn whoever_waits_for_a_ship_reads_what_for() {

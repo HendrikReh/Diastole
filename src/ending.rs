@@ -34,6 +34,15 @@ const BLOOM: f32 = 1.5;
 const FLOOR: f32 = 0.95;
 const STOREY: f32 = 0.80;
 const DRIFT: usize = 64;
+/// In percent of the window: where the name of the region begins, the column with the points, and its distance from the right edge.
+/// The name ends where that column begins, and takes a second line if it has to.
+const NAME: f32 = 50.0 + 50.0 * PLACE.x + 8.5;
+const COLUMN: f32 = 46.0;
+const EDGE: f32 = 3.0;
+/// The line in front of the name with the gap behind it, and the sizes and spacings of the name and the points.
+const DASH: (f32, f32) = (34.0, 12.0);
+const NAMED: (f32, f32) = (16.0, 3.0);
+const COUNTED: (f32, f32) = (104.0, 2.0);
 
 /// How a flight went, as this screen tells it.
 #[derive(Resource, Default)]
@@ -369,14 +378,21 @@ fn write(commands: &mut Commands, art: &Art, run: &Run, end: &Epilogue, view: Ve
                 root.spawn((
                     After(counted + 0.1),
                     Visibility::Hidden,
-                    Node { position_type: PositionType::Absolute, left: percent(50.0 + 50.0 * PLACE.x + 8.5), bottom: percent(50.0 + 50.0 * y / view.y - 2.0), align_items: AlignItems::Center, column_gap: px(12), ..default() },
-                    children![(Node { width: px(34), height: px(2), ..default() }, BackgroundColor(HONEY.with_alpha(0.7))), (text(format!("{}  {}", NUMERALS[run.level], run.here().title.to_uppercase()), 17.0, HONEY, 3.0), shadow(2.0))],
+                    // Without a height of its own, so that its middle stays there however many lines it has.
+                    Node { position_type: PositionType::Absolute, left: percent(NAME), right: percent(EDGE + COLUMN), bottom: percent(50.0 + 50.0 * y / view.y - 0.9), height: px(0), align_items: AlignItems::Center, column_gap: px(DASH.1), ..default() },
+                    children![
+                        (Node { width: px(DASH.0), height: px(2), flex_shrink: 0.0, ..default() }, BackgroundColor(HONEY.with_alpha(0.7))),
+                        (Node { flex_direction: FlexDirection::Column, row_gap: px(2), ..default() }, children![
+                            (text(NUMERALS[run.level], 26.0, HONEY, 3.0), shadow(2.0)),
+                            (text(run.here().title.to_uppercase(), NAMED.0, HONEY, NAMED.1), shadow(2.0)),
+                        ]),
+                    ],
                 ));
             }
-            root.spawn(Node { position_type: PositionType::Absolute, right: percent(3), width: percent(46), height: percent(100), justify_content: JustifyContent::Center, ..column(0.0) }).with_children(|c| {
+            root.spawn(Node { position_type: PositionType::Absolute, right: percent(EDGE), width: percent(COLUMN), height: percent(100), justify_content: JustifyContent::Center, ..column(0.0) }).with_children(|c| {
                 c.spawn((Head, text(head, 40.0, if end.won { TEAL } else { RUBY }.with_alpha(0.0), 0.0), shadow(3.0)));
                 c.spawn((text(line, 15.0, IVORY.with_alpha(0.72), 0.0), TextLayout::justify(Justify::Center), shadow(1.0), Node { margin: UiRect::top(px(10)), max_width: px(620), ..default() }));
-                c.spawn((Points, text("0", 104.0, HONEY, 2.0), shadow(4.0), Node { margin: UiRect::top(px(26)), ..default() }));
+                c.spawn((Points, text("0", COUNTED.0, HONEY, COUNTED.1), shadow(4.0), Node { margin: UiRect::top(px(26)), ..default() }));
                 // What the flight was like, in signs.
                 c.spawn(Node { column_gap: px(38), margin: UiRect::top(px(4)), ..default() }).with_children(|r| {
                     let (daring, misses) = run.daring();
@@ -419,7 +435,7 @@ fn write(commands: &mut Commands, art: &Art, run: &Run, end: &Epilogue, view: Ve
             root.spawn((
                 After(end.done() + 0.4),
                 Visibility::Hidden,
-                Node { position_type: PositionType::Absolute, right: percent(3), width: percent(46), bottom: percent(4), justify_content: JustifyContent::Center, ..default() },
+                Node { position_type: PositionType::Absolute, right: percent(EDGE), width: percent(COLUMN), bottom: percent(4), justify_content: JustifyContent::Center, ..default() },
                 children![(Blink, text("ENTER, CLICK OR CROSS TO GO ON", 13.0, IVORY, 3.0))],
             ));
         });
@@ -472,6 +488,20 @@ mod tests {
         assert!((1..7).all(|n| end(n, false).done() < end(n + 1, false).done()) && end(7, true).done() < 5.0, "nobody waits long");
         assert_eq!((0..4).map(|i| out(2.5, i)).collect::<Vec<_>>(), [1.0, 1.0, 0.5, 0.0]);
         assert_eq!(end(7, false).bloom(), 0.0, "only a freed heart flowers");
+    }
+
+    /// The interface is always 900 points high, and every letter of its font takes 0.6 of its size.
+    #[test]
+    fn names_and_points_stay_apart() {
+        let long = |letters: usize, (size, gap): (f32, f32)| letters as f32 * (0.6 * size + gap);
+        for wide in [1440.0, 1600.0] {
+            let room = wide * (100.0 - EDGE - COLUMN - NAME) / 100.0 - DASH.0 - DASH.1;
+            for title in World::ALL.iter().flat_map(|w| w.levels()).map(|l| l.title) {
+                assert!(title.split(' ').all(|word| long(word.len(), NAMED) < room), "{title} is too long for {room}");
+            }
+            // They jump to 1.1 of their size when all of them have been counted.
+            assert!(1.1 * long(group(9_999_999).len(), COUNTED) < wide * COLUMN / 100.0, "seven digits");
+        }
     }
 
     #[test]
