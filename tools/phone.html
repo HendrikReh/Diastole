@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- The results page of tools/phone.py, which puts the runs in and writes it to dist/phone/index.html. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Diastole on the iPhone</title>
+<style>
+  :root {
+    color-scheme: light; --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --line: #e7e7e7; --now: #257de0; --before: #191919;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --line: #303030; --now: #338ced; --before: #efefef; }
+  }
+  * { box-sizing: border-box; margin: 0 }
+  body { background: var(--plane); color: var(--ink); font: 15px/1.5 -apple-system, system-ui, sans-serif; padding: 40px 24px 80px }
+  main { max-width: 1080px; margin: auto; display: grid; gap: 24px }
+  h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em } h2 { font-size: 17px }
+  p, .soft { color: var(--ink-2) } p { max-width: 74ch }
+  .pick { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center }
+  .pick label { display: flex; gap: 8px; align-items: center; color: var(--ink-2) }
+  select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; max-width: 420px }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; display: grid; gap: 16px }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px }
+  .tiles b { display: block; font-size: 30px; font-weight: 600; line-height: 1.25 }
+  .legend:empty { display: none } .legend { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--ink-2); font-size: 13px }
+  .legend i { display: inline-block; vertical-align: -1px; margin-right: 7px }
+  .legend .bar { width: 12px; height: 12px; border-radius: 3px; background: var(--now) } .legend .tick { width: 3px; height: 14px; border-radius: 2px; background: var(--before); vertical-align: -2px }
+  .chart { position: relative; display: grid; grid-template-columns: 170px 1fr; column-gap: 12px; padding-top: 22px }
+  .world { grid-column: 1; font-size: 13px; color: var(--ink-2); padding-top: 10px }
+  .world + .row-gap { padding-top: 10px }
+  .name { height: 30px; display: flex; align-items: center; white-space: nowrap }
+  .row { height: 30px; position: relative; border-radius: 4px; outline: none }
+  .row:hover, .row:focus-visible { background: color-mix(in srgb, var(--ink) 6%, transparent) }
+  .row .fill { position: absolute; left: 0; top: 7px; height: 16px; background: var(--now); border-radius: 0 4px 4px 0 }
+  .row .was { position: absolute; top: 3px; height: 24px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--before); box-shadow: 0 0 0 2px var(--surface) }
+  .row .value { position: absolute; right: -44px; top: 4px; font-size: 13px; line-height: 22px; font-variant-numeric: tabular-nums }
+  .plot { position: absolute; left: 182px; right: 56px; top: 0; bottom: 0; pointer-events: none }
+  .grid { position: absolute; top: 22px; bottom: 22px; width: 1px; background: var(--line) }
+  .grid span { position: absolute; bottom: -22px; transform: translateX(-50%); font-size: 12px; color: var(--ink-2); white-space: nowrap }
+  .limit { position: absolute; top: 20px; bottom: 22px; border-left: 1.5px dashed var(--ink-2) }
+  .limit span { position: absolute; top: -20px; transform: translateX(-50%); font-size: 12px; color: var(--ink-2); white-space: nowrap }
+  .bars { grid-column: 2; margin-right: 44px; position: relative }
+  .foot { grid-column: 1 / -1; height: 22px }
+  #tip { position: fixed; z-index: 2; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); display: none }
+  #tip div { display: flex; gap: 8px } #tip b { font-variant-numeric: tabular-nums; min-width: 66px } #tip span { color: var(--ink-2) }
+  .wide { overflow-x: auto } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+  th, td { text-align: right; padding: 7px 0 7px 18px; border-bottom: 1px solid var(--line); white-space: nowrap } th { font-weight: 500; font-size: 13px; color: var(--ink-2) }
+  th:first-child, td:first-child { text-align: left; padding-left: 0 }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px } .pair h3 { grid-column: 1 / -1; font-size: 15px; font-weight: 600; margin-top: 8px }
+  .pair.single { grid-template-columns: 1fr } .pair img { width: 100%; display: block; border-radius: 8px; background: var(--line) } figcaption { font-size: 13px; color: var(--ink-2); margin-top: 4px }
+  @media (max-width: 800px) { .tiles { grid-template-columns: 1fr 1fr } }
+  @media (max-width: 640px) { .pair { grid-template-columns: 1fr } .chart { grid-template-columns: 120px 1fr } .plot { left: 132px } .name { font-size: 13px } }
+</style>
+<main>
+  <header><h1 id="title"></h1><p id="about"></p></header>
+  <div class="pick"><label>Run <select id="now"></select></label><label>compared with <select id="before"></select></label></div>
+  <section class="tiles" id="tiles"></section>
+  <section>
+    <div><h2>Time on the graphics chip for a typical frame</h2><p>In milliseconds. Right of the dashed line 60 frames a second are out of reach. Just left of it, some frames still come late.</p></div>
+    <div class="legend" id="legend"></div><div class="chart" id="chart"></div>
+    <p>The chip slows itself down as soon as it has time to spare. So bars left of the line do not show how much room is left.</p>
+  </section>
+  <section>
+    <h2>All numbers</h2><div class="wide"><table id="table"></table></div>
+    <p>The change compares the fastest tenth of the frames. Heat slows the others by up to a sixth from one flight to the next, that tenth by about one percent. Trust it from three percent on.</p>
+  </section>
+  <section><div><h2>How it looks</h2><p id="looks"></p></div><div id="pictures"></div></section>
+</main>
+<div id="tip" role="status"></div>
+<script type="application/json" id="data">RUNS_GO_HERE</script>
+<script>
+  const { limit, runs } = JSON.parse(document.getElementById('data').textContent), $ = id => document.getElementById(id)
+  // Names come from the command line, so everything goes in as text.
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text === undefined ? {} : { textContent: text })
+  const day = r => new Date(r.when).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const label = r => (r.name ? r.name + ', ' : '') + day(r), ms = x => x.toFixed(1) + ' ms'
+  const change = (f, w) => { if (!w) return ''; const c = Math.round((f.quiet / w.quiet - 1) * 100); return Math.abs(c) < 3 ? 'same' : c < 0 ? `▼ ${-c} % faster` : `▲ ${c} % slower` }
+  const newest = runs.map((r, i) => i).reverse()
+  for (const i of newest) $('now').append(new Option(label(runs[i]), i))
+
+  // Only runs of the same phone and the same length say something about each other.
+  function offer() {
+    const now = +$('now').value, alike = newest.filter(i => i !== now && runs[i].phone === runs[now].phone && runs[i].seconds === runs[now].seconds)
+    $('before').replaceChildren(new Option('nothing', -1), ...alike.map(i => new Option(label(runs[i]), i)))
+    $('before').value = alike.find(i => i < now) ?? -1
+  }
+
+  function tip(at, title, rows) {
+    const t = $('tip'); t.replaceChildren(el('strong', '', title))
+    for (const [value, what] of rows) { const d = el('div'); d.append(el('b', '', value), el('span', '', what)); t.append(d) }
+    t.style.display = 'block'
+    t.style.left = Math.min(at.x + 16, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = Math.min(at.y + 16, innerHeight - t.offsetHeight - 8) + 'px'
+  }
+
+  function draw() {
+    const now = runs[$('now').value], before = runs[$('before').value], old = Object.fromEntries((before?.flights ?? []).map(f => [f.key, f])), all = now.flights
+    $('title').textContent = `Diastole on the ${now.phone}`
+    $('about').textContent = `iOS ${now.ios}, ${day(now)}. ${now.seconds} seconds of autopilot in every region. ` + (now.installed ? 'The build that was on the phone already.' : `Built from ${now.commit}${now.changed ? ' with changes that are not committed' : ''}.`) + (before && before.ios !== now.ios ? ` The other run was on iOS ${before.ios}, which may make a difference of its own.` : '')
+
+    const smooth = all.filter(f => f.fps >= 58).length, worst = all.reduce((a, b) => b.gpu > a.gpu ? b : a), hot = all.filter(f => ['Serious', 'Critical'].includes(f.heat)).length, silent = all.filter(f => !f.heat).length
+    const mean = all.reduce((s, f) => s + f.fps, 0) / all.length
+    $('tiles').replaceChildren(...[[`${smooth} of ${all.length}`, 'regions run at 60 frames a second'], [mean.toFixed(0), 'frames a second on average'], [ms(worst.gpu), `slowest region: ${worst.title}`], [hot ? `${hot} of ${all.length}` : 'None', 'flights started on a hot phone' + (silent ? `, ${silent} unknown` : '')]].map(([b, t]) => { const d = el('div'); d.append(el('b', '', b), el('span', 'soft', t)); return d }))
+
+    const legend = [['bar', label(now)], ...(before ? [['tick', label(before)]] : [])].map(([c, t]) => { const s = el('span'); s.append(el('i', c), t); return s })
+    $('legend').replaceChildren(...before ? legend : [])
+    const top = Math.ceil(Math.max(limit, ...all.map(f => f.gpu), ...all.map(f => old[f.key]?.gpu ?? 0)) / 5) * 5, at = x => x / top * 100 + '%', chart = $('chart'), plot = el('div', 'plot')
+    for (let x = 0; x <= top; x += top > 40 ? 20 : 10) { const g = el('div', 'grid'); g.style.left = at(x); g.append(el('span', '', x)); plot.append(g) }
+    const line = el('div', 'limit'); line.style.left = at(limit); line.append(el('span', '', `60 a second: ${ms(limit)}`))
+    chart.replaceChildren(plot)
+    let world
+    for (const f of all) {
+      if (f.world !== world) { world = f.world; chart.append(el('div', 'world', world === 'living' ? 'Living world' : 'Bionic world'), el('div', 'row-gap')) }
+      const w = old[f.key], bars = el('div', 'bars'), row = el('div', 'row'), fill = el('div', 'fill'), value = el('div', 'value', f.gpu.toFixed(1))
+      fill.style.width = at(f.gpu); row.append(fill, value)
+      if (w) { const t = el('div', 'was'); t.style.left = at(w.gpu); row.append(t) }
+      row.tabIndex = 0
+      const rows = [[ms(f.gpu), 'typical frame'], [ms(f.slow), '9 of 10 frames within'], [f.fps.toFixed(0), 'frames a second'], ...(w ? [[ms(w.gpu), 'typical frame in ' + label(before)], [change(f, w), 'fastest tenth']] : []), [f.heat ?? 'Unknown', 'heat at the start']]
+      row.ariaLabel = `${f.title}: ` + rows.map(r => r.join(' ')).join(', ')
+      row.onpointermove = e => tip({ x: e.clientX, y: e.clientY }, f.title, rows)
+      row.onfocus = () => { const b = row.getBoundingClientRect(); tip({ x: b.left + 80, y: b.top + 16 }, f.title, rows) }
+      row.onpointerleave = row.onblur = () => $('tip').style.display = 'none'
+      bars.append(row); chart.append(el('div', 'name', f.title), bars)
+    }
+    // Over the bars, so that it can be seen where they cross it.
+    const over = el('div', 'plot'); over.append(line); chart.append(over, el('div', 'foot'))
+
+    const head = el('tr'), body = [head]
+    head.append(...['Region', 'Typical frame', '9 of 10 within', 'Fastest tenth', 'Change', 'Frames a second', 'Memory', 'Heat at the start'].map(t => el('th', '', t)))
+    for (const f of all) {
+      const r = el('tr'); r.append(...[f.title, ms(f.gpu), ms(f.slow), ms(f.quiet), change(f, old[f.key]) || 'new', f.fps.toFixed(0), f.memory.toFixed(1) + ' GB', f.heat ?? 'Unknown'].map(t => el('td', '', t))); body.push(r)
+    }
+    $('table').replaceChildren(...body)
+
+    $('looks').textContent = before ? 'The same moment of the flight in both runs. The autopilot never flies the same way twice, so compare the land, not the fight.' : 'The same moment of the flight in every run.'
+    $('pictures').replaceChildren(...all.filter(f => f.picture).map(f => {
+      const w = old[f.key]?.picture && old[f.key], pair = el('div', w ? 'pair' : 'pair single'); pair.append(el('h3', '', f.title))
+      for (const [r, x] of w ? [[before, w], [now, f]] : [[now, f]]) {
+        const fig = el('figure'), a = el('a'), img = el('img'); a.href = img.src = `${r.folder}/${x.picture}`; a.target = '_blank'; img.loading = 'lazy'; img.alt = `${f.title}, ${label(r)}`
+        a.append(img); fig.append(a, el('figcaption', '', `${label(r)}: ${ms(x.gpu)}`)); pair.append(fig)
+      }
+      return pair
+    }))
+  }
+  $('now').onchange = () => { offer(); draw() }
+  $('before').onchange = draw
+  offer(); draw()
+</script>
+</html>

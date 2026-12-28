@@ -3,11 +3,12 @@
 # Whatever follows goes to the game: ./tools/ios.sh sim --demo --level 4
 # Needs Xcode, and once: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 # An iPhone also needs developer mode, and Xcode an account. The app and the phone are then registered with Apple under that account.
-# PHONE names one of several iPhones, TEAM another team than that of the certificate.
+# PHONE names one of several iPhones, TEAM another team than that of the certificate. BUILD=only stops before anything on the phone changes,
+# for tools/phone.py, which waits for its turn there.
 set -e
 cd "$(dirname "$0")/.."
 where=${1:-sim}
-[[ $where == sim || $where == device ]] || { sed -n '2,6s/^# //p' "$0"; exit 2 }
+[[ $where == sim || $where == device ]] || { sed -n '2,7s/^# //p' "$0"; exit 2 }
 (( $# )) && shift
 id=io.github.hendrikreh.diastole
 least=17.0
@@ -118,6 +119,7 @@ P
   cp -f $signed/embedded.mobileprovision "$app/"
   codesign -d --entitlements - --xml $signed 2>/dev/null | plutil -convert xml1 -o dist/ios/entitlements.plist -
   codesign --force --sign "Apple Development" --entitlements dist/ios/entitlements.plist "$app"
+  [[ $BUILD == only ]] && { echo "Built $app."; exit 0 }
   xcrun devicectl device install app --device $found "$app"
   xcrun devicectl device process launch --terminate-existing --device $found $id -- "$@"
 fi

@@ -15,6 +15,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   draws 30 to 40 frames per second.
 - **A tool that measures the graphics chip**, for whoever works on the game. `tools/measure.py` flies variants of the game in turns and
   says how long the chip works on a frame in each of them. It reads the logs of an iPhone, too.
+- **A speed test on the iPhone**, also for whoever works on the game. `tools/phone.py` flies all thirteen regions on a connected phone and
+  makes a page that shows where the chip is too slow, what changed since an earlier run, and how both looked.
 
 ### Changed
 

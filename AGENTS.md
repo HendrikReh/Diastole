@@ -33,6 +33,7 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 | Fly by touch on this Mac, in the shape of an iPhone | `cargo run --release -- --touch --size 1748x804` |
 | Build the iPhone prototype and start it in the simulator | `./tools/ios.sh sim` |
 | Measure the GPU time of a frame, and compare variants or builds | `python3 tools/measure.py --level 5 --vs="--size 1280x720"` |
+| Fly every region on the connected iPhone, and compare with earlier runs | `python3 tools/phone.py --name "<what is new>"`, or only some: `--only l5,b6` |
 | List all options for test runs | `cargo run --release -- --help` |
 | Retake the project page's pictures and film | `./tools/pages.sh`, or only some: `./tools/pages.sh boss-4 shop` |
 | Redraw the icon | `./tools/icon.sh <picture of the title screen at 3400x2000>` |
@@ -78,6 +79,11 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    of the same build differ by up to a fifth while other programs draw, so believe only what is clearly more than that, or add
    `--rounds`. To find out what one thing costs, let the code ask for an environment variable of your own while you try, and switch it
    off in one of the variants: `--vs="NO_CLOUDS=1"`.
+6. Whatever should make the game faster on a phone has to show there: `python3 tools/phone.py --name "<what is new>"`, and look at the
+   pictures on the page it makes. Go by the change of the fastest tenth of the frames, from three percent on. The median moves by up to a
+   sixth with the heat alone. Below 16.7 ms the chip slows itself down, so a gain there does not show in full. Every run ends the game that
+   is on the phone, so ask before you start one: the phone belongs to the user, and other sessions fly on it, too. `README.md` says how
+   to prepare the phone.
 
 With `--shots` the game draws into an image and shows that in its window, so pictures also come out behind other windows and
 while the screen is locked. Take frame times from a run without it.
@@ -162,7 +168,9 @@ while the screen is locked. Take frame times from a run without it.
   each side (`COARSE` in `src/main.rs`) while texts stay sharp, there is one shadow map instead of two, and the sky is filtered once
   (`keep_sky` in `src/scene.rs`). `--touch` does all of that on this Mac, too. Measure on a phone: the simulator uses the Mac's chip.
   `MTL_HUD_ENABLED` and `MTL_HUD_LOG_ENABLED` in the environment log the time of the chip for every frame, and `tools/measure.py --read`
-  makes a table of such logs. How to get one from a phone is at the start of that script.
+  makes a table of such logs. How to get one from a phone is at the start of that script, and `tools/phone.py` does it for all regions.
+- **A run on the phone** is a folder in `dist/phone` with a `run.json`, a picture and a log for each region. `tools/phone.html` is the page
+  around them: the script puts all runs in as data, and `python3 tools/phone.py --page` does only that, to try out changes to the page.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
   the name. The ship on the bench hides everything below the shoulders.
 - **Settings** are read tolerantly: a line the game does not understand keeps its default. New ones get a line in `rows`,

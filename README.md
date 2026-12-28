@@ -167,6 +167,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
 | `tools/ios.sh` | Build the prototype for an iPhone or its simulator, and start it there |
 | `tools/measure.py` | Measures how long the graphics chip works on a frame, and compares variants or builds |
+| `tools/phone.py` | Flies every region on a connected iPhone and makes a page of the results, with pictures. `tools/phone.html` is that page |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |
 | `AGENTS.md` | Rules and facts for coding agents. `CLAUDE.md` only imports it |
 | `pages/` | Project page and help. Not online, open `pages/index.html` in a browser |
@@ -202,6 +203,34 @@ python3 tools/measure.py --level 5 --size 1920x1080 --vs="--size 1280x720"
 ```
 
 `--vs="@<program>"` compares with another build, and `--read` evaluates the log of an iPhone. The start of the script says how to get one.
+
+### On an iPhone
+
+The graphics chip of a phone is much slower than that of a Mac, and the simulator uses the Mac's. So `tools/phone.py` measures on a real
+one. It builds and installs the game, flies the thirteen regions one after the other, and makes a page of the results:
+
+```bash
+python3 tools/phone.py --name "simpler models"
+```
+
+It needs what `tools/ios.sh device` needs: Xcode with an account, `rustup target add aarch64-apple-ios`, and an iPhone in developer mode.
+Before you start it:
+
+1. Plug the iPhone in, unlock it, and set Auto-Lock to Never (Settings, Display & Brightness).
+2. Leave it alone until the script is done. The game starts once for every region, all in all for about twenty minutes after the build.
+3. The phone gets hot every few flights. The script then waits until it has cooled, about three to four minutes and never more than five.
+   If the phone is locked or somebody else flies on it, the script says so and waits, too.
+
+`--only l5,b6` flies only some regions: `l1` to `l7` are those of the living world, `b1` to `b6` those of the bionic one. `--installed`
+flies the build that is on the phone already. Ctrl-C stops a run and keeps the regions that are done.
+
+Open `dist/phone/index.html` for the results. It compares any two runs:
+
+- **Typical frame** is what the player gets. 60 frames a second need 16.7 ms. Heat moves this number by up to a sixth.
+- **Change** compares the fastest tenth of the frames, which heat hardly touches. Believe it from three percent on. Only runs of the same
+  phone and the same `--seconds` are offered for a comparison.
+- **Frames a second** is what arrives on the screen. A region just below 16.7 ms can still miss 60.
+- **How it looks** shows both runs at the same moment of the flight. Compare the land, because the autopilot flies differently every time.
 
 ## Licence
 
