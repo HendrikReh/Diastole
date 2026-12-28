@@ -5,6 +5,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Added
 
 - **A second world.** Left and right on the title screen, or a click, choose between the living world and the bionic one: a
@@ -34,8 +36,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   a boss falls: that of region I, III or V, in either world. Choose one under Ship on the title screen. In the bionic world half of
   it is metal. In god mode you can fly all of them. The high scores show which ship a flight was made with, and ships that your
   high scores have already earned are there from the start.
-- **Eight new pieces of music.** Every region has a fight track of its own, for its guardian and its boss. All of them used to share
-  one short loop.
+- **Twenty-one new pieces of music.** Every region of both worlds has a fight track of its own, for its guardian and its boss. The
+  fights used to share one short loop.
 - **Everything bursts in its own way.** Moths leave the ghost of their wings, puffballs clouds of spores, bones crack, ice shoots
   out in needles and lava burns away from the middle. Each has at least three looks that take turns, and petals, seeds, splinters
   or embers fly off it. You can see what a shot struck and which weapon it came from. The larger the enemy, the larger the burst:
@@ -119,6 +121,7 @@ The first public version.
 - **A Mac app.** Signed and notarized by Apple, for Macs with Apple silicon. `tools/package.sh` builds it from the source.
 - **An autopilot** that plays through the whole game for tests, takes pictures and films.
 
-[Unreleased]: https://github.com/HendrikReh/Diastole/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/HendrikReh/Diastole/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/HendrikReh/Diastole/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/HendrikReh/Diastole/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/HendrikReh/Diastole/releases/tag/v0.1.0
