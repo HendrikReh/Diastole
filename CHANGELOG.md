@@ -5,6 +5,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- **Frames per second.** Switch on Show FPS in the settings, under Display, and the number stands at the bottom right while you fly.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

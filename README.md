@@ -117,6 +117,7 @@ Flights from before near misses counted are marked as flown under old rules.
 
 - a wide window or the full screen
 - graphics, which drop from high to fast by themselves if your Mac cannot keep up
+- the frame rate, shown at the bottom right while you fly, if you switch it on
 - volumes for music, effects and the voice that announces regions, bosses and upgrades
 - a page to listen to every piece of music in the game
 - the game speed, from 75 to 200 percent. Every point counts as many times as the game is fast

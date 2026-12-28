@@ -66,9 +66,9 @@ pub const BITS: [(&str, &str); 46] = [
     ("lamp", "near_glow_signal"), ("skin", "near_hide"), ("glass", ""),
 ];
 /// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, the hollow with each of its keepers, and the settings.
-const PICTURES: [&str; 82] = [
+const PICTURES: [&str; 83] = [
     "sign_heart", "sign_hurt", "sign_wing", "sign_thorn", "sign_volley", "sign_lungs", "sign_again", "sign_frost", "sign_flame", "sign_comet", "sign_flower", "sign_drop", "sign_seed", "sign_spike", "sign_star",
-    "sign_eye", "sign_fern", "sign_note", "sign_call", "sign_record", "sign_shell", "sign_mouse", "sign_keys", "sign_pad", "sign_go",
+    "sign_eye", "sign_fern", "sign_beat", "sign_note", "sign_call", "sign_record", "sign_shell", "sign_mouse", "sign_keys", "sign_pad", "sign_go",
     "bark", "bitter", "lungs", "blood", "nerves", "tooth", "bones", "snail", "spores",
     "thorns", "spines", "backthorn", "hornets", "lance", "burrs", "bomb", "husk", "sap", "breath", "repair", "life", "nectar", "rings",
     "hollow_grafter", "hollow_widow", "hollow_bonesetter", "hollow_leech",

@@ -43,6 +43,8 @@ pub struct Settings {
     pub ship: Seed,
     pub display: Display,
     pub graphics: Graphics,
+    /// Whether the frame rate stands on the screen in flight.
+    pub fps: bool,
     pub music: u8,
     pub sound: u8,
     /// The announcer.
@@ -61,7 +63,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { world: World::default(), ship: Seed::default(), display: Display::default(), graphics: Graphics::default(), music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None }
+        Self { world: World::default(), ship: Seed::default(), display: Display::default(), graphics: Graphics::default(), fps: false, music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None }
     }
 }
 
@@ -114,10 +116,11 @@ impl Settings {
     }
 
     /// Section, label, value and a word of help for each line of the settings screen.
-    pub fn rows(&self) -> [(&'static str, &'static str, String, String); 8] {
+    pub fn rows(&self) -> [(&'static str, &'static str, String, String); 9] {
         [
             ("DISPLAY", "SCREEN", name(&Display::ALL, self.display).to_uppercase(), "A wide window, or all of your display.".into()),
             ("DISPLAY", "GRAPHICS", name(&Graphics::ALL, self.graphics).to_uppercase(), "Auto drops to fast when frames arrive late.".into()),
+            ("DISPLAY", "SHOW FPS", if self.fps { "ON" } else { "OFF" }.into(), "Frames per second, at the bottom right while you fly.".into()),
             ("SOUND", "MUSIC", self.music.to_string(), "M silences everything.".into()),
             ("SOUND", "EFFECTS", self.sound.to_string(), "Shots, blooms and your own heartbeat.".into()),
             ("SOUND", "VOICE", self.voice.to_string(), "Names regions, bosses and upgrades.".into()),
@@ -136,15 +139,16 @@ impl Settings {
         match row {
             0 => self.display = cycle(&Display::ALL, self.display, by),
             1 => self.graphics = cycle(&Graphics::ALL, self.graphics, by),
-            2 => self.music = volume(self.music),
-            3 => self.sound = volume(self.sound),
-            4 => self.voice = volume(self.voice),
-            5 => {
+            2 => self.fps = !self.fps,
+            3 => self.music = volume(self.music),
+            4 => self.sound = volume(self.sound),
+            5 => self.voice = volume(self.voice),
+            6 => {
                 let i = SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(1) as i32;
                 self.speed = SPEEDS[(i + by).clamp(0, SPEEDS.len() as i32 - 1) as usize];
             }
-            6 => self.god = !self.god,
-            7 => self.mouse = volume(self.mouse),
+            7 => self.god = !self.god,
+            8 => self.mouse = volume(self.mouse),
             _ => {}
         }
     }
@@ -158,11 +162,12 @@ impl Settings {
         match row {
             0 => names(&Display::ALL, self.display),
             1 => names(&Graphics::ALL, self.graphics),
-            2 => volume(self.music),
-            3 => volume(self.sound),
-            4 => volume(self.voice),
-            5 => (Dial::Scale { steps: SPEEDS.len(), none: false }, SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(1) + 1),
-            6 => (Dial::Switch, self.god as usize),
+            2 => (Dial::Switch, self.fps as usize),
+            3 => volume(self.music),
+            4 => volume(self.sound),
+            5 => volume(self.voice),
+            6 => (Dial::Scale { steps: SPEEDS.len(), none: false }, SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(1) + 1),
+            7 => (Dial::Switch, self.god as usize),
             _ => volume(self.mouse),
         }
     }
@@ -207,11 +212,12 @@ impl Settings {
 
     fn write(&self) -> String {
         let mut out = format!(
-            "world = {}\nship = {}\ndisplay = {}\ngraphics = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
+            "world = {}\nship = {}\ndisplay = {}\ngraphics = {}\nfps = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
             self.world.key(),
             self.ship.key(),
             name(&Display::ALL, self.display),
             name(&Graphics::ALL, self.graphics),
+            if self.fps { "on" } else { "off" },
             self.music,
             self.sound,
             self.voice,
@@ -241,6 +247,7 @@ impl Settings {
                 "ship" => s.ship = Seed::parse(v).unwrap_or(s.ship),
                 "display" => s.display = named(&Display::ALL, v).unwrap_or(s.display),
                 "graphics" => s.graphics = named(&Graphics::ALL, v).unwrap_or(s.graphics),
+                "fps" => s.fps = v == "on",
                 "music" => s.music = volume(v).unwrap_or(s.music),
                 "sound" => s.sound = volume(v).unwrap_or(s.sound),
                 "voice" => s.voice = volume(v).unwrap_or(s.voice),
@@ -421,7 +428,7 @@ mod tests {
             assert_eq!(s, was);
         }
         let mut s = Settings { music: 0, ..default() };
-        s.step(2, -1);
+        s.step(3, -1);
         assert_eq!(s.music, 0);
     }
 

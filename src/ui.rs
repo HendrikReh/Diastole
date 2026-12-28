@@ -49,6 +49,7 @@ enum Readout {
     Cash,
     Kit,
     Shield,
+    Fps,
     BossName,
 }
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -576,7 +577,10 @@ fn hud(mut commands: Commands, opts: Res<Options>, art: Res<Art>, run: Res<Run>,
                 Node { flex_direction: FlexDirection::Column, row_gap: px(9), width: percent(16), ..default() },
                 children![(Readout::Kit, text("", 13.0, IVORY, 1.0)), gauge(Gauge::Shield, (Readout::Shield, label("SHIELD")), TEAL, percent(100)), gauge(Gauge::Hull, label("LIFE"), HONEY, percent(100))],
             ),
-            gauge(Gauge::Breath, label("BREATH"), TEAL, percent(16)),
+            (
+                Node { flex_direction: FlexDirection::Column, row_gap: px(9), width: percent(16), ..default() },
+                children![(Readout::Fps, text("", 13.0, IVORY, 1.0)), gauge(Gauge::Breath, label("BREATH"), TEAL, percent(100))],
+            ),
         ],
     ));
     commands.spawn((
@@ -603,7 +607,27 @@ pub fn group(n: u32) -> String {
     s.char_indices().flat_map(|(i, c)| ((s.len() - i).is_multiple_of(3) && i > 0).then_some(' ').into_iter().chain([c])).collect()
 }
 
-fn readouts(run: Res<Run>, settings: Res<Settings>, boss: Query<&Boss>, mut q: Query<(&Readout, &mut Text, Option<&mut UiTransform>)>) {
+/// How many frames came in a second, counted anew every half second, so that the number can be read.
+#[derive(Default)]
+struct Rate {
+    frames: u32,
+    secs: f32,
+    /// 0 until the first half second is over.
+    fps: u32,
+}
+
+impl Rate {
+    fn frame(&mut self, secs: f32) {
+        self.frames += 1;
+        self.secs += secs;
+        if self.secs >= 0.5 {
+            *self = Rate { fps: (self.frames as f32 / self.secs).round() as u32, ..default() };
+        }
+    }
+}
+
+fn readouts(time: Res<Time<Real>>, run: Res<Run>, settings: Res<Settings>, boss: Query<&Boss>, mut rate: Local<Rate>, mut q: Query<(&Readout, &mut Text, Option<&mut UiTransform>)>) {
+    rate.frame(time.delta_secs());
     for (r, mut t, size) in &mut q {
         // Only what a point is worth moves: it jumps with every near miss.
         if *r == Readout::Nerve
@@ -627,6 +651,7 @@ fn readouts(run: Res<Run>, settings: Res<Settings>, boss: Query<&Boss>, mut q: Q
                 _ => "SHIELD OFF, COOLING",
             }
             .into(),
+            Readout::Fps => if settings.fps && rate.fps > 0 { format!("{} FPS", rate.fps) } else { String::new() },
             Readout::BossName => boss.single().map_or(String::new(), |b| b.name.into()),
         };
         if t.0 != s {
@@ -746,4 +771,24 @@ fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
         let Some(run) = run.filter(|r| !r.gifts.is_empty()) else { return };
         gift::medallions(p, &art, &run);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_frame_rate_is_a_mean_over_half_a_second() {
+        let mut r = Rate::default();
+        (0..29).for_each(|_| r.frame(1.0 / 60.0));
+        assert_eq!(r.fps, 0, "nothing to show yet");
+        (0..2).for_each(|_| r.frame(1.0 / 60.0));
+        assert_eq!(r.fps, 60);
+        // One late frame shows, and is gone from the next number.
+        (0..20).for_each(|_| r.frame(1.0 / 60.0));
+        r.frame(0.25);
+        assert!(r.fps < 40, "{}", r.fps);
+        (0..31).for_each(|_| r.frame(1.0 / 60.0));
+        assert_eq!(r.fps, 60);
+    }
 }

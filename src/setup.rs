@@ -29,7 +29,7 @@ const INK: Color = Color::srgb(0.05, 0.04, 0.02);
 /// The groups of settings with their colours, in the order of the heart's chambers.
 const GROUPS: [(&str, Color); 4] = [("DISPLAY", TEAL), ("SOUND", ORCHID), ("DIFFICULTY", RUBY), ("CONTROLS", HONEY)];
 /// Signs of the lines, in the order of `Settings::rows`.
-const SIGNS: [&str; 8] = ["sign_eye", "sign_fern", "sign_note", "sign_star", "sign_call", "sign_comet", "sign_shell", "sign_mouse"];
+const SIGNS: [&str; 9] = ["sign_eye", "sign_fern", "sign_beat", "sign_note", "sign_star", "sign_call", "sign_comet", "sign_shell", "sign_mouse"];
 /// Actions in a line of the keyboard page.
 const COLUMNS: usize = 4;
 /// Most pieces of music in a line: one from each region of a world, and their fights below them.
@@ -792,8 +792,8 @@ fn leaf(mirrored: bool) -> BorderRadius {
 /// The first page: a leaf for each group of settings, two on each side of the heart.
 fn chambers(body: &mut ChildSpawnerCommands, art: &Art, desk: &Desk, lines: &[Line], tall: f32) {
     let here = lines.get(desk.at).map(group_of);
-    // Six of them stand on the longer side, and everything else on the page needs 363.
-    let high = ((tall - 363.0) / 6.0).clamp(38.0, 56.0);
+    // Seven of them stand on the longer side, and everything else on the page needs 365.
+    let high = ((tall - 365.0) / 7.0).clamp(38.0, 56.0);
     body.spawn(Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, margin: UiRect::top(px(if tall < TIGHT { 14 } else { 62 })), ..default() }).with_children(|sides| {
         for side in 0..2 {
             sides.spawn(Node { width: percent(32), min_width: px(CARD), ..column(24.0) }).with_children(|pile| {
@@ -1198,7 +1198,7 @@ mod tests {
         world.init_resource::<Messages<Sfx>>();
         let window = world.spawn((Window::default(), PrimaryWindow)).id();
         let place = |x: f32, y: f32, w: f32| (ComputedNode { size: vec2(w, 40.0), ..default() }, UiGlobalTransform::from_translation(vec2(x, y)));
-        // The volume of the music is the third line, and each of its steps is 20 wide. Above it, the two displays.
+        // The volume of the music is the fourth line, and each of its steps is 20 wide. Above it, the two displays.
         let music = lines(&Settings::default()).iter().position(|l| l.label == "MUSIC").unwrap();
         world.spawn((Row(music), place(300.0, 100.0, 600.0)));
         (0..=10).for_each(|n| {

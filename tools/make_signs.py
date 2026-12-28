@@ -163,6 +163,12 @@ def fern():
     return any_of(stroke(X, Y, (0, -0.95), (0, 0.72), 0.06, 0.025), leaf(X, Y, (0, 0.62), PI / 2, 0.36, 0.08), *blades)
 
 
+def beat():
+    """What a heart draws when it beats once, and the seed that draws it."""
+    line = [(-0.94, -0.10), (-0.50, -0.10), (-0.26, 0.74), (0.12, -0.74), (0.34, 0.14), (0.48, -0.10), (0.70, -0.10)]
+    return any_of(*(stroke(X, Y, a, b, 0.085) for a, b in zip(line, line[1:])), ball(X, Y, 0.20, (0.76, -0.10)))
+
+
 def note():
     """Two seeds on a stalk, and the stalk has leaves."""
     seeds = [ball((X - x) * 0.82, (Y - y) * 1.15, 0.23) for x, y in ((-0.60, -0.66), (0.32, -0.48))]
@@ -222,7 +228,7 @@ def go():
 
 SIGNS = {"heart": heart, "hurt": hurt, "wing": wing, "thorn": thorn, "volley": volley, "lungs": lungs, "again": again, "frost": frost, "flame": flame,
          "comet": comet, "flower": flower, "drop": drop, "seed": seed, "spike": spike, "star": star,
-         "eye": eye, "fern": fern, "note": note, "call": call, "record": record, "shell": shell, "mouse": mouse, "keys": keys, "pad": pad, "go": go}
+         "eye": eye, "fern": fern, "beat": beat, "note": note, "call": call, "record": record, "shell": shell, "mouse": mouse, "keys": keys, "pad": pad, "go": go}
 
 
 def save(path, alpha):
