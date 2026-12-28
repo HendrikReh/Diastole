@@ -17,7 +17,7 @@ the title screen choose between the two. Three more ships grow on the way.
 
 | The Canopy | The Drowned Wood |
 | --- | --- |
-| ![Fern crowns and roots far below the ship](pages/assets/jungle.webp) | ![Dark water between round pads, a guardian blooms ahead](pages/assets/swamp.webp) |
+| ![Fern crowns and roots far below the ship](pages/assets/jungle.webp) | ![Dark water between round pads and a wall of fungi](pages/assets/swamp.webp) |
 | **The Reef** | **The Bone Desert** |
 | ![Branching coral under clear blue water](pages/assets/reef.webp) | ![A skeleton half buried in rippled sand](pages/assets/desert.webp) |
 | **The High Ridge** | **The Lava Field** |

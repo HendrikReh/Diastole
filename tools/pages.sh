@@ -41,8 +41,8 @@ fi
 
 pic region-1/27 jungle 1440; pic region-2/25 swamp 1440; pic region-3/17 reef 1440
 pic region-4/19 desert 1440; pic region-5/19 mountains 1440; pic region-6/21 trench 1440; pic region-7/27 lava 1440
-pic boss-1/29 sunmaw 900 1620x1080+150+0; pic boss-2/17 palecap 900 1620x1080+150+0; pic boss-3/19 lotus 900 1620x1080+150+0
-pic boss-4/19 oldbones 900 1620x1080+150+0; pic boss-5/19 frostbloom 900 1620x1080+150+0; pic boss-6/19 longchain 900 1620x1080+150+0
+pic boss-1/29 sunmaw 900 1620x1080+150+0; pic boss-2/18 palecap 900 1620x1080+150+0; pic boss-3/19 lotus 900 1620x1080+150+0
+pic boss-4/25 oldbones 900 1620x1080+150+0; pic boss-5/19 frostbloom 900 1620x1080+150+0; pic boss-6/22 longchain 900 1620x1080+150+0
 pic boss-7/19 heart 1600 1920x835+0+0
 pic breath/54 breath 1440; pic shop/6 shop 1440; pic scores/7 scores 1440
 
