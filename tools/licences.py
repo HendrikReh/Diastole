@@ -1,13 +1,13 @@
 """Collects the licences of everything the program contains into one text for the app.
 
-python3 tools/licences.py <file to write>
+python3 tools/licences.py <file to write> [the target it is built for, this Mac if none is given]
 
 The libraries' licences ask for their text to travel with every copy of the program. Texts that several libraries share
 appear once.
 """
 import json, os, re, subprocess, sys
 
-meta = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "aarch64-apple-darwin"]))
+meta = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", (sys.argv[2:] or ["aarch64-apple-darwin"])[0]]))
 packages = {p["id"]: p for p in meta["packages"]}
 nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
 root = meta["resolve"]["root"]

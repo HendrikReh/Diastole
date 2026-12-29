@@ -158,6 +158,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `src/touch.rs` | Fingers on an iPhone, and the buttons drawn for them |
 | `src/sea.rs`, `src/sea.wesl` | The sea above The Reef on an iPhone, cheaper to draw than that on a Mac |
 | `src/serum.rs` | The liquid of the bionic world, which keeps its own waves in high graphics |
+| `src/stage.rs` | Puts the window on the scene that iOS gives it. Only part of the iPhone version |
 | `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
@@ -168,7 +169,8 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `tools/make_signs.py` | Draws the small signs that say what a gift changes or what a setting is about |
 | `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
-| `tools/ios.sh` | Build the prototype for an iPhone or its simulator, and start it there |
+| `tools/ios.sh` | Build the prototype for an iPhone or its simulator, and start it there. Or pack it for the App Store |
+| `tools/ios/` | What Apple wants to know about privacy |
 | `tools/measure.py` | Measures how long the graphics chip works on a frame, and compares variants or builds |
 | `tools/phone.py` | Flies every region on a connected iPhone and makes a page of the results, with pictures. `tools/phone.html` is that page |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |
@@ -261,6 +263,23 @@ Open `dist/phone/index.html` for the results. It compares any two runs:
   for a comparison. Runs from before the rest was built in can still be chosen, and the page says that heat may explain the difference.
 - **Frames a second** is what arrives on the screen. A region around 16.7 ms comes close to 60, but not all the way.
 - **How it looks** shows both runs at the same moment of the flight. Compare the land, because the autopilot flies differently every time.
+
+### For the App Store
+
+```bash
+./tools/ios.sh store
+```
+
+This packs `dist/ios/store/Diastole.xcarchive` on this Mac and sends nothing to Apple. It needs a profile for development, which
+`./tools/ios.sh device` leaves behind. The App Store takes an `.ipa` with a signature of its own, and only Apple hands that out:
+
+```bash
+SIGN=store ./tools/ios.sh store
+```
+
+Now Xcode registers the app under your account, has a certificate and a profile for the App Store made, and writes `dist/ios/store/Diastole.ipa`.
+It does not upload it. Apple's app Transporter does, once the app has an entry in App Store Connect. The number of the build is the number of
+commits, so commit before every upload.
 
 ## Licence
 

@@ -2468,8 +2468,11 @@ name = "diastole"
 version = "0.3.0"
 dependencies = [
  "bevy",
+ "block2 0.6.2",
  "fastrand",
  "half",
+ "objc2 0.6.5",
+ "raw-window-handle",
 ]
 
 [[package]]

@@ -18,6 +18,12 @@ half = "2"
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { version = "0.20.1", default-features = false, features = ["system_clipboard"] }
 
+# To put the window on its scene. All three are part of the game anyway, through Bevy.
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+raw-window-handle = "0.6"
+
 [features]
 # Faster incremental builds while developing: cargo run --features dev
 dev = ["bevy/dynamic_linking"]

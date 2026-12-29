@@ -1,14 +1,17 @@
 #!/bin/zsh
 # Builds dist/ios/<sim or device>/Diastole.app for the simulator, or with `device` for an iPhone, and starts it there.
 # Whatever follows goes to the game: ./tools/ios.sh sim --demo --level 4
+# With `store` it packs dist/ios/store/Diastole.xcarchive, from which Xcode makes what the App Store takes. That stays on this Mac and asks
+# nobody. SIGN=store goes on to dist/ios/store/Diastole.ipa: Xcode then registers the app with Apple and has a certificate and a profile
+# for the App Store made under your account. It never uploads.
 # Needs Xcode, and once: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 # An iPhone also needs developer mode, and Xcode an account. The app and the phone are then registered with Apple under that account.
-# PHONE names one of several iPhones, TEAM another team than that of the certificate. BUILD=only stops before anything on the phone changes,
+# PHONE names one of several iPhones or simulators, TEAM another team than that of the certificate. BUILD=only stops before anything on the phone changes,
 # for tools/phone.py, which waits for its turn there.
 set -e
 cd "$(dirname "$0")/.."
 where=${1:-sim}
-[[ $where == sim || $where == device ]] || { sed -n '2,7s/^# //p' "$0"; exit 2 }
+[[ $where == sim || $where == device || $where == store ]] || { sed -n '2,/^set -e/s/^# //p' "$0"; exit 2 }
 (( $# )) && shift
 id=io.github.hendrikreh.diastole
 least=17.0
@@ -21,11 +24,14 @@ if ! xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
   done
 fi
 if [[ $where == sim ]]; then
-  sdk=iphonesimulator target=aarch64-apple-ios-sim platform=iPhoneSimulator kind=iossim
+  sdk=iphonesimulator target=aarch64-apple-ios-sim platform=iPhoneSimulator
 else
-  sdk=iphoneos target=aarch64-apple-ios platform=iPhoneOS kind=ios
+  sdk=iphoneos target=aarch64-apple-ios platform=iPhoneOS
 fi
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+# The App Store wants a higher number with every upload of a version, and commits only ever get more.
+number=$version
+[[ $where == store ]] && number=$(git rev-list --count HEAD)
 
 # Only the Rust of rustup has the parts for iPhones, whatever other one is in the PATH.
 RUSTC=$(rustup which rustc) IPHONEOS_DEPLOYMENT_TARGET=$least "$(rustup which cargo)" build --release --target $target
@@ -33,16 +39,30 @@ RUSTC=$(rustup which rustc) IPHONEOS_DEPLOYMENT_TARGET=$least "$(rustup which ca
 # Files that are gone from assets stay in here until somebody clears the folder.
 app=dist/ios/$where/Diastole.app
 mkdir -p "$app/assets"
-# iOS 27 ends every program built with its own SDK that does not start by scenes, and winit 0.30 does not. One that says it
-# was built with the SDK before may still start the old way. The App Store will want the real thing.
-xcrun vtool -set-build-version $kind $least 26.0 -replace -output "$app/Diastole" target/$target/release/diastole
+cp -f target/$target/release/diastole "$app/Diastole"
 rsync -a --exclude .DS_Store assets/audio assets/models assets/pictures assets/textures "$app/assets/"
 cp -f LICENSE.md "$app/"
-python3 tools/licences.py "$app/Third-party licences.txt"
-# iOS cuts the corners itself and wants nothing transparent.
-for s in 120 180 152 167; do
-  magick tools/icon.png -background "#0b1410" -alpha remove -alpha off -resize ${s}x$s "$app/Icon-$s.png"
-done
+cp -f tools/ios/PrivacyInfo.xcprivacy "$app/"
+python3 tools/licences.py "$app/Third-party licences.txt" $target
+
+# The icon of the Mac without its frame. iOS cuts the corners itself and wants nothing transparent, so what the round corners of the
+# Mac leave open gets the colour around it. The App Store takes the icon from the catalogue, in its full size.
+icons=dist/ios/icons
+rm -rf $icons
+mkdir -p $icons/Assets.xcassets/AppIcon.appiconset
+magick tools/icon.png -crop 824x824+100+100 +repage \( +clone -background "#0c1407" -alpha remove -blur 0x30 \) +swap -composite \
+  -alpha off -resize 1024x1024 -strip $icons/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+echo '{"info":{"author":"xcode","version":1}}' > $icons/Assets.xcassets/Contents.json
+echo '{"images":[{"filename":"AppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' \
+  > $icons/Assets.xcassets/AppIcon.appiconset/Contents.json
+rm -f "$app"/*.png(N)
+xcrun actool $icons/Assets.xcassets --compile "$app" --app-icon AppIcon --platform $sdk --minimum-deployment-target $least \
+  --target-device iphone --target-device ipad --output-partial-info-plist $icons/icons.plist --warnings --errors > $icons/actool.log || { cat $icons/actool.log; exit 1 }
+
+# What Xcode writes into every app about itself. The App Store looks there for the version of the SDK.
+sdk_version=$(xcrun --sdk $sdk --show-sdk-version) sdk_build=$(xcrun --sdk $sdk --show-sdk-build-version)
+xcode=($(xcodebuild -version | sed -nE 's/^(Xcode|Build version) //p'))
+xcode_number=$(printf '%d%d%d' ${${(s:.:)${:-$xcode[1].0.0}}[1,3]})
 
 cat > "$app/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -55,13 +75,24 @@ cat > "$app/Info.plist" <<P
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$number</string>
   <key>CFBundleSupportedPlatforms</key><array><string>$platform</string></array>
-  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon-120</string><string>Icon-180</string></array></dict></dict>
-  <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon-152</string><string>Icon-167</string></array></dict></dict>
+  <key>BuildMachineOSBuild</key><string>$(sw_vers -buildVersion)</string>
   <key>DTPlatformName</key><string>$sdk</string>
+  <key>DTPlatformVersion</key><string>$sdk_version</string>
+  <key>DTPlatformBuild</key><string>$sdk_build</string>
+  <key>DTSDKName</key><string>$sdk$sdk_version</string>
+  <key>DTSDKBuild</key><string>$sdk_build</string>
+  <key>DTXcode</key><string>$xcode_number</string>
+  <key>DTXcodeBuild</key><string>$xcode[2]</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>MinimumOSVersion</key><string>$least</string>
+  <key>UIApplicationSceneManifest</key><dict>
+    <key>UIApplicationSupportsMultipleScenes</key><false/>
+    <key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict>
+      <key>UISceneConfigurationName</key><string>Game</string>
+    </dict></array></dict>
+  </dict>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UILaunchScreen</key><dict/>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string><string>metal</string></array>
@@ -70,13 +101,86 @@ cat > "$app/Info.plist" <<P
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 </dict></plist>
 P
-plutil -lint -s "$app/Info.plist"
+/usr/libexec/PlistBuddy -c "Merge $icons/icons.plist" "$app/Info.plist"
+plutil -lint -s "$app/Info.plist" "$app/PrivacyInfo.xcprivacy"
+
+# The team of the certificate for development.
+team() {
+  echo ${TEAM:-$(security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject | sed -nE 's/.*OU ?= ?([A-Z0-9]{10}).*/\1/p')}
+}
 
 if [[ $where == sim ]]; then
   codesign --force --sign - "$app"
-  xcrun simctl list devices booted | grep -q Booted || { echo "Built $app. Start a simulator to run it."; exit 0 }
-  xcrun simctl install booted "$app"
-  xcrun simctl launch --terminate-running-process booted $id "$@"
+  # An Apple TV may be on, too, so "booted" is not enough.
+  on=$(xcrun simctl list devices booted | sed -nE '/-- iOS/,/-- (tv|watch|vision)OS/s/^ *(.*) \(([0-9A-F-]{36})\) \(Booted\).*/\2 \1/p' | grep -F -m1 "$PHONE" | cut -d' ' -f1 || true)
+  [[ -n $on ]] || { echo "Built $app. Start a simulator to run it."; exit 0 }
+  xcrun simctl install $on "$app"
+  xcrun simctl launch --terminate-running-process $on $id "$@"
+elif [[ $where == store ]]; then
+  # Signed for development, as Xcode does with its archives. The profile is one that an earlier `device` left on this Mac.
+  team=$(team)
+  python3 - $team $id "$app/embedded.mobileprovision" dist/ios/store/entitlements.plist <<'P'
+import datetime, pathlib, plistlib, shutil, subprocess, sys
+team, app, profile, rights = sys.argv[1:]
+found = []
+for f in (pathlib.Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles").glob("*.mobileprovision"):
+    p = plistlib.loads(subprocess.run(["security", "cms", "-D", "-i", f], capture_output=True, check=True).stdout)
+    own, name = p["Entitlements"], p["Entitlements"].get("application-identifier", "").split(".", 1)[-1]
+    if "iOS" in p["Platform"] and team in p["TeamIdentifier"] and own.get("get-task-allow") and p["ExpirationDate"] > datetime.datetime.now() and name in (app, "*"):
+        found.append((name == app, p["ExpirationDate"], f, own))
+if not found:
+    sys.exit("No profile for development on this Mac. ./tools/ios.sh device makes one.")
+_, _, f, own = max(found, key=lambda x: x[:2])
+own = {k: v for k, v in own.items() if k in ("application-identifier", "com.apple.developer.team-identifier", "get-task-allow")}
+own["application-identifier"] = own["application-identifier"].replace("*", app)
+shutil.copyfile(f, profile)
+pathlib.Path(rights).write_bytes(plistlib.dumps(own))
+P
+  xcrun strip -S -x "$app/Diastole"
+  codesign --force --timestamp=none --sign "Apple Development" --entitlements dist/ios/store/entitlements.plist "$app"
+  codesign --verify --strict "$app"
+
+  archive=dist/ios/store/Diastole.xcarchive
+  rm -rf $archive dist/ios/store/Diastole.ipa
+  mkdir -p $archive/Products/Applications
+  ditto "$app" $archive/Products/Applications/Diastole.app
+  cat > $archive/Info.plist <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>ArchiveVersion</key><integer>2</integer>
+  <key>CreationDate</key><date>$(date -u +%Y-%m-%dT%H:%M:%SZ)</date>
+  <key>Name</key><string>Diastole</string>
+  <key>SchemeName</key><string>Diastole</string>
+  <key>ApplicationProperties</key><dict>
+    <key>ApplicationPath</key><string>Applications/Diastole.app</string>
+    <key>Architectures</key><array><string>arm64</string></array>
+    <key>CFBundleIdentifier</key><string>$id</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$number</string>
+    <key>SigningIdentity</key><string>Apple Development</string>
+    <key>Team</key><string>$team</string>
+  </dict>
+</dict></plist>
+P
+  plutil -lint -s $archive/Info.plist
+  echo "Built $archive, version $version ($number). Nothing was sent to Apple."
+  [[ $SIGN == store ]] || exit 0
+
+  cat > dist/ios/store/export.plist <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>export</string>
+  <key>signingStyle</key><string>automatic</string>
+  <key>teamID</key><string>$team</string>
+  <key>manageAppVersionAndBuildNumber</key><false/>
+</dict></plist>
+P
+  xcodebuild -quiet -exportArchive -archivePath $archive -exportOptionsPlist dist/ios/store/export.plist -exportPath dist/ios/store/export -allowProvisioningUpdates
+  mv -f dist/ios/store/export/Diastole.ipa dist/ios/store/Diastole.ipa
+  echo "Built dist/ios/store/Diastole.ipa, signed for the App Store. It was not uploaded."
 else
   # The iPhone that is plugged in or paired, or the one that PHONE names.
   xcrun devicectl list devices --json-output dist/ios/devices.json >/dev/null
@@ -92,7 +196,7 @@ P
   [[ -n $found ]] || { echo "Built $app, but no iPhone is connected."; exit 1 }
 
   # Apple wants to know the app and the phone. Xcode tells it, but only for a project, so an empty one asks.
-  team=${TEAM:-$(security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject | sed -nE 's/.*OU ?= ?([A-Z0-9]{10}).*/\1/p')}
+  team=$(team)
   asks=dist/ios/signing
   mkdir -p $asks/Signing.xcodeproj
   echo 'int main(void) { return 0; }' > $asks/main.c

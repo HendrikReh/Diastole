@@ -13,6 +13,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - **A first prototype for the iPhone.** One finger flies and fires, and the buttons for shield, bomb, breath and pause are on the right.
   It runs in the simulator (`./tools/ios.sh sim`) and on a phone (`./tools/ios.sh device`). The menus are still small, and an iPhone 14
   draws 53 to 60 frames per second, depending on the region. After two minutes or so it gets hot, and the heaviest regions drop to 40.
+- **The iPhone version can be packed for the App Store.** `./tools/ios.sh store` does it. The game now starts the way iOS 27 asks for, tells Apple
+  that it collects nothing, and has an icon that fills its square instead of a small one in a dark frame.
 - **A tool that measures the graphics chip**, for whoever works on the game. `tools/measure.py` flies variants of the game in turns and
   says how long the chip works on a frame in each of them. It reads the logs of an iPhone, too.
 - **A speed test on the iPhone**, also for whoever works on the game. `tools/phone.py` flies all thirteen regions on a connected phone and

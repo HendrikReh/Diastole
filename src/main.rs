@@ -27,6 +27,8 @@ mod settings;
 mod setup;
 mod shield;
 mod shop;
+#[cfg(target_os = "ios")]
+mod stage;
 mod touch;
 mod ui;
 mod unison;
@@ -261,6 +263,8 @@ fn main() -> AppExit {
         // Two pixels a point, whatever this display does, so that `--size 1748x804` has the points of an iPhone.
         resolution = resolution.with_scale_factor_override(2.0);
     }
+    #[cfg(target_os = "ios")]
+    app.add_plugins(stage::plugin);
     app.add_plugins(DefaultPlugins.set(AssetPlugin { file_path: asset_dir(), ..default() }).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "DIASTOLE".into(),
