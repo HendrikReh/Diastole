@@ -18,6 +18,7 @@ use crate::{
     regions,
     scene::{Painter, Stage},
     scores::{self, Scores},
+    touch::Fingers,
     ui::{Blink, DIM, HONEY, IVORY, ORCHID, Panel, RUBY, TEAL, clear, group, text},
     world::World,
 };
@@ -123,7 +124,7 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, (go_on, dress, still, grow, float, count).chain().run_if(in_state(Screen::GameOver).or_else(in_state(Screen::Victory))));
 }
 
-fn open(mut paint: Painter, mut end: ResMut<Epilogue>, run: Res<Run>, screen: Res<State<Screen>>, scores: Res<Scores>, opts: Res<Options>, small: Query<Entity, Or<(With<Shot>, With<Ray>, With<Drone>, With<Pickup>, (With<Enemy>, Without<Piece>))>>, mut ship: Query<&mut Visibility, With<Player>>) {
+fn open(mut paint: Painter, mut end: ResMut<Epilogue>, run: Res<Run>, screen: Res<State<Screen>>, scores: Res<Scores>, opts: Res<Options>, fingers: Res<Fingers>, small: Query<Entity, Or<(With<Shot>, With<Ray>, With<Drone>, With<Pickup>, (With<Enemy>, Without<Piece>))>>, mut ship: Query<&mut Visibility, With<Player>>) {
     // The land stays in sight, and so does a boss that has won. The rest would only flicker behind the writing.
     small.iter().for_each(|e| paint.commands.entity(e).despawn());
     ship.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
@@ -169,7 +170,7 @@ fn open(mut paint: Painter, mut end: ResMut<Epilogue>, run: Res<Run>, screen: Re
     }
     if !opts.bare {
         let view = paint.view(NEAR);
-        write(&mut paint.commands, &paint.art, &run, &end, view);
+        write(&mut paint.commands, &paint.art, &run, &end, view, fingers.on);
     }
 }
 
@@ -357,7 +358,7 @@ fn ordinal(n: usize) -> &'static str {
     ["ST", "ND", "RD"].get(n - 1).copied().unwrap_or("TH")
 }
 
-fn write(commands: &mut Commands, art: &Art, run: &Run, end: &Epilogue, view: Vec2) {
+fn write(commands: &mut Commands, art: &Art, run: &Run, end: &Epilogue, view: Vec2, touch: bool) {
     let words = run.world.words();
     let (head, line) = if end.won { words.won } else { words.lost };
     let column = |gap: f32| Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(gap), ..default() };
@@ -436,7 +437,7 @@ fn write(commands: &mut Commands, art: &Art, run: &Run, end: &Epilogue, view: Ve
                 After(end.done() + 0.4),
                 Visibility::Hidden,
                 Node { position_type: PositionType::Absolute, right: percent(EDGE), width: percent(COLUMN), bottom: percent(4), justify_content: JustifyContent::Center, ..default() },
-                children![(Blink, text("ENTER, CLICK OR CROSS TO GO ON", 13.0, IVORY, 3.0))],
+                children![(Blink, text(if touch { "TAP TO GO ON" } else { "ENTER, CLICK OR CROSS TO GO ON" }, 13.0, IVORY, 3.0))],
             ));
         });
 }

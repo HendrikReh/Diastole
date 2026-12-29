@@ -130,7 +130,7 @@ Flights from before near misses counted are marked as flown under old rules.
 **Demo** on the title screen lets the computer play the complete game while you watch. Nothing hurts its ship, and it does not
 enter the high scores. Esc pauses it, and from there you can end it.
 
-**About** on the title screen has the version, and a button that copies what a bug report needs.
+**About** on the title screen has the version, what the game does with your data, and a button that copies what a bug report needs.
 
 Your high scores, your settings and the regions you have finished are in `~/Library/Application Support/Diastole`.
 
@@ -171,7 +171,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
 | `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
 | `tools/ios.sh` | Build the prototype for an iPhone or its simulator, and start it there. Or pack it for the App Store |
-| `tools/ios/` | What Apple wants to know about privacy |
+| `tools/ios/` | What Apple wants to know about privacy. The About dialog says the same |
 | `tools/measure.py` | Measures how long the graphics chip works on a frame, and compares variants or builds |
 | `tools/phone.py` | Flies every region on a connected iPhone and makes a page of the results, with pictures. `tools/phone.html` is that page |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |

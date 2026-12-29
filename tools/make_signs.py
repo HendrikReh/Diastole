@@ -200,6 +200,13 @@ def mouse():
     return without(any_of(np.maximum(body, -Y - 0.66), head, ball(X, Y, 0.25, (0.20, 0.24)), stroke(X, Y, (0.18, -0.64), (0.40, -0.64), 0.055), stroke(X, Y, (-0.30, -0.64), (-0.08, -0.64), 0.055), *tail), ball(X, Y, 0.13, (0.20, 0.25)), ball(X, Y, 0.055, (0.62, -0.12)))
 
 
+def finger():
+    """A fingertip that touches something, with the rings it makes."""
+    tip = stroke(X, Y, (0.0, -0.02), (0.0, -1.2), 0.25, 0.30)
+    nail = stroke(X, Y, (0.0, -0.02), (0.0, -0.12), 0.12)
+    return any_of(without(tip, nail), *(arc(X, Y + 0.02, r, 0.055, PI * 0.12, PI * 0.88) for r in (0.50, 0.78)))
+
+
 def pebble(x0, y0, x1, y1, r):
     """A flat stone between two corners."""
     dx, dy = np.abs(X - (x0 + x1) / 2) - (x1 - x0) / 2 + r, np.abs(Y - (y0 + y1) / 2) - (y1 - y0) / 2 + r
@@ -228,7 +235,8 @@ def go():
 
 SIGNS = {"heart": heart, "hurt": hurt, "wing": wing, "thorn": thorn, "volley": volley, "lungs": lungs, "again": again, "frost": frost, "flame": flame,
          "comet": comet, "flower": flower, "drop": drop, "seed": seed, "spike": spike, "star": star,
-         "eye": eye, "fern": fern, "beat": beat, "note": note, "call": call, "record": record, "shell": shell, "mouse": mouse, "keys": keys, "pad": pad, "go": go}
+         "eye": eye, "fern": fern, "beat": beat, "note": note, "call": call, "record": record, "shell": shell, "mouse": mouse, "finger": finger,
+         "keys": keys, "pad": pad, "go": go}
 
 
 def save(path, alpha):

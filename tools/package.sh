@@ -50,6 +50,7 @@ cat > "$app/Contents/Resources/Credits.html" <<P
 <div style="font: 11px -apple-system; text-align: center">
 <p>$(about TAGLINE)</p>
 <p>$(about LICENCE)</p>
+<p>$(about PRIVACY)</p>
 <p>$(about ENGINE)<br>$(about THANKS)</p>
 </div>
 P

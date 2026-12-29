@@ -24,6 +24,7 @@ use crate::{
     progress::Progress,
     scene::{Lead, Theme},
     settings::Settings,
+    touch::Fingers,
     shop::picture,
     ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, Panel, Row, TEAL, clear, text},
     voice::Say,
@@ -570,7 +571,7 @@ fn stand(time: Res<Time>, chart: Res<Chart>, mut stands: Query<(&mut Stand, &mut
     }
 }
 
-fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>, mut chart: ResMut<Chart>, old: Query<Entity, With<Panel>>) {
+fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>, fingers: Res<Fingers>, mut chart: ResMut<Chart>, old: Query<Entity, With<Panel>>) {
     if !std::mem::take(&mut chart.dirty) {
         return;
     }
@@ -580,7 +581,7 @@ fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>
     }
     let (world, at) = (gate.settings.world, chart.at);
     let (guardian, boss, _) = boss::cast(world)[at];
-    let named = |key: &'static str, button| if pads.is_empty() { key } else { bindings::button_name(button, bindings::sony(pads.iter())) };
+    let named = |key: &'static str, button| if fingers.on && pads.is_empty() { "" } else if pads.is_empty() { key } else { bindings::button_name(button, bindings::sony(pads.iter())) };
 
     commands.spawn((Panel, Node { position_type: PositionType::Absolute, left: percent(4.2), top: percent(7.0), width: percent(46), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, ..default() })).with_children(|p| {
         p.spawn((written(format!("{}   REGION {} OF {}", world.words().name, at + 1, world.regions()), 14.0, HONEY, 4.0), Slide(0.0), UiTransform::IDENTITY));
@@ -628,7 +629,9 @@ fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>
                 ))
                 .with_children(|b| {
                     b.spawn(text(label, if strong { 19.0 } else { 14.0 }, if strong { IVORY } else { DIM }, 4.0));
-                    b.spawn(text(key, 11.0, if strong { HONEY } else { DIM }, 2.0));
+                    if !key.is_empty() {
+                        b.spawn(text(key, 11.0, if strong { HONEY } else { DIM }, 2.0));
+                    }
                 });
             }
         });
@@ -650,7 +653,7 @@ fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>
         .with_children(|c| {
             c.spawn((ImageNode::new(art.picture(if other == World::Living { "world_living" } else { "world_bionic" })), Node { width: percent(100), aspect_ratio: Some(2.0), border_radius: BorderRadius::all(px(if other == World::Living { 12 } else { 2 })), ..default() }));
             c.spawn(text(other.words().name, 12.0, IVORY, 2.0));
-            c.spawn(text("UP OR DOWN", 10.0, TEAL, 2.5));
+            c.spawn(text(if fingers.on { "TAP TO GO THERE" } else { "UP OR DOWN" }, 10.0, TEAL, 2.5));
         });
 
     for (i, title) in chart.titles.iter().enumerate() {

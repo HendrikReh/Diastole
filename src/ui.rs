@@ -1,8 +1,9 @@
 //! HUD, title, menus, About and end screens, and the pieces every screen is made of.
 
+#[cfg(not(target_os = "ios"))]
+use bevy::clipboard::Clipboard;
 use bevy::{
-    clipboard::Clipboard,
-    ecs::system::SystemParam,
+    ecs::system::{NonSendMarker, SystemParam},
     prelude::*,
     render::renderer::RenderAdapterInfo,
     text::LetterSpacing,
@@ -277,7 +278,7 @@ fn gate(art: &Art, world: World, on: bool) -> impl Bundle {
             (ImageNode::new(art.picture(if left { "world_living" } else { "world_bionic" })).with_color(Color::WHITE.with_alpha(clear)), Node { width: percent(100), aspect_ratio: Some(2.0), border_radius: BorderRadius::all(px(if left { 18 } else { 2 })), ..default() }),
             (text(world.words().name, 20.0, if on { HONEY } else { IVORY.with_alpha(clear) }, 4.0), Node { margin: UiRect::top(px(4)), ..default() }),
             (text(world.words().about, 14.0, IVORY.with_alpha(if on { 0.86 } else { 0.5 }), 0.0), TextLayout::justify(Justify::Center)),
-            (text(if on { "YOU FLY HERE" } else if left { "LEFT" } else { "RIGHT" }, 11.0, if on { TEAL } else { DIM }, 3.0), Node { margin: UiRect::bottom(px(4)), ..default() }),
+            (text(if on { "YOU FLY HERE" } else if cfg!(target_os = "ios") { "TAP TO GO THERE" } else if left { "LEFT" } else { "RIGHT" }, 11.0, if on { TEAL } else { DIM }, 3.0), Node { margin: UiRect::bottom(px(4)), ..default() }),
         ],
     )
 }
@@ -462,7 +463,7 @@ fn about_panel(mut commands: Commands, art: Res<Art>, graphics: Option<Res<Rende
                 head.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), flex_shrink: 1.0, ..default() }).with_children(|t| {
                     t.spawn(text("DIASTOLE", 46.0, IVORY, 12.0));
                     t.spawn(text(format!("VERSION {}", about::VERSION), 15.0, HONEY, 3.0));
-                    t.spawn((text(about::TAGLINE, 15.0, IVORY, 0.0), Node { margin: UiRect::top(px(8)), ..default() }));
+                    t.spawn((text(about::tagline(), 15.0, IVORY, 0.0), Node { margin: UiRect::top(px(8)), ..default() }));
                 });
                 head.spawn((ImageNode::new(art.picture("life")), Node { width: px(150), height: px(150), flex_shrink: 0.0, ..default() }));
             });
@@ -500,12 +501,13 @@ fn about_input(
     graphics: Option<Res<RenderAdapterInfo>>,
     window: Single<&Window>,
     pads: Query<&Name, With<Gamepad>>,
-    mut clipboard: ResMut<Clipboard>,
+    #[cfg(not(target_os = "ios"))] mut clipboard: ResMut<Clipboard>,
     mut told: Single<&mut Text, With<Told>>,
     mut menu: ResMut<Menu>,
     mut mouse: Mouse,
     mut sfx: MessageWriter<Sfx>,
     mut next: ResMut<NextState<Screen>>,
+    _main: NonSendMarker,
 ) {
     // The buttons lie side by side.
     let go = Controls { up: input.up || input.left, down: input.down || input.right, ..*input };
@@ -513,9 +515,13 @@ fn about_input(
         Some(1) => {
             let pads: Vec<String> = pads.iter().map(|n| n.to_string()).collect();
             let size = (window.physical_width(), window.physical_height());
-            let done = clipboard.set_text(about::report(graphics.as_deref(), size, &settings, &pads));
-            told.0 = if done.is_ok() { "Copied. Now paste it into your report." } else { "The clipboard would not take it." }.into();
-            sfx.write(Sfx(if done.is_ok() { "buy" } else { "deny" }));
+            let words = about::report(graphics.as_deref(), size, &settings, &pads);
+            #[cfg(target_os = "ios")]
+            let done = about::copy(&words);
+            #[cfg(not(target_os = "ios"))]
+            let done = clipboard.set_text(words).is_ok();
+            told.0 = if done { "Copied. Now paste it into your report." } else { "The clipboard would not take it." }.into();
+            sfx.write(Sfx(if done { "buy" } else { "deny" }));
         }
         Some(_) => next.set(Screen::Title),
         None if input.pause || input.back => next.set(Screen::Title),

@@ -371,7 +371,12 @@ fn shape_window(
 /// The interface is laid out for a window 900 points high and grows with it. On a phone that makes the texts of a flight too
 /// small to read. There are few of them, so they may be larger.
 fn scale_interface(window: Single<&Window>, screen: Res<State<Screen>>, fingers: Res<Fingers>, mut scale: ResMut<UiScale>) {
-    let larger = if fingers.on && matches!(screen.get(), Screen::Playing | Screen::Paused) { 1.9 } else { 1.0 };
+    let larger = match screen.get() {
+        Screen::Playing | Screen::Paused if fingers.on => 1.9,
+        // As much as fits, because what it says about privacy has to be readable.
+        Screen::About if fingers.on => 1.3,
+        _ => 1.0,
+    };
     let k = ((window.height() / 900.0).min(window.width() / 720.0) * larger).clamp(if fingers.on { 0.4 } else { 0.5 }, 3.0);
     if (scale.0 - k).abs() > 1e-3 {
         scale.0 = k;

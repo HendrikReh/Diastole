@@ -18,7 +18,7 @@ use crate::{
     design::REGIONS,
     play::Run,
     scene::{Painter, Stage},
-    settings::{Dial, Settings},
+    settings::{Dial, LOUDEST, Settings},
     touch::Fingers,
     ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, ORCHID, Panel, RUBY, Row, TEAL, clear, text},
 };
@@ -70,6 +70,8 @@ enum Page {
 #[derive(Resource, Default)]
 struct Desk {
     page: Page,
+    /// The player has a screen to touch, and `lines` leaves out what a phone has not.
+    touch: bool,
     /// Where the cursor is, see `walk`. The last place always leads back.
     at: usize,
     waiting: bool,
@@ -164,18 +166,33 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (work, furnish, show, dress, (live, play_along, liven)).chain().run_if(in_state(Screen::Settings)));
 }
 
-fn open(mut desk: ResMut<Desk>) {
-    *desk = Desk::default();
+fn open(mut desk: ResMut<Desk>, fingers: Res<Fingers>) {
+    *desk = Desk { touch: fingers.on, ..default() };
     desk.turn_to(Page::All, 0);
 }
 
-fn lines(s: &Settings) -> Vec<Line> {
+/// A phone has no window and no mouse, and neither keys nor controllers reach the game there: winit and gilrs do not know them on iOS.
+fn lines(s: &Settings, touch: bool) -> Vec<Line> {
     let door = |section, label, sign, value: &str, hint: &str, to| Line { section, label, sign, value: value.into(), hint: hint.into(), does: Does::Open(to) };
     let mut all: Vec<_> = s.rows().into_iter().enumerate().map(|(i, (section, label, value, hint))| Line { section, label, sign: SIGNS[i], value, hint, does: { let (dial, at) = s.dial(i); Does::Set(i, dial, at) } }).collect();
     let sound = all.iter().rposition(|l| l.section == "SOUND").map_or(0, |i| i + 1);
     all.insert(sound, door("SOUND", "ALL THE MUSIC", "sign_record", "LISTEN", "Every piece in the game, whenever you like.", Page::Music));
     all.push(door("CONTROLS", "KEYBOARD", "sign_keys", "CHANGE", "Choose your own keys.", Page::Keys));
     all.push(door("CONTROLS", "CONTROLLER", "sign_pad", s.layout().0, "Choose a layout, or your own buttons. Made for the PS5 controller.", Page::Pad));
+    if touch {
+        all.retain(|l| !["SCREEN", "KEYBOARD", "CONTROLLER"].contains(&l.label));
+        for l in &mut all {
+            match (l.label, &mut l.does) {
+                ("MUSIC", _) => l.hint = "Every region has its own.".into(),
+                // A finger cannot be switched off, so this scale begins at 1.
+                ("MOUSE SENSITIVITY", Does::Set(_, dial, at)) => {
+                    (*dial, *at) = (Dial::Scale { steps: LOUDEST as usize, none: false }, (*at).max(1));
+                    (l.label, l.sign, l.value, l.hint) = ("TOUCH SENSITIVITY", "sign_finger", at.to_string(), "How far the ship flies when your finger moves.".into());
+                }
+                _ => {}
+            }
+        }
+    }
     all
 }
 
@@ -184,9 +201,9 @@ fn group_of(line: &Line) -> usize {
 }
 
 /// How many places the cursor can be in.
-fn places(page: Page, s: &Settings) -> usize {
+fn places(page: Page, s: &Settings, touch: bool) -> usize {
     1 + match page {
-        Page::All => lines(s).len(),
+        Page::All => lines(s, touch).len(),
         Page::Keys => ACTIONS.len() + 1,
         Page::Pad => 1 + bindings::PAD_ACTIONS,
         Page::Music => audio::pieces().len(),
@@ -310,7 +327,7 @@ fn work(
         return;
     }
 
-    let last = places(desk.page, &settings) - 1;
+    let last = places(desk.page, &settings, desk.touch) - 1;
     let was = desk.at;
     desk.at = walk(desk.page, desk.at, last + 1, &input);
     if let Some((at, _)) = point {
@@ -322,7 +339,7 @@ fn work(
     if !clicks.pressed(MouseButton::Left) {
         *held = None;
     } else if clicks.just_pressed(MouseButton::Left) {
-        *held = grip.map(|g| g.0).filter(|at| desk.page == Page::All && matches!(lines(&settings)[*at].does, Does::Set(_, Dial::Scale { .. }, _)));
+        *held = grip.map(|g| g.0).filter(|at| desk.page == Page::All && matches!(lines(&settings, desk.touch)[*at].does, Does::Set(_, Dial::Scale { .. }, _)));
     }
     if let Some(at) = *held {
         desk.at = at;
@@ -339,7 +356,7 @@ fn work(
         match desk.page {
             Page::All => next.set(if run.is_some() { Screen::Paused } else { Screen::Title }),
             left => {
-                let at = lines(&settings).iter().position(|l| matches!(l.does, Does::Open(p) if p == left)).unwrap_or(0);
+                let at = lines(&settings, desk.touch).iter().position(|l| matches!(l.does, Does::Open(p) if p == left)).unwrap_or(0);
                 desk.turn_to(Page::All, at);
                 listening.0 = None;
             }
@@ -352,7 +369,7 @@ fn work(
     let (at, before) = (desk.at, *settings);
     let by = input.right as i32 - input.left as i32 + input.accept as i32;
     match desk.page {
-        Page::All => match &lines(&settings)[at].does {
+        Page::All => match &lines(&settings, desk.touch)[at].does {
             Does::Open(to) => {
                 if input.accept || click {
                     desk.turn_to(*to, 0);
@@ -394,6 +411,9 @@ fn work(
                 sfx.write(Sfx("nectar"));
             }
         }
+    }
+    if desk.touch && settings.mouse == 0 {
+        settings.mouse = 1;
     }
     if *settings != before {
         settings.save();
@@ -523,7 +543,7 @@ fn hue_of(action: usize) -> Color {
 fn live(time: Res<Time>, settings: Res<Settings>, pads: Query<&Gamepad>, listening: Res<Listening>, heard: Res<Heard>, mut desk: ResMut<Desk>, mut mats: ResMut<Assets<StandardMaterial>>, mut pieces: Query<(&Piece, &mut Transform), Without<Rest>>, mut limbs: Query<(&Limb, &Rest, &mut Transform)>) {
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     let ease = 1.0 - (-8.0 * dt).exp();
-    let here = if desk.page == Page::All { lines(&settings).get(desk.at).map(group_of) } else { None };
+    let here = if desk.page == Page::All { lines(&settings, desk.touch).get(desk.at).map(group_of) } else { None };
     for (i, lit) in desk.lit.iter_mut().enumerate() {
         *lit += ((here == Some(i)) as u8 as f32 - *lit) * ease;
     }
@@ -711,14 +731,14 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, listenin
     // The interface stops shrinking at some point, and then the gaps have to.
     let tall = window.height() / scale.0;
     let tight = tall < TIGHT;
-    let last = places(desk.page, &settings) - 1;
+    let last = places(desk.page, &settings, desk.touch) - 1;
     let (head, word) = match desk.page {
         Page::All => ("SETTINGS", "Four chambers of one heart."),
         Page::Keys => ("KEYBOARD", "The bright keys are yours."),
         Page::Pad => ("CONTROLLER", if pads.is_empty() { "Connect one, and it moves with your hands." } else { "It moves with your hands." }),
         Page::Music => ("ALL THE MUSIC", "Every piece in the game."),
     };
-    let lines = if desk.page == Page::All { lines(&settings) } else { vec![] };
+    let lines = if desk.page == Page::All { lines(&settings, desk.touch) } else { vec![] };
     let hint = if desk.waiting {
         match desk.page {
             Page::Keys => "Press the new key, or ESC to leave it.".into(),
@@ -1144,7 +1164,7 @@ mod tests {
     #[test]
     fn every_setting_and_every_page_has_a_line() {
         let s = Settings::default();
-        let lines = lines(&s);
+        let lines = lines(&s, false);
         let settings: Vec<_> = lines.iter().filter(|l| matches!(l.does, Does::Set(..))).map(|l| l.label).collect();
         assert_eq!(settings, s.rows().each_ref().map(|r| r.1));
         assert!(lines.iter().filter_map(|l| if let Does::Set(i, ..) = l.does { Some((i, l.label)) } else { None }).all(|(i, label)| s.rows()[i].1 == label));
@@ -1157,12 +1177,33 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_is_offered_only_what_it_has() {
+        let mut s = Settings::default();
+        s.mouse = 0;
+        let lines = lines(&s, true);
+        for l in &lines {
+            for word in ["WINDOW", "MOUSE", "KEY", "CONTROLLER", "ESC", "M SILENCES"] {
+                assert!(!l.label.contains(word) && !l.hint.to_uppercase().contains(word), "{} says {word}", l.label);
+            }
+        }
+        // Each line still changes its own setting, though the first one is gone.
+        for (line, row) in [("GRAPHICS", 1), ("MUSIC", 3), ("GOD MODE", 7), ("TOUCH SENSITIVITY", 8)] {
+            assert!(lines.iter().any(|l| l.label == line && matches!(l.does, Does::Set(r, ..) if r == row)), "{line}");
+        }
+        assert!(matches!(lines.last().unwrap().does, Does::Set(8, Dial::Scale { none: false, .. }, 1)), "a finger always flies");
+        let mut headings: Vec<_> = lines.iter().map(|l| l.section).collect();
+        headings.dedup();
+        assert_eq!(headings, GROUPS.map(|g| g.0), "each chamber keeps something");
+        assert_eq!(places(Page::All, &s, true), lines.len() + 1);
+    }
+
+    #[test]
     fn every_place_can_be_reached_and_left() {
         let s = Settings::default();
         let go = |up, down, left, right| Controls { up, down, left, right, ..default() };
         let ways = [go(true, false, false, false), go(false, true, false, false), go(false, false, true, false), go(false, false, false, true)];
         for page in [Page::All, Page::Keys, Page::Pad, Page::Music] {
-            let n = places(page, &s);
+            let n = places(page, &s, false);
             let mut seen = vec![0];
             let mut i = 0;
             while i < seen.len() {
@@ -1202,7 +1243,7 @@ mod tests {
         let window = world.spawn((Window::default(), PrimaryWindow)).id();
         let place = |x: f32, y: f32, w: f32| (ComputedNode { size: vec2(w, 40.0), ..default() }, UiGlobalTransform::from_translation(vec2(x, y)));
         // The volume of the music is the fourth line, and each of its steps is 20 wide. Above it, the two displays.
-        let music = lines(&Settings::default()).iter().position(|l| l.label == "MUSIC").unwrap();
+        let music = lines(&Settings::default(), false).iter().position(|l| l.label == "MUSIC").unwrap();
         world.spawn((Row(music), place(300.0, 100.0, 600.0)));
         (0..=10).for_each(|n| {
             world.spawn((Spot(music, n), place(110.0 + 20.0 * n as f32, 100.0, 20.0)));

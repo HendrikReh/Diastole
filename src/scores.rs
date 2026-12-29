@@ -354,7 +354,7 @@ fn type_name(
     }
 }
 
-fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad>, old: Query<Entity, With<Panel>>) {
+fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad>, fingers: Res<Fingers>, old: Query<Entity, With<Panel>>) {
     if !scores.dirty {
         return;
     }
@@ -367,7 +367,8 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
         Node { position_type: PositionType::Absolute, right: px(52), top: px(34), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: px(4), ..default() },
         children![
             (text("HIGH SCORES", 54.0, IVORY, 13.0), shade(3.0)),
-            (text(format!("<  {}  >", scores.world.words().name), 17.0, TEAL, 4.0), shade(1.0)),
+            // A tap leads back to the title, where the other world is chosen.
+            (text(if fingers.on { scores.world.words().name.into() } else { format!("<  {}  >", scores.world.words().name) }, 17.0, TEAL, 4.0), shade(1.0)),
             (text(scores.world.words().scores, 15.0, HONEY, 0.0), shade(1.0)),
         ],
     ));
@@ -433,7 +434,9 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
                 r.spawn((text(group(e.score), size + 2.0, if mine { TEAL } else { HONEY }, 1.0), shade(2.0)));
             });
     }
-    let hint = if scores.typing() {
+    let hint = if fingers.on && pads.is_empty() {
+        if scores.typing() { "TYPE YOUR NAME    TAP when done" } else { "TAP TO GO ON" }.to_string()
+    } else if scores.typing() {
         if pads.is_empty() { "TYPE YOUR NAME    ENTER done".to_string() } else { format!("UP AND DOWN letter    RIGHT next    LEFT back    {} done", bindings::button_name(GamepadButton::South, bindings::sony(pads.iter()))) }
     } else {
         "LEFT AND RIGHT the other world    ENTER, CLICK OR CROSS TO GO ON".into()

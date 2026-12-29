@@ -59,7 +59,8 @@ rm -f "$app"/*.png(N)
 xcrun actool $icons/Assets.xcassets --compile "$app" --app-icon AppIcon --platform $sdk --minimum-deployment-target $least \
   --target-device iphone --target-device ipad --output-partial-info-plist $icons/icons.plist --warnings --errors > $icons/actool.log || { cat $icons/actool.log; exit 1 }
 
-# What Xcode writes into every app about itself. The App Store looks there for the version of the SDK.
+# What Xcode writes into every app about itself. The App Store looks there for the version of the SDK. The game encrypts nothing. Without the
+# line that says so, Apple asks about it at every upload.
 sdk_version=$(xcrun --sdk $sdk --show-sdk-version) sdk_build=$(xcrun --sdk $sdk --show-sdk-build-version)
 xcode=($(xcodebuild -version | sed -nE 's/^(Xcode|Build version) //p'))
 xcode_number=$(printf '%d%d%d' ${${(s:.:)${:-$xcode[1].0.0}}[1,3]})
@@ -85,6 +86,7 @@ cat > "$app/Info.plist" <<P
   <key>DTSDKBuild</key><string>$sdk_build</string>
   <key>DTXcode</key><string>$xcode_number</string>
   <key>DTXcodeBuild</key><string>$xcode[2]</string>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>MinimumOSVersion</key><string>$least</string>
   <key>UIApplicationSceneManifest</key><dict>

@@ -14,8 +14,12 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   It runs in the simulator (`./tools/ios.sh sim`) and on a phone (`./tools/ios.sh device`). The menus are still small, and an iPhone 14
   draws 53 to 60 frames per second, depending on the region. When it gets hot, the game paints the world a little coarser and stays that
   fast, where it used to drop to 40. In pause, shop and settings it draws half the frames, to spare the battery.
+- **The iPhone version speaks of the iPhone.** Settings for windows, keys and controllers are gone there, the sensitivity is that of your
+  finger, hints say where to tap, and About names iOS and really copies the bug report.
 - **The iPhone version can be packed for the App Store.** `./tools/ios.sh store` does it. The game now starts the way iOS 27 asks for, tells Apple
   that it collects nothing, and has an icon that fills its square instead of a small one in a dark frame.
+- **What the game does with your data** now stands in the About dialog: it collects nothing, never goes online, and keeps scores and settings
+  on your device.
 - **A tool that measures the graphics chip**, for whoever works on the game. `tools/measure.py` flies variants of the game in turns and
   says how long the chip works on a frame in each of them. It reads the logs of an iPhone, too.
 - **A speed test on the iPhone**, also for whoever works on the game. `tools/phone.py` flies all thirteen regions on a connected phone and
