@@ -167,9 +167,10 @@ while the screen is locked. Take frame times from a run without it.
   Ask `Fingers::pointer` where the mouse is, not the window, and `Mouse::card` where a first tap should only show what a card is.
   With `--touch`, `--press 2:tap@437x258` taps at that point of the window. The log goes to the system on iOS: `xcrun simctl spawn booted log show --last 5m
   --info --predicate 'process == "Diastole"'`. `--quit-after` prints the frame times there but cannot end the app.
-- **The scene of iOS** is `src/stage.rs`. iOS 27 ends an app that does not start by scenes, and winit 0.30 does not know them, so the game puts
-  winit's window on the scene itself. No system may do that: Bevy waits with the next frame until iOS has drawn the window, and iOS draws
-  none without a scene, so the screen stays black for good. The window also has to move in hidden and without its controller, or the
+- **The scene of iOS** is `src/stage.rs`. iOS 27 ends an app that does not start by scenes, and winit 0.30 does not know them, so the game answers
+  in the place of UIKit when winit asks for its window, and makes it on the scene. No system may do that: Bevy waits with the next frame until
+  iOS has drawn the window, and iOS draws none without a scene, so the screen stays black for good. A window that moves in later, because iOS
+  has replaced the scene, does so hidden and without its controller. If something is wrong with either way, the
   buttons slide under the camera: the last `margins:` in the log then says 16 points instead of 47 on an iPhone 14. The first start after
   an installation and those in the simulator load more slowly and hide such faults, so start it several times on a phone after changes there.
   This file is only built for iOS, so `cargo clippy` on the Mac does not see it. Lint it with the Rust of rustup and a target folder of its own:

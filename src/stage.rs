@@ -2,16 +2,16 @@
 //!
 //! Since iOS 27 an app shows its windows on a scene, and one that knows no scenes is ended at its start. winit 0.30 does not know them: it makes
 //! a window that belongs to no scene, and nobody sees such a window. So the `Info.plist` of `tools/ios.sh` announces one scene, iOS
-//! connects it while the app starts, and here the window moves in. That is all winit leaves open, since iOS still sends the
+//! connects it while the app starts, and here winit's window is made on it. That is all winit leaves open, since iOS still sends the
 //! notifications it lives by. When winit brings scenes itself, this file and its three libraries can go.
 //!
 //! No system may do this. Bevy waits with the next frame until iOS has drawn the window, and iOS draws none without a scene. So as soon as
 //! a frame came before the window, which is every start but the first on an iPhone 14, the screen stayed black for good.
-use std::ptr::NonNull;
+use std::{ffi::CStr, mem::transmute, ptr::NonNull, sync::OnceLock};
 
 use bevy::{prelude::*, window::RawHandleWrapper, winit::WINIT_WINDOWS};
 use block2::RcBlock;
-use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+use objc2::{class, msg_send, rc::Retained, runtime::{AnyObject, Imp, Sel}, sel};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[link(name = "UIKit", kind = "framework")]
@@ -21,8 +21,22 @@ unsafe extern "C" {
     static UISceneWillConnectNotification: &'static AnyObject;
 }
 
+/// `initWithFrame:` as UIKit calls it.
+type Init = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, Rect) -> *mut AnyObject;
+
+/// A `CGRect`: x, y, width and height.
+#[repr(C)]
+struct Rect([f64; 4]);
+
+/// What UIKit itself does for `initWithFrame:` of a window.
+static PLAIN: OnceLock<Imp> = OnceLock::new();
+
+/// The class of winit's window, the only one that is made in another way here.
+const WINIT: &CStr = c"WinitUIWindow";
+
 pub fn plugin(app: &mut App) {
-    // Bevy makes the window when the app becomes active, and by then the scene is there.
+    make_on_scene();
+    // Bevy makes the window when the app becomes active, and by then the scene is there. If it was not, the window moves in later.
     app.add_observer(|_: On<Add<RawHandleWrapper>>| enter());
     // iOS may take the scene away while the app rests in the background, and connect another one later.
     let block = RcBlock::new(|_: NonNull<AnyObject>| enter());
@@ -31,6 +45,32 @@ pub fn plugin(app: &mut App) {
         let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
         let none = None::<&AnyObject>;
         let _: Retained<AnyObject> = msg_send![&center, addObserverForName: UISceneWillConnectNotification, object: none, queue: none, usingBlock: &*block];
+    }
+}
+
+/// winit asks for a window by its size alone, so this answers in the place of UIKit and names the scene, too. A window that was made without one
+/// can still move in, as `enter` does it, but then pictures of the screen lay on their side after 7 of 375 starts.
+fn make_on_scene() {
+    let [window, view] = [class!(UIWindow), class!(UIView)].map(|c| c.instance_method(sel!(initWithFrame:)));
+    // If windows ever lose the method of their own, this one belongs to every view, and must stay as it is.
+    let Some(method) = window.filter(|w| view.is_none_or(|v| !std::ptr::eq(*w, v))) else { return };
+    let _ = PLAIN.set(method.implementation());
+    // SAFETY: `init` takes and gives what the method does, and leaves all windows but winit's to UIKit.
+    unsafe { method.set_implementation(transmute::<Init, Imp>(init)) };
+}
+
+/// Makes a window: winit's on the scene, any other as ever.
+///
+/// # Safety
+/// Only for UIKit, in place of the method in `PLAIN`.
+unsafe extern "C-unwind" fn init(window: *mut AnyObject, sel: Sel, frame: Rect) -> *mut AnyObject {
+    // SAFETY: Windows are only made on the main thread, `window` is one that waits for its init, and `PLAIN` is set before this can be called.
+    unsafe {
+        if (*window).class().name() == WINIT && let Some(scene) = scene() {
+            info!("the window is made on its scene");
+            return msg_send![window, initWithWindowScene: &*scene];
+        }
+        transmute::<Imp, Init>(PLAIN.get().copied().unwrap())(window, sel, frame)
     }
 }
 
@@ -58,7 +98,7 @@ fn enter() {
         let _: () = msg_send![&window, setRootViewController: controller.as_deref()];
         let _: () = msg_send![&window, makeKeyAndVisible];
     }
-    info!("the window has its scene");
+    info!("the window has moved to its scene");
 }
 
 /// The scene on the phone's own screen, once iOS has connected it.
