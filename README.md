@@ -219,19 +219,22 @@ It needs what `tools/ios.sh device` needs: Xcode with an account, `rustup target
 Before you start it:
 
 1. Plug the iPhone in, unlock it, and set Auto-Lock to Never (Settings, Display & Brightness).
-2. Leave it alone until the script is done. The game starts once for every region, all in all for about twenty minutes after the build.
-3. The phone gets hot every few flights. The script then waits until it has cooled, about three to four minutes and never more than five.
-   If the phone is locked or somebody else flies on it, the script says so and waits, too.
+2. Leave it alone until the script is done. The game starts once for every region, all in all for about fifty minutes after the build.
+3. Most of that time the phone rests, three minutes before every flight, and longer if it is still warm then, but never more than ten. A
+   warm chip slows itself down, so without the rest a region would look slow only because of those before it. If the phone is locked or
+   somebody else flies on it, the script says so and waits, too.
 
 `--only l5,b6` flies only some regions: `l1` to `l7` are those of the living world, `b1` to `b6` those of the bionic one. `--installed`
 flies the build that is on the phone already. Ctrl-C stops a run and keeps the regions that are done.
 
 Open `dist/phone/index.html` for the results. It compares any two runs:
 
-- **Typical frame** is what the player gets. 60 frames a second need 16.7 ms. Heat moves this number by up to a sixth.
+- **Typical frame** is what the player gets. 60 frames a second need 16.7 ms.
 - **Its change** compares the fastest tenth of the frames, because heat moves the others more. Believe it from three percent on, but only
   between runs with about the same frames a second: a chip that never rests gets hot and slows down, and then that tenth takes longer, too.
-  Otherwise go by the frames a second. Only runs of the same phone and the same `--seconds` are offered for a comparison.
+  Otherwise go by the frames a second. Two runs of the same build, over three regions, differed by up to 2.4 percent here and by up to one
+  frame a second, so fly again when a change is not clearly above that. Only runs of the same phone and the same `--seconds` are offered
+  for a comparison. Runs from before the rest was built in can still be chosen, and the page says that heat may explain the difference.
 - **Frames a second** is what arrives on the screen. A region around 16.7 ms comes close to 60, but not all the way.
 - **How it looks** shows both runs at the same moment of the flight. Compare the land, because the autopilot flies differently every time.
 

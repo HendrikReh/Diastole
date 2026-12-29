@@ -82,7 +82,8 @@
   function offer() {
     const now = +$('now').value, alike = newest.filter(i => i !== now && runs[i].phone === runs[now].phone && runs[i].seconds === runs[now].seconds)
     $('before').replaceChildren(new Option('nothing', -1), ...alike.map(i => new Option(label(runs[i]), i)))
-    $('before').value = alike.find(i => i < now) ?? -1
+    // One with another rest can be chosen, too, but the page does not begin with it.
+    $('before').value = alike.find(i => i < now && runs[i].rest === runs[now].rest) ?? -1
   }
 
   function tip(at, title, rows) {
@@ -95,12 +96,12 @@
   function draw() {
     const now = runs[$('now').value], before = runs[$('before').value], old = Object.fromEntries((before?.flights ?? []).map(f => [f.key, f])), all = now.flights
     $('title').textContent = `Diastole on the ${now.phone}`
-    $('about').textContent = `iOS ${now.ios}, ${day(now)}. ${now.seconds} seconds of autopilot in every region. ` + (now.installed ? 'The build that was on the phone already.' : `Built from ${now.commit}${now.changed ? ' with changes that are not committed' : ''}.`) + (before && before.ios !== now.ios ? ` The other run was on iOS ${before.ios}, which may make a difference of its own.` : '')
+    $('about').textContent = `iOS ${now.ios}, ${day(now)}. ${now.seconds} seconds of autopilot in every region. ` + (now.installed ? 'The build that was on the phone already.' : `Built from ${now.commit}${now.changed ? ' with changes that are not committed' : ''}.`) + (before && before.ios !== now.ios ? ` The other run was on iOS ${before.ios}, which may make a difference of its own.` : '') + (before && before.rest !== now.rest ? ' The phone did not rest for the same time before the flights of both runs, so heat may explain a difference.' : '')
 
-    const smooth = all.filter(f => f.fps >= 58).length, worst = all.reduce((a, b) => b.gpu > a.gpu ? b : a), hot = all.filter(f => ['Serious', 'Critical'].includes(f.heat)).length, silent = all.filter(f => !f.heat).length
+    const smooth = all.filter(f => f.fps >= 58).length, worst = all.reduce((a, b) => b.gpu > a.gpu ? b : a), warm = all.filter(f => f.heat && f.heat !== 'Nominal').length, silent = all.filter(f => !f.heat).length
     // The rate can change while the time of the chip does not, when frames no longer wait for the display.
     const mean = list => (list.reduce((s, f) => s + f.fps, 0) / list.length).toFixed(0), was = f => old[f.key] ? `, was ${old[f.key].fps.toFixed(0)}` : ''
-    $('tiles').replaceChildren(...[[`${smooth} of ${all.length}`, 'regions run at 60 frames a second'], [mean(all), 'frames a second on average' + (all.every(f => old[f.key]) ? `, was ${mean(all.map(f => old[f.key]))}` : '')], [ms(worst.gpu), `slowest region: ${worst.title}`], [hot ? `${hot} of ${all.length}` : 'None', 'flights started on a hot phone' + (silent ? `, ${silent} unknown` : '')]].map(([b, t]) => { const d = el('div'); d.append(el('b', '', b), el('span', 'soft', t)); return d }))
+    $('tiles').replaceChildren(...[[`${smooth} of ${all.length}`, 'regions run at 60 frames a second'], [mean(all), 'frames a second on average' + (all.every(f => old[f.key]) ? `, was ${mean(all.map(f => old[f.key]))}` : '')], [ms(worst.gpu), `slowest region: ${worst.title}`], [warm ? `${warm} of ${all.length}` : 'None', 'flights started on a warm phone' + (silent ? `, ${silent} unknown` : '')]].map(([b, t]) => { const d = el('div'); d.append(el('b', '', b), el('span', 'soft', t)); return d }))
 
     const legend = [['bar', label(now)], ...(before ? [['tick', label(before)]] : [])].map(([c, t]) => { const s = el('span'); s.append(el('i', c), t); return s })
     $('legend').replaceChildren(...before ? legend : [])

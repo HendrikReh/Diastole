@@ -7,8 +7,8 @@ Builds the game and installs it with tools/ios.sh, then the autopilot flies. l1 
 those of the bionic one. --installed flies what is on the phone already. Every run is kept in dist/phone, and dist/phone/index.html
 compares any two of them, with pictures. --page only makes that page again.
 
-The iPhone has to be plugged in, unlocked and left alone, with Auto-Lock set to Never. It starts the game once for each region, which
-takes about twenty minutes: whenever it is hot the script waits for it to cool, because a hot chip slows itself down.
+The iPhone has to be plugged in, unlocked and left alone, with Auto-Lock set to Never. It starts the game once for each region and rests
+before each of them, because a warm chip slows itself down. All thirteen take about fifty minutes.
 PHONE names one of several iPhones. For variants on this Mac there is tools/measure.py.
 """
 import argparse, datetime, json, os, re, shutil, statistics, subprocess, sys, tempfile, time
@@ -26,8 +26,11 @@ SETTLE = 5
 HUD = {"OS_ACTIVITY_DT_MODE": "YES", "MTL_HUD_ENABLED": "1", "MTL_HUD_LOG_ENABLED": "1", "MTL_HUD_OPACITY": "0"}
 # Apple's names for how hot the phone is, from cool to hot.
 HEAT = ["Nominal", "Fair", "Serious", "Critical"]
-# Longest wait for a cooler phone before a flight, in seconds. After that it flies hot, and the page says so.
-PATIENCE = 300
+# Every flight starts after the same rest, in seconds. Right after a flight the phone still calls itself cool, and the next one was slower
+# by up to 13 frames a second.
+REST = 180
+# Longest rest, if the phone is still warm after that. Then it flies warm, and the page says so.
+PATIENCE = 600
 
 
 def regions():
@@ -84,11 +87,14 @@ def busy(phone):
     return False
 
 
-def rest(phone):
-    """Ends the game if it still runs on the phone. Even its title screen keeps the chip warm."""
+def quit_game(phone):
+    """Ends the game if it still runs on the phone, and says whether it did. Even its title screen keeps the chip warm."""
+    ran = False
     for p in ask("device", "info", "processes", "--device", phone["id"]).get("runningProcesses", []):
         if p.get("executable", "").endswith("Diastole.app/Diastole"):
             run("xcrun", "devicectl", "device", "process", "terminate", "--device", phone["id"], "--pid", str(p["processIdentifier"]), "--kill")
+            ran = True
+    return ran
 
 
 def heat(phone):
@@ -111,20 +117,28 @@ def obstacle(phone):
 
 
 def ready(phone, cool=True):
-    """Waits until the phone is unlocked and free, and not hot either if `cool`. Returns its heat, or None if it does not say."""
+    """Waits until the phone is unlocked and free, and has rested if `cool`. Returns its heat, or None if it does not say."""
     said, since, silent, now = None, None, 0, None
     while True:
         why = obstacle(phone)
         if not why and cool:
-            rest(phone)
-            now = heat(phone)
-            since, silent = since or time.time(), silent + (now is None)
-            # Reading the heat takes some seconds, in which somebody else may have started.
-            why = obstacle(phone)
-            if not why and now is None and silent < 3:
-                why = "does not say how hot it is, asking again"
-            elif not why and now in HEAT[2:] and time.time() - since < PATIENCE:
-                why = "is hot, waiting for it to cool"
+            # A game that somebody started by hand warms the phone, too.
+            if (since is None or time.time() - since >= REST) and (quit_game(phone) or since is None):
+                since = time.time()
+            if time.time() - since < REST:
+                why = f"rests for {REST // 60} minutes"
+            else:
+                now = heat(phone)
+                silent += now is None
+                # Reading the heat takes some seconds, in which somebody else may have started.
+                why = obstacle(phone)
+                if not why and now is None and silent < 3:
+                    why = "does not say how hot it is, asking again"
+                elif not why and now in HEAT[1:] and time.time() - since < PATIENCE:
+                    why = "is still warm, waiting for it to cool"
+        # Whoever else flies warms it as well, so the rest begins anew.
+        if why and why.startswith("is busy"):
+            since = None
         if not why:
             return now
         if why != said:
@@ -214,8 +228,8 @@ def runs():
 
 
 def alike(a, b):
-    """Whether two runs can be compared: the same phone, and the same part of the flight."""
-    return a["phone"] == b["phone"] and a["seconds"] == b["seconds"]
+    """Whether two runs can be compared: the same phone, the same part of the flight and the same rest before it."""
+    return a["phone"] == b["phone"] and a["seconds"] == b["seconds"] and a.get("rest") == b.get("rest")
 
 
 def page():
@@ -268,11 +282,12 @@ def main():
     now = datetime.datetime.now()
     folder = f"{RUNS}/{now:%Y-%m-%d-%H%M%S}"
     os.makedirs(folder)
-    record = {"name": want.name, "when": now.isoformat(timespec="minutes"), "phone": phone["model"], "ios": phone["ios"], "seconds": want.seconds, "commit": commit, "changed": changed, "installed": want.installed, "flights": []}
+    record = {"name": want.name, "when": now.isoformat(timespec="minutes"), "phone": phone["model"], "ios": phone["ios"], "seconds": want.seconds, "rest": REST, "commit": commit, "changed": changed, "installed": want.installed, "flights": []}
+    flown = [r for r in every if not only or r["key"] in only]
+    # The flight, its picture and reading the heat take three quarters of a minute.
+    print(f"{len(flown)} regions, about {len(flown) * (REST + 45) / 60:.0f} minutes, most of them to let the iPhone cool", flush=True)
     try:
-        for region in every:
-            if only and region["key"] not in only:
-                continue
+        for region in flown:
             for _ in range(3):
                 warm = ready(phone)
                 if flight := fly(phone, region, want.seconds, folder):
