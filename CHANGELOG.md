@@ -39,6 +39,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   the ground below.
 - **Blood looks liquid.** In high graphics the liquids of The Red Mains and The Cradles showed the joints and edges of the ground below them.
   They have waves of their own now.
+- **Quit always quits.** Now and then the game froze after Quit in the menu, and only Force Quit got rid of it.
 
 ## [0.3.0] - 2026-12-28
 

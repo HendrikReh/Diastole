@@ -44,7 +44,7 @@ use bevy::{
         view::screenshot::{Screenshot, save_to_disk},
     },
     time::TimeUpdateStrategy,
-    window::{PresentMode, ScreenEdge, WindowOccluded},
+    window::{PresentMode, RawHandleWrapper, ScreenEdge, WindowOccluded},
 };
 
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -253,6 +253,9 @@ fn main() -> AppExit {
         // Every frame counts as a thirtieth of a second, however long saving it takes.
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 30.0)));
     }
+    if cfg!(target_os = "macos") {
+        app.add_observer(keep_window);
+    }
     let mut resolution = settings::resolution(size);
     if opts.touch {
         // Two pixels a point, whatever this display does, so that `--size 1748x804` has the points of an iPhone.
@@ -302,6 +305,14 @@ fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, 
     c.dt = dt * c.scale;
     c.t += c.dt;
     c.t_real += dt;
+}
+
+/// Only the main thread of a Mac can close a window. When the game ends, that thread waits for the render thread, and if that one was the last to
+/// hold the window, it waited for the main thread in turn: now and then the game never ended. So the window stays held, and goes with the program.
+fn keep_window(window: On<Add<RawHandleWrapper>>, handles: Query<&RawHandleWrapper>) {
+    if let Ok(handle) = handles.get(window.entity) {
+        std::mem::forget(handle.clone());
+    }
 }
 
 /// How many of the window's pixels a phone paints the world with, along each side. That is two for a point instead of three.
