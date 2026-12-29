@@ -131,6 +131,9 @@ while the screen is locked. Take frame times from a run without it.
   in `src/burst.rs` are `FITTINGS`, `ENGINES` and `HALLS`. Code asks for a region by its name in `src/design.rs`, such as
   `TRENCH`, never by number. The order may change. The high scores keep a number of their own for each region (`PLACE` and
   `MACHINE_PLACE` in `src/scores.rs`), and a new region takes the next free one.
+- **Land casts shadows only where they show**: `relief` in its `Look`. Without them The High Ridge looks flat, and in most regions nobody can
+  tell. Compare pictures of both before you choose. `NotShadowCaster` on a model does nothing, because Bevy asks the meshes inside it.
+  `Propagate(NotShadowCaster)` passes it on.
 - **Bosses hide their weak points.** Small enemies and guns wear a lamp in a collar (`nectary` in `tools/make_models.py`, `port` in
   `tools/make_bionic.py`) as a sign to shoot there. The cores of bosses look like the rest of the boss and only have a thin crack of
   light (`seam`, `gap`). A hit tells the player: `Armored` parts throw shots off, all others flash.

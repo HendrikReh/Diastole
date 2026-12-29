@@ -4,6 +4,7 @@ use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
 
 use bevy::{
     anti_alias::smaa::Smaa,
+    app::{HierarchyPropagatePlugin, Propagate},
     camera::Hdr,
     core_pipeline::{prepass::{DepthPrepass, NormalPrepass}, tonemapping::Tonemapping},
     light::{
@@ -74,6 +75,8 @@ struct Look {
     lux: f32,
     sky: f32,
     land: &'static str,
+    /// Whether the land casts shadows, on itself and on what stands there. Off where nobody can see them.
+    relief: bool,
     liquid: Liquid,
     /// Model, how many, depth, and scale range.
     props: &'static [(&'static str, usize, f32, (f32, f32))],
@@ -98,6 +101,7 @@ fn look(theme: Theme) -> Look {
             lux: 13500.0,
             sky: 1000.0,
             land: "land_jungle",
+            relief: false,
             liquid: Liquid::Water,
             props: &[("bg_palm", 7, -8.5, (0.8, 1.15)), ("bg_fern", 9, -13.0, (0.55, 0.95)), ("bg_root", 5, -15.0, (0.8, 1.1)), ("bg_vine", 4, -7.0, (0.8, 1.0))],
             clouds: 3,
@@ -112,6 +116,7 @@ fn look(theme: Theme) -> Look {
             lux: 8000.0,
             sky: 1000.0,
             land: "land_swamp",
+            relief: false,
             liquid: Liquid::Bog,
             props: &[("bg_lily", 11, -16.2, (0.6, 1.0)), ("bg_caps", 7, -12.0, (0.6, 1.0)), ("bg_root", 7, -14.0, (0.8, 1.2)), ("bg_vine", 4, -7.0, (0.8, 1.0))],
             clouds: 9,
@@ -126,6 +131,7 @@ fn look(theme: Theme) -> Look {
             lux: 13500.0,
             sky: 1000.0,
             land: "land_water",
+            relief: false,
             liquid: Liquid::Reef,
             props: &[("bg_coral", 9, -17.5, (0.8, 1.3)), ("bg_weed", 8, -17.5, (0.7, 1.1)), ("bg_lily", 4, -13.6, (0.6, 0.9))],
             clouds: 3,
@@ -140,6 +146,7 @@ fn look(theme: Theme) -> Look {
             lux: 14500.0,
             sky: 1000.0,
             land: "land_desert",
+            relief: false,
             liquid: Liquid::None,
             props: &[
                 ("bones_hunter", 1, -13.2, (1.0, 1.1)), ("bones_flyer", 1, -14.2, (0.95, 1.05)), ("bones_longneck", 1, -13.4, (0.95, 1.05)),
@@ -159,6 +166,7 @@ fn look(theme: Theme) -> Look {
             lux: 15500.0,
             sky: 1000.0,
             land: "land_mountain",
+            relief: true,
             liquid: Liquid::None,
             props: &[("bg_pines", 11, -14.5, (0.6, 1.05))],
             clouds: 12,
@@ -174,6 +182,7 @@ fn look(theme: Theme) -> Look {
             lux: 160.0,
             sky: 30.0,
             land: "land_trench",
+            relief: false,
             liquid: Liquid::None,
             props: &[("bg_smoker", 7, -16.4, (0.7, 1.15)), ("bg_worms", 9, -15.6, (0.6, 1.0)), ("bg_sunken", 1, -14.6, (0.95, 1.05)), ("bg_weed", 4, -17.0, (0.6, 0.9))],
             clouds: 4,
@@ -188,6 +197,7 @@ fn look(theme: Theme) -> Look {
             lux: 9500.0,
             sky: 1000.0,
             land: "land_lava",
+            relief: false,
             liquid: Liquid::Magma,
             props: &[("bg_vent", 7, -16.0, (0.7, 1.2)), ("bg_lobe", 6, -13.5, (0.7, 1.1)), ("bg_skull", 1, -14.0, (0.8, 1.0))],
             clouds: 9,
@@ -209,6 +219,7 @@ fn machine_look(region: usize) -> Look {
             lux: 9500.0,
             sky: 1000.0,
             land: "land_skin",
+            relief: true,
             liquid: Liquid::None,
             props: &[("bg_graft", 5, -15.0, (0.85, 1.15)), ("bg_vents", 8, -15.6, (0.7, 1.1)), ("bg_trunk", 4, -14.6, (0.8, 1.1))],
             clouds: 5,
@@ -223,6 +234,7 @@ fn machine_look(region: usize) -> Look {
             lux: 9000.0,
             sky: 1000.0,
             land: "land_mains",
+            relief: true,
             liquid: Liquid::Serum,
             props: &[("bg_pipes", 8, -14.0, (0.8, 1.15)), ("bg_sluice", 5, -14.8, (0.7, 1.0)), ("bg_trunk", 3, -14.6, (0.8, 1.1))],
             clouds: 5,
@@ -237,6 +249,7 @@ fn machine_look(region: usize) -> Look {
             lux: 8500.0,
             sky: 1000.0,
             land: "land_cradle",
+            relief: false,
             liquid: Liquid::Serum,
             props: &[("bg_vat", 9, -14.8, (0.7, 1.05)), ("bg_racks", 6, -15.0, (0.8, 1.1)), ("bg_graft", 2, -14.8, (0.8, 1.0))],
             clouds: 6,
@@ -251,6 +264,7 @@ fn machine_look(region: usize) -> Look {
             lux: 10500.0,
             sky: 1000.0,
             land: "land_works",
+            relief: false,
             liquid: Liquid::Magma,
             props: &[("bg_crucible", 7, -14.8, (0.75, 1.1)), ("bg_press", 5, -14.4, (0.8, 1.1)), ("bones_hunter", 1, -13.4, (0.9, 1.0)), ("bones_horned", 1, -13.4, (0.9, 1.0))],
             clouds: 8,
@@ -265,6 +279,7 @@ fn machine_look(region: usize) -> Look {
             lux: 5600.0,
             sky: 1000.0,
             land: "land_mind",
+            relief: true,
             liquid: Liquid::None,
             props: &[("bg_ganglion", 9, -14.8, (0.7, 1.1)), ("bg_spire", 6, -14.4, (0.8, 1.15))],
             clouds: 7,
@@ -279,6 +294,7 @@ fn machine_look(region: usize) -> Look {
             lux: 11500.0,
             sky: 1000.0,
             land: "land_engine",
+            relief: false,
             liquid: Liquid::None,
             props: &[("bg_gears", 9, -15.0, (0.7, 1.2)), ("bg_pistons", 7, -14.8, (0.8, 1.1)), ("bg_lobe", 3, -13.8, (0.7, 1.0))],
             clouds: 5,
@@ -307,6 +323,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(quality)
         .init_resource::<Shake>()
         .init_resource::<Theme>()
+        .add_plugins(HierarchyPropagatePlugin::<NotShadowCaster>::new(PostUpdate))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -431,21 +448,30 @@ struct Drift {
 #[derive(Component)]
 struct Backdrop;
 
+/// The ground: strips that join seamlessly, all moving at one speed with
+/// everything that stands on them.
+const STRIPS: usize = 3;
+
+fn strip(commands: &mut Commands, look: &Look, model: WorldAssetRoot, i: usize) -> Entity {
+    const LENGTH: f32 = 32.0;
+    let mut strip = commands.spawn((
+        Backdrop,
+        model,
+        Transform::from_xyz(0.0, (i as f32 - 1.0) * LENGTH, GROUND),
+        Drift { rate: 1.0, span: LENGTH * STRIPS as f32, scatter: false },
+    ));
+    if !look.relief {
+        // Bevy asks the meshes for this and not the model they belong to, so it has to be passed on.
+        strip.insert(Propagate(NotShadowCaster));
+    }
+    strip.id()
+}
+
 fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, theme: Theme) {
     let look = look(theme);
     let mut rng = fastrand::Rng::with_seed(40 + theme.1 as u64 + if theme.0 == World::Bionic { 50 } else { 0 });
-    // The ground: strips that join seamlessly, all moving at one speed with
-    // everything that stands on them.
-    const STRIPS: usize = 3;
-    const LENGTH: f32 = 32.0;
     for i in 0..STRIPS {
-        commands.spawn((
-            Backdrop,
-            NotShadowCaster,
-            art.model(look.land),
-            Transform::from_xyz(0.0, (i as f32 - 1.0) * LENGTH, GROUND),
-            Drift { rate: 1.0, span: LENGTH * STRIPS as f32, scatter: false },
-        ));
+        strip(commands, &look, art.model(look.land), i);
     }
     let level = match look.liquid {
         Liquid::None => None,
@@ -859,5 +885,21 @@ mod tests {
         world.insert_resource(Quality::Fast);
         world.run_system_once(apply_quality).unwrap();
         assert_eq!(parts(&world), fast);
+    }
+
+    /// The mark against shadows once sat on the model alone, where it did nothing.
+    #[test]
+    fn only_land_with_relief_casts_shadows() {
+        let mut app = App::new();
+        app.init_resource::<Settings>().init_resource::<Clock>().init_resource::<Time>().add_plugins(plugin);
+        for theme in [World::Living, World::Bionic].into_iter().flat_map(|w| (0..w.regions()).map(move |r| Theme(w, r))) {
+            let look = look(theme);
+            let strip = strip(&mut app.world_mut().commands(), &look, WorldAssetRoot::default(), 0);
+            app.world_mut().flush();
+            let root = app.world_mut().spawn(ChildOf(strip)).id();
+            let mesh = app.world_mut().spawn((Mesh3d::default(), ChildOf(root))).id();
+            app.world_mut().run_schedule(PostUpdate);
+            assert_eq!(app.world().entity(mesh).contains::<NotShadowCaster>(), !look.relief, "{}", look.land);
+        }
     }
 }
