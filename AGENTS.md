@@ -175,6 +175,10 @@ while the screen is locked. Take frame times from a run without it.
   stay for one refresh, two, one, two in the log of the phone. That camera cannot clear, so whatever it shows has to fill it. `--shots` takes
   the usual way, so look at `--touch` without it, or at the phone, after changes there. Judge by frames per second: the time of the chip
   does not show whether a frame had to wait.
+- **What covers much of the picture has to be cheap on a phone.** Bevy lights every pixel of a material with `diffuse_transmission` twice, from
+  the front and from behind, however little shines through. Leaves, corals and skin have it, so every region full of them was slow. `load` in
+  `src/art.rs` leaves it out with `Fingers::on`, and gives the reef a sea of its own (`src/sea.rs`). To compare pictures with those of the
+  phone, mind that a Mac starts in high graphics and a phone in fast ones.
 - **A run on the phone** is a folder in `dist/phone` with a `run.json`, a picture and a log for each region. `tools/phone.html` is the page
   around them: the script puts all runs in as data, and `python3 tools/phone.py --page` does only that, to try out changes to the page.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus

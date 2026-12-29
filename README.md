@@ -156,6 +156,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `src/setup.rs` | The settings screen with its four pages |
 | `src/gift.rs` | The three gifts after a boss |
 | `src/touch.rs` | Fingers on an iPhone, and the buttons drawn for them |
+| `src/sea.rs`, `src/sea.wesl` | The sea above The Reef on an iPhone, cheaper to draw than that on a Mac |
 | `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |

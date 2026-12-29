@@ -17,7 +17,7 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, scene::Theme, shield::Membrane, world::{self, BIONIC_LANDS, World}};
+use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, shield::Membrane, touch::Fingers, world::{self, BIONIC_LANDS, World}};
 
 const MODELS: [&str; 141] = [
     "samara", "seed_dandelion", "seed_burr", "seed_coconut", "seed_hook", "nursery", "clod", "regrowth", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -100,6 +100,10 @@ const DEPTHS: [(&str, &str, &str); 5] =
 /// The light of each region of the bionic world on what flies there and is to be dodged. It is paler than `accent`, to be seen on its own ground.
 const SPARKS: [[f32; 3]; BIONIC_LANDS.len()] = [[0.55, 1.0, 0.10], [1.0, 0.52, 0.46], [0.52, 1.0, 0.92], [1.0, 0.76, 0.32], [0.90, 0.72, 1.0], [0.78, 0.92, 1.0]];
 
+/// The sea above the reef, and the net of light on it.
+const SEA: Color = Color::srgba(0.0, 0.50, 0.66, 0.60);
+const GLINT: f32 = 2.6;
+
 /// Emissive palette. Amber is yours, ruby and violet are theirs. Signal belongs to the bionic world and changes with its regions.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Glow {
@@ -145,6 +149,8 @@ pub struct Art {
     /// Scrolling liquids: clear water, bog water and molten rock.
     pub water: Handle<StandardMaterial>,
     pub reef: Handle<StandardMaterial>,
+    /// The same sea in a cheaper way, on a phone.
+    pub sea: Option<Handle<Sea>>,
     pub bog: Handle<StandardMaterial>,
     pub magma: Handle<StandardMaterial>,
     /// What runs in the channels of the bionic world, in the colour of the region.
@@ -234,10 +240,12 @@ pub fn plugin(app: &mut App) {
 fn load(
     mut commands: Commands,
     server: Res<AssetServer>,
+    fingers: Res<Fingers>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut skins: ResMut<Assets<Membrane>>,
     mut lights: ResMut<Assets<Corona>>,
     mut paints: ResMut<Assets<Paint>>,
+    mut seas: ResMut<Assets<Sea>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -276,7 +284,8 @@ fn load(
                 metallic: 1.0,
                 // Wet skin is a smoother surface, not a varnish on top of it.
                 perceptual_roughness: 1.0 - 0.45 * wet,
-                diffuse_transmission: sheer,
+                // Light from behind is worked out for every pixel, however little shines through. That took a phone a twelfth of each frame.
+                diffuse_transmission: if fingers.on { 0.0 } else { sheer },
                 emissive: if lit { LinearRgba::rgb(3.6, 3.6, 3.6) } else { LinearRgba::BLACK },
                 emissive_texture: lit.then(|| texture(format!("textures/{name}_e.png"), true)),
                 ..default()
@@ -344,14 +353,15 @@ fn load(
             .collect(),
         pictures,
         water: liquid(&mut mats, Color::srgba(0.05, 0.42, 0.44, 0.55)),
+        sea: fingers.on.then(|| seas.add(Sea { swell: Swell { tint: SEA.into(), shift: Vec2::ZERO, scale: 3.0, glint: GLINT }, net: caustic.clone() })),
         reef: {
-            let sea = liquid(&mut mats, Color::srgba(0.0, 0.50, 0.66, 0.60));
+            let sea = liquid(&mut mats, SEA);
             if let Some(mut m) = mats.get_mut(&sea) {
                 // Sun glare on the ripples would drown the colour; the light net carries it instead.
                 m.normal_map_texture = None;
                 m.base_color_texture = None;
                 m.reflectance = 0.1;
-                m.emissive = LinearRgba::rgb(2.6, 2.6, 2.6);
+                m.emissive = LinearRgba::rgb(GLINT, GLINT, GLINT);
                 m.emissive_texture = Some(caustic);
             }
             sea

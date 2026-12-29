@@ -27,6 +27,7 @@ use crate::{
     art::{Art, Flap, Glow, Pulse, Spin, Sway},
     design::{DESERT, HALF_H, HALF_W, JUNGLE, REEF, RIDGE, SWAMP, TRENCH},
     play::{Player, Run},
+    sea::Sea,
     settings::{Graphics, Settings},
     touch::Fingers,
     world::World,
@@ -455,7 +456,11 @@ fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>,
         match plane {
             Ok(mesh) => {
                 // Shadows belong on the bed, not on the surface.
-                commands.spawn((Backdrop, NotShadowCaster, NotShadowReceiver, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat), Transform::from_xyz(0.0, 0.0, GROUND + level)));
+                let mut sheet = commands.spawn((Backdrop, NotShadowCaster, NotShadowReceiver, Mesh3d(meshes.add(mesh)), Transform::from_xyz(0.0, 0.0, GROUND + level)));
+                match &art.sea {
+                    Some(sea) if look.liquid == Liquid::Reef => sheet.insert(MeshMaterial3d(sea.clone())),
+                    _ => sheet.insert(MeshMaterial3d(mat)),
+                };
             }
             Err(e) => warn!("no tangents for the water plane: {e}"),
         }
@@ -602,7 +607,7 @@ fn drift(clock: Res<Clock>, run: Option<Res<Run>>, mut q: Query<(&mut Transform,
 }
 
 /// Slides the liquids' ripples along with the land, plus a current of their own.
-fn flow(clock: Res<Clock>, run: Option<Res<Run>>, art: Res<Art>, theme: Res<Theme>, mut mats: ResMut<Assets<StandardMaterial>>, mut at: Local<f32>) {
+fn flow(clock: Res<Clock>, run: Option<Res<Run>>, art: Res<Art>, theme: Res<Theme>, mut mats: ResMut<Assets<StandardMaterial>>, mut seas: ResMut<Assets<Sea>>, mut at: Local<f32>) {
     let (mat, scale) = match look(*theme).liquid {
         Liquid::None => return,
         Liquid::Water => (&art.water, 3.0),
@@ -614,8 +619,13 @@ fn flow(clock: Res<Clock>, run: Option<Res<Run>>, art: Res<Art>, theme: Res<Them
     // The plane is 80 units across and its texture repeats `scale` times.
     *at = (*at + run.map_or(1.6, |r| r.scroll_speed.max(1.4)) * clock.dt * scale / 80.0).fract();
     let sway = 0.05 * (clock.t * 0.4).sin();
-    if let Some(mut m) = mats.get_mut(mat) {
-        m.uv_transform = Affine2::from_scale_angle_translation(Vec2::splat(scale), 0.0, vec2(sway, -*at));
+    let shift = vec2(sway, -*at);
+    if *mat == art.reef && let Some(sea) = &art.sea {
+        if let Some(mut s) = seas.get_mut(sea) {
+            s.swell.shift = shift;
+        }
+    } else if let Some(mut m) = mats.get_mut(mat) {
+        m.uv_transform = Affine2::from_scale_angle_translation(Vec2::splat(scale), 0.0, shift);
     }
 }
 
