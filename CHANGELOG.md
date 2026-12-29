@@ -42,6 +42,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - **Blood looks liquid.** In high graphics the liquids of The Red Mains and The Cradles showed the joints and edges of the ground below them.
   They have waves of their own now.
 - **Quit always quits.** Now and then the game froze after Quit in the menu, and only Force Quit got rid of it.
+- **`--demo` leaves your settings alone.** Whoever changed something in such a run, by F2 or in a menu, lost their own keys, volumes and
+  the rest, because the defaults were saved over them.
 
 ## [0.3.0] - 2026-12-28
 

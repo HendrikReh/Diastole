@@ -60,11 +60,13 @@ pub struct Settings {
     pub pad: Pad,
     /// The buttons the player last chose one by one. They stay on offer next to the ready-made layouts.
     pub own: Option<Pad>,
+    /// Whether changes go into the player's file. `--demo` never read it, and would write the defaults over it.
+    keep: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { world: World::default(), ship: Seed::default(), display: Display::default(), graphics: Graphics::default(), fps: false, music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None }
+        Self { world: World::default(), ship: Seed::default(), display: Display::default(), graphics: Graphics::default(), fps: false, music: 8, sound: 8, voice: 8, speed: 100, god: false, mouse: 5, keys: bindings::default_keys(), pad: bindings::default_pad(), own: None, keep: false }
     }
 }
 
@@ -285,11 +287,19 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        file("settings.txt").and_then(|p| std::fs::read_to_string(p).ok()).map_or_else(Self::default, |t| Self::read(&t))
+        let text = file("settings.txt").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        Self { keep: true, ..Self::read(&text) }
     }
 
     pub fn save(&self) {
-        keep("settings.txt", &self.write());
+        if let Some(text) = self.kept() {
+            keep("settings.txt", &text);
+        }
+    }
+
+    /// What goes into the player's file, if anything.
+    fn kept(&self) -> Option<String> {
+        self.keep.then(|| self.write())
     }
 }
 
@@ -390,6 +400,12 @@ mod tests {
         s.pad.rotate_left(1);
         s.keep_own();
         assert_eq!(Settings::read(&s.write()), s);
+    }
+
+    #[test]
+    fn a_demo_leaves_the_file_of_the_player_alone() {
+        assert_eq!(Settings::default().kept(), None, "--demo starts from these, and F2 or a menu would write them over it");
+        assert!(Settings::load().kept().is_some(), "all other changes are kept");
     }
 
     #[test]
