@@ -22,6 +22,7 @@ mod scene;
 mod scores;
 mod sea;
 mod seed;
+mod serum;
 mod settings;
 mod setup;
 mod shield;
@@ -279,7 +280,7 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .init_state::<Screen>()
         .init_resource::<Clock>()
-        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, (nerve::plugin, sea::plugin), ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
+        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, (nerve::plugin, sea::plugin, serum::plugin), ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
         .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin, touch::plugin, handover::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))

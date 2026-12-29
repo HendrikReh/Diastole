@@ -28,6 +28,7 @@ use crate::{
     design::{DESERT, HALF_H, HALF_W, JUNGLE, REEF, RIDGE, SWAMP, TRENCH},
     play::{Player, Run},
     sea::Sea,
+    serum::Serum,
     settings::{Graphics, Settings},
     touch::Fingers,
     world::World,
@@ -446,23 +447,27 @@ fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>,
             Drift { rate: 1.0, span: LENGTH * STRIPS as f32, scatter: false },
         ));
     }
-    let surface = match look.liquid {
+    let level = match look.liquid {
         Liquid::None => None,
-        Liquid::Water => Some((art.water.clone(), -0.35)),
-        Liquid::Reef => Some((art.reef.clone(), 3.2)),
-        Liquid::Bog => Some((art.bog.clone(), 0.15)),
-        Liquid::Magma => Some((art.magma.clone(), 0.0)),
-        Liquid::Serum => Some((art.serum.clone(), 0.0)),
+        Liquid::Water => Some(-0.35),
+        Liquid::Reef => Some(3.2),
+        Liquid::Bog => Some(0.15),
+        Liquid::Magma | Liquid::Serum => Some(0.0),
     };
-    if let Some((mat, level)) = surface {
+    if let Some(level) = level {
         let plane = Plane3d::new(Vec3::Z, vec2(48.0, 40.0)).mesh().build().with_generated_tangents();
         match plane {
             Ok(mesh) => {
                 // Shadows belong on the bed, not on the surface.
                 let mut sheet = commands.spawn((Backdrop, NotShadowCaster, NotShadowReceiver, Mesh3d(meshes.add(mesh)), Transform::from_xyz(0.0, 0.0, GROUND + level)));
-                match &art.sea {
-                    Some(sea) if look.liquid == Liquid::Reef => sheet.insert(MeshMaterial3d(sea.clone())),
-                    _ => sheet.insert(MeshMaterial3d(mat)),
+                match (look.liquid, &art.sea) {
+                    (Liquid::None, _) => &mut sheet,
+                    (Liquid::Water, _) => sheet.insert(MeshMaterial3d(art.water.clone())),
+                    (Liquid::Reef, Some(sea)) => sheet.insert(MeshMaterial3d(sea.clone())),
+                    (Liquid::Reef, None) => sheet.insert(MeshMaterial3d(art.reef.clone())),
+                    (Liquid::Bog, _) => sheet.insert(MeshMaterial3d(art.bog.clone())),
+                    (Liquid::Magma, _) => sheet.insert(MeshMaterial3d(art.magma.clone())),
+                    (Liquid::Serum, _) => sheet.insert(MeshMaterial3d(art.serum.clone())),
                 };
             }
             Err(e) => warn!("no tangents for the water plane: {e}"),
@@ -532,6 +537,7 @@ fn retheme(
     cam: Single<(Entity, &mut DistanceFog), With<Camera3d>>,
     mut clear: ResMut<ClearColor>,
     mut mats: ResMut<Assets<StandardMaterial>>,
+    mut serums: ResMut<Assets<Serum>>,
     mut worn: Local<Option<Theme>>,
 ) {
     if *worn == Some(*theme) {
@@ -545,7 +551,7 @@ fn retheme(
         commands.entity(cam).insert(GeneratedEnvironmentMapLight { environment_map: if machine { art.hall.clone() } else { art.studio.clone() }, intensity: 1000.0, ..default() });
     }
     if machine {
-        art.tune(&mut mats, theme.1);
+        art.tune(&mut mats, &mut serums, theme.1);
     }
     clear.0 = look.fog;
     if let Some(mut m) = mats.get_mut(&art.cloud) {
@@ -610,25 +616,39 @@ fn drift(clock: Res<Clock>, run: Option<Res<Run>>, mut q: Query<(&mut Transform,
 }
 
 /// Slides the liquids' ripples along with the land, plus a current of their own.
-fn flow(clock: Res<Clock>, run: Option<Res<Run>>, art: Res<Art>, theme: Res<Theme>, mut mats: ResMut<Assets<StandardMaterial>>, mut seas: ResMut<Assets<Sea>>, mut at: Local<f32>) {
-    let (mat, scale) = match look(*theme).liquid {
+fn flow(clock: Res<Clock>, run: Option<Res<Run>>, art: Res<Art>, theme: Res<Theme>, mut mats: ResMut<Assets<StandardMaterial>>, mut serums: ResMut<Assets<Serum>>, mut seas: ResMut<Assets<Sea>>, mut at: Local<f32>) {
+    let liquid = look(*theme).liquid;
+    let scale = match liquid {
         Liquid::None => return,
-        Liquid::Water => (&art.water, 3.0),
-        Liquid::Reef => (&art.reef, 3.0),
-        Liquid::Bog => (&art.bog, 3.0),
-        Liquid::Magma => (&art.magma, 6.0),
-        Liquid::Serum => (&art.serum, 3.0),
+        Liquid::Magma => 6.0,
+        _ => 3.0,
     };
     // The plane is 80 units across and its texture repeats `scale` times.
     *at = (*at + run.map_or(1.6, |r| r.scroll_speed.max(1.4)) * clock.dt * scale / 80.0).fract();
     let sway = 0.05 * (clock.t * 0.4).sin();
     let shift = vec2(sway, -*at);
-    if *mat == art.reef && let Some(sea) = &art.sea {
-        if let Some(mut s) = seas.get_mut(sea) {
-            s.swell.shift = shift;
+    let slide = Affine2::from_scale_angle_translation(Vec2::splat(scale), 0.0, shift);
+    let mat = match (liquid, &art.sea) {
+        (Liquid::None, _) => return,
+        (Liquid::Serum, _) => {
+            if let Some(mut m) = serums.get_mut(&art.serum) {
+                m.base.uv_transform = slide;
+            }
+            return;
         }
-    } else if let Some(mut m) = mats.get_mut(mat) {
-        m.uv_transform = Affine2::from_scale_angle_translation(Vec2::splat(scale), 0.0, shift);
+        (Liquid::Reef, Some(sea)) => {
+            if let Some(mut s) = seas.get_mut(sea) {
+                s.swell.shift = shift;
+            }
+            return;
+        }
+        (Liquid::Reef, None) => &art.reef,
+        (Liquid::Water, _) => &art.water,
+        (Liquid::Bog, _) => &art.bog,
+        (Liquid::Magma, _) => &art.magma,
+    };
+    if let Some(mut m) = mats.get_mut(mat) {
+        m.uv_transform = slide;
     }
 }
 

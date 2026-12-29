@@ -17,7 +17,7 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, shield::Membrane, touch::Fingers, world::{self, BIONIC_LANDS, World}};
+use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, serum::Serum, shield::Membrane, touch::Fingers, world::{self, BIONIC_LANDS, World}};
 
 const MODELS: [&str; 141] = [
     "samara", "seed_dandelion", "seed_burr", "seed_coconut", "seed_hook", "nursery", "clod", "regrowth", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -154,7 +154,7 @@ pub struct Art {
     pub bog: Handle<StandardMaterial>,
     pub magma: Handle<StandardMaterial>,
     /// What runs in the channels of the bionic world, in the colour of the region.
-    pub serum: Handle<StandardMaterial>,
+    pub serum: Handle<Serum>,
     pub cloud: Handle<StandardMaterial>,
     pub bolt: Handle<Mesh>,
     /// Unit beam along Y; the laser scales it.
@@ -204,7 +204,7 @@ impl Art {
     }
 
     /// Gives everything that glows in the bionic world the colour of a region.
-    pub fn tune(&self, mats: &mut Assets<StandardMaterial>, region: usize) {
+    pub fn tune(&self, mats: &mut Assets<StandardMaterial>, serums: &mut Assets<Serum>, region: usize) {
         let c = world::accent(region);
         for (name, light) in [("lumen", 4.0), ("near_lumen", 6.0), ("deep_lumen", 0.7)] {
             if let Some(mut m) = mats.get_mut(&self.materials[name]) {
@@ -219,9 +219,9 @@ impl Art {
         if let Some(mut m) = mats.get_mut(&self.glows[&Glow::Signal]) {
             m.emissive = c * 11.0;
         }
-        if let Some(mut m) = mats.get_mut(&self.serum) {
-            m.base_color = Color::linear_rgba(c.red * 0.16, c.green * 0.16, c.blue * 0.16, 0.82);
-            m.emissive = c * 0.10;
+        if let Some(mut m) = serums.get_mut(&self.serum) {
+            m.base.base_color = Color::linear_rgba(c.red * 0.16, c.green * 0.16, c.blue * 0.16, 0.82);
+            m.base.emissive = c * 0.10;
         }
     }
 
@@ -246,6 +246,7 @@ fn load(
     mut lights: ResMut<Assets<Corona>>,
     mut paints: ResMut<Assets<Paint>>,
     mut seas: ResMut<Assets<Sea>>,
+    mut serums: ResMut<Assets<Serum>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -305,15 +306,13 @@ fn load(
     }
     let molten = mats.get(&materials["lava"]).cloned().unwrap_or_default();
     let ripples = mats.get(&materials["water"]).cloned().unwrap_or_default();
-    let liquid = |mats: &mut Assets<StandardMaterial>, tint: Color| {
-        mats.add(StandardMaterial {
-            base_color: tint,
-            metallic: 0.0,
-            reflectance: 0.55,
-            alpha_mode: AlphaMode::Blend,
-            uv_transform: Affine2::from_scale(vec2(3.0, 3.0)),
-            ..ripples.clone()
-        })
+    let liquid = |tint: Color| StandardMaterial {
+        base_color: tint,
+        metallic: 0.0,
+        reflectance: 0.55,
+        alpha_mode: AlphaMode::Blend,
+        uv_transform: Affine2::from_scale(vec2(3.0, 3.0)),
+        ..ripples.clone()
     };
     let caustic = texture("textures/caustic.png".into(), true);
     let mist = texture("textures/mist.png".into(), true);
@@ -352,10 +351,10 @@ fn load(
             .map(|m| (*m, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{m}.glb")))))
             .collect(),
         pictures,
-        water: liquid(&mut mats, Color::srgba(0.05, 0.42, 0.44, 0.55)),
+        water: mats.add(liquid(Color::srgba(0.05, 0.42, 0.44, 0.55))),
         sea: fingers.on.then(|| seas.add(Sea { swell: Swell { tint: SEA.into(), shift: Vec2::ZERO, scale: 3.0, glint: GLINT }, net: caustic.clone() })),
         reef: {
-            let sea = liquid(&mut mats, SEA);
+            let sea = mats.add(liquid(SEA));
             if let Some(mut m) = mats.get_mut(&sea) {
                 // Sun glare on the ripples would drown the colour; the light net carries it instead.
                 m.normal_map_texture = None;
@@ -366,8 +365,8 @@ fn load(
             }
             sea
         },
-        bog: liquid(&mut mats, Color::srgba(0.10, 0.115, 0.045, 0.90)),
-        serum: liquid(&mut mats, Color::srgba(0.05, 0.30, 0.05, 0.82)),
+        bog: mats.add(liquid(Color::srgba(0.10, 0.115, 0.045, 0.90))),
+        serum: serums.add(Serum { base: liquid(Color::srgba(0.05, 0.30, 0.05, 0.82)), extension: default() }),
         magma: mats.add(StandardMaterial { uv_transform: Affine2::from_scale(vec2(6.0, 6.0)), emissive: LinearRgba::rgb(2.4, 1.7, 1.4), ..molten }),
         cloud: mats.add(StandardMaterial {
             base_color_texture: Some(mist),

@@ -37,6 +37,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - **Fast graphics kept some of the high ones.** On a Mac two hidden drawing steps stayed on. Without them the graphics chip needs 4 to 8
   percent less time for a frame, and in fast graphics blood, bog and sea now move in waves of their own instead of showing the shape of
   the ground below.
+- **Blood looks liquid.** In high graphics the liquids of The Red Mains and The Cradles showed the joints and edges of the ground below them.
+  They have waves of their own now.
 
 ## [0.3.0] - 2026-12-28
 

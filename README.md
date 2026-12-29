@@ -157,6 +157,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `src/gift.rs` | The three gifts after a boss |
 | `src/touch.rs` | Fingers on an iPhone, and the buttons drawn for them |
 | `src/sea.rs`, `src/sea.wesl` | The sea above The Reef on an iPhone, cheaper to draw than that on a Mac |
+| `src/serum.rs` | The liquid of the bionic world, which keeps its own waves in high graphics |
 | `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
@@ -226,7 +227,8 @@ The pictures are in `shots/high` and `shots/fast`. `--press` chooses DEMO in the
 `--demo` does not do for this. It reads no settings, starts in high graphics and drops to fast ones when frames arrive late, as they can
 while the game takes pictures. The log says which it is: `graphics: High` or `graphics: Fast`.
 
-One difference is a known fault: in high graphics blood, bog and sea show the shape of the ground below them instead of waves of their own.
+One difference is there on purpose: in high graphics the waters of the living world show the shape of the ground below them instead of waves
+of their own. That began as a fault, but it makes the bog glitter and gives the reef depth.
 
 ### On an iPhone
 
