@@ -206,6 +206,28 @@ python3 tools/measure.py --level 5 --size 1920x1080 --vs="--size 1280x720"
 
 `--vs="@<program>"` compares with another build, and `--read` evaluates the log of an iPhone. The start of the script says how to get one.
 
+### High and fast graphics
+
+The game draws in one of two ways, and a change to light, surfaces or land can look right in one and wrong in the other. So look at both.
+F2 switches during a flight, and the game remembers it. To compare pictures of the same region, give each way a folder of its own for the
+settings. That also leaves your own settings and high scores alone:
+
+```bash
+cargo build --release
+for g in high fast; do
+  folder="/tmp/diastole-$g/Library/Application Support/Diastole"
+  mkdir -p "$folder" && echo "graphics = $g" > "$folder/settings.txt"
+  HOME=/tmp/diastole-$g ./target/release/diastole --mute --god --level 2 --kit 2 --press 2:down,2.4:down,2.8:down,3.2:accept \
+    --shots shots/$g --every 4 --quit-after 24
+done
+```
+
+The pictures are in `shots/high` and `shots/fast`. `--press` chooses DEMO in the menu, where the autopilot flies with these settings.
+`--demo` does not do for this. It reads no settings, starts in high graphics and drops to fast ones when frames arrive late, as they can
+while the game takes pictures. The log says which it is: `graphics: High` or `graphics: Fast`.
+
+One difference is a known fault: in high graphics blood, bog and sea show the shape of the ground below them instead of waves of their own.
+
 ### On an iPhone
 
 The graphics chip of a phone is much slower than that of a Mac, and the simulator uses the Mac's. So `tools/phone.py` measures on a real

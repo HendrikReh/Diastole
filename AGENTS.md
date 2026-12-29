@@ -182,10 +182,15 @@ while the screen is locked. Take frame times from a run without it.
   the front and from behind, however little shines through. Leaves, corals and skin have it, so every region full of them was slow. `load` in
   `src/art.rs` leaves it out with `Fingers::on`, and gives the reef a sea of its own (`src/sea.rs`). To compare pictures with those of the
   phone, mind that a Mac starts in high graphics and a phone in fast ones. The line `graphics = fast` in the `settings.txt` of a scratch
-  `HOME` gives a Mac those, too, but not with `--demo`, which reads no settings.
+  `HOME` gives a Mac those, too, but not with `--demo`, which reads no settings and may drop from high to fast on its way. DEMO in the menu
+  flies with the settings. `README.md` has the commands, under "High and fast graphics".
 - **An effect of Bevy can bring parts of its own**, and they stay on the camera when the effect goes. For the contact shadows those are two
   passes over all models. So whatever `apply_quality` in `src/scene.rs` puts on the camera for high graphics it has to take off by name,
   and a test compares the camera before and after.
+- **Liquids look different in high and in fast graphics.** One of those two passes keeps the normals of the ground, and Bevy 0.20 lights
+  everything transparent above it with them, too. So in high graphics blood, bog and sea show the relief of their bed, and in fast ones
+  waves of their own. That is a fault with a ticket (`Xenon2-cc3`), not a choice. But mending it changes a look the user knows, so show
+  both first. A material with a shader of its own, such as `src/sea.rs`, does not have it.
 - **A run on the phone** is a folder in `dist/phone` with a `run.json`, a picture and a log for each region. `tools/phone.html` is the page
   around them: the script puts all runs in as data, and `python3 tools/phone.py --page` does only that, to try out changes to the page.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
