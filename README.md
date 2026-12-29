@@ -159,6 +159,7 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 | `src/sea.rs`, `src/sea.wesl` | The sea above The Reef on an iPhone, cheaper to draw than that on a Mac |
 | `src/serum.rs` | The liquid of the bionic world, which keeps its own waves in high graphics |
 | `src/stage.rs` | Puts the window on the scene that iOS gives it. Only part of the iPhone version |
+| `src/heat.rs` | Paints a hot iPhone’s world coarser, and draws fewer frames where nobody flies |
 | `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |

@@ -13,6 +13,7 @@ mod ending;
 mod fx;
 mod gift;
 mod handover;
+mod heat;
 mod nerve;
 mod nursery;
 mod play;
@@ -121,6 +122,8 @@ pub struct Options {
     pub bare: bool,
     /// The mouse is a finger, to try out on a Mac what an iPhone does.
     pub touch: bool,
+    /// Draw as a phone does that gets hot after so many seconds.
+    pub hot: Option<f32>,
     /// Presses to make at set times, for walking through menus unattended.
     pub press: Vec<(f32, String)>,
 }
@@ -164,6 +167,7 @@ const HELP: &str = "DIASTOLE
   --press <list>      press these at these seconds, such as 2:down,3:accept
   --touch             the mouse is a finger, as on an iPhone. Goes with --size 1748x804, the iPhone lying on its side.
                       In --press, tap@437x200 taps there, and down@, move@ and up@ move a finger that stays
+  --hot <seconds>     draw as an iPhone that gets hot after this many seconds. Goes with --touch
   --uncapped          do not wait for the display, to measure speed";
 
 fn options() -> Result<Options, String> {
@@ -193,6 +197,7 @@ fn options() -> Result<Options, String> {
             "--uncapped" => o.uncapped = true,
             "--bare" => o.bare = true,
             "--touch" => o.touch = true,
+            "--hot" => o.hot = Some(number(value()?)?),
             "--bursts" => o.bursts = true,
             "--size" => {
                 let v = value()?;
@@ -288,7 +293,7 @@ fn main() -> AppExit {
         .init_state::<Screen>()
         .init_resource::<Clock>()
         .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, (nerve::plugin, sea::plugin, serum::plugin), ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
-        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin, touch::plugin, handover::plugin))
+        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin, touch::plugin, handover::plugin, heat::plugin))
         .add_systems(PreUpdate, (tick, darkroom))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()
@@ -319,19 +324,16 @@ fn keep_window(window: On<Add<RawHandleWrapper>>, handles: Query<&RawHandleWrapp
     }
 }
 
-/// How many of the window's pixels a phone paints the world with, along each side. That is two for a point instead of three.
-const COARSE: f32 = 2.0 / 3.0;
-
 /// Whoever wants pictures gets them drawn into an image of the window's size. macOS leaves the window itself black
 /// while the screen is locked. Another camera hangs the image in the window, for whoever is watching.
-/// A phone paints the world into a smaller image, because every pixel of it costs time. The camera that hangs that one
-/// also draws texts and buttons, which stay sharp.
-fn darkroom(mut commands: Commands, opts: Res<Options>, fingers: Res<touch::Fingers>, window: Single<&Window, Changed<Window>>, cam: Single<Entity, With<Camera3d>>, hung: Query<Entity, Or<(With<Camera2d>, With<Sprite>)>>, mut images: ResMut<Assets<Image>>, mut was: Local<UVec2>) {
-    let size = window.physical_size();
-    if (opts.shots.is_none() && !fingers.on) || size.min_element() == 0 || *was == size {
+/// A phone paints the world into a smaller image, because every pixel of it costs time, and into a still smaller one when it is hot. The
+/// camera that hangs that one also draws texts and buttons, which stay sharp.
+fn darkroom(mut commands: Commands, opts: Res<Options>, fingers: Res<touch::Fingers>, heat: Res<heat::Heat>, window: Single<&Window>, cam: Single<Entity, With<Camera3d>>, hung: Query<Entity, Or<(With<Camera2d>, With<Sprite>)>>, mut images: ResMut<Assets<Image>>, mut was: Local<(UVec2, f32)>) {
+    let (size, coarse) = (window.physical_size(), heat.coarse());
+    if (opts.shots.is_none() && !fingers.on) || size.min_element() == 0 || *was == (size, coarse) {
         return;
     }
-    *was = size;
+    *was = (size, coarse);
     hung.iter().for_each(|e| commands.entity(e).despawn());
     commands.entity(*cam).insert(ShadowLodOrigin);
     // What one camera paints is all that the next one sees.
@@ -344,7 +346,7 @@ fn darkroom(mut commands: Commands, opts: Res<Options>, fingers: Res<touch::Fing
         let camera = if fingers.on && opts.shots.is_none() { handover::keeps_its_picture(order as isize) } else { Camera { order: order as isize, ..default() } };
         commands.spawn((Camera2d, camera, Msaa::Off, layer)).id()
     };
-    let finished = if fingers.on { hang(*cam, (size.as_vec2() * COARSE).as_uvec2(), 1) } else { *cam };
+    let finished = if fingers.on { hang(*cam, (size.as_vec2() * coarse).as_uvec2(), 1) } else { *cam };
     if opts.shots.is_some() {
         hang(finished, size, 2);
     }

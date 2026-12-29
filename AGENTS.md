@@ -181,10 +181,16 @@ while the screen is locked. Take frame times from a run without it.
 - **What Apple wants to know** is in `tools/ios/PrivacyInfo.xcprivacy`: that the game collects nothing, and why it reads file dates and the
   clock. A new library or anything that goes online can make that untrue, and then the App Store refuses the app.
 - **A phone's graphics chip is the bottleneck**, not the rules. With `Fingers::on` the world is painted with two thirds of the pixels along
-  each side (`COARSE` in `src/main.rs`) while texts stay sharp, there is one shadow map instead of two, and the sky is filtered once
+  each side (`COARSE` in `src/heat.rs`) while texts stay sharp, there is one shadow map instead of two, and the sky is filtered once
   (`keep_sky` in `src/scene.rs`). `--touch` does all of that on this Mac, too. Measure on a phone: the simulator uses the Mac's chip.
   `MTL_HUD_ENABLED` and `MTL_HUD_LOG_ENABLED` in the environment log the time of the chip for every frame, and `tools/measure.py --read`
   makes a table of such logs. How to get one from a phone is at the start of that script, and `tools/phone.py` does it for all regions.
+- **A phone gets hot, and iOS then slows its chip down.** The game uses whatever the chip gives, so an iPhone 14 is seriously hot after two to seven
+  minutes. From then on `src/heat.rs` paints the world with half the pixels along each side, until the phone is cool again. In flights of 30
+  minutes that kept 58 frames per second over the last ten, where there had been 48. The battery lasts no longer: both used 33 percent an hour. Menus over a
+  flight, gifts and the shop draw 30 frames. `--hot 10` gets hot after ten seconds, with `--touch` on this Mac, too. `tools/phone.py` only sees the
+  cool phone. For the hot one record with `xctrace` and the instruments Power Profiler and Thermal State, off the cable, or it reads no battery. Count
+  frames with Metal's log: the instrument Core Animation FPS showed 60 in a pause that drew 30.
 - **Never let a camera write into the window of a phone.** iOS lends three images of the screen, and Bevy borrows one before it prepares a
   frame. That alone held every region at 40 frames per second. So the last camera keeps its picture (`keeps_its_picture` in
   `src/handover.rs`), and `hand_over` borrows an image when the frame is on its way to the chip. The sign of the old fault are frames that
