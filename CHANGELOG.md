@@ -33,6 +33,9 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ### Fixed
 
 - **The way back from Regions.** With a controller connected, the Back button did not say which button leads back. It is Circle.
+- **Fast graphics kept some of the high ones.** On a Mac two hidden drawing steps stayed on. Without them the graphics chip needs 4 to 8
+  percent less time for a frame, and in fast graphics blood, bog and sea now move in waves of their own instead of showing the shape of
+  the ground below.
 
 ## [0.3.0] - 2026-12-28
 

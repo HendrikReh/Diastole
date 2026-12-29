@@ -5,7 +5,7 @@ use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
 use bevy::{
     anti_alias::smaa::Smaa,
     camera::Hdr,
-    core_pipeline::tonemapping::Tonemapping,
+    core_pipeline::{prepass::{DepthPrepass, NormalPrepass}, tonemapping::Tonemapping},
     light::{
         CascadeShadowConfigBuilder, DirectionalLightShadowMap, EnvironmentMapLight, FogVolume, GeneratedEnvironmentMapLight,
         NotShadowCaster, NotShadowReceiver, ShadowFilteringMethod, VolumetricFog, VolumetricLight,
@@ -297,11 +297,13 @@ pub fn plugin(app: &mut App) {
         render.insert_resource(skies.clone()).add_systems(Render, count_skies.in_set(RenderSystems::Cleanup));
     }
     app.insert_resource(skies);
+    // A phone need not find out first that it is no Mac.
+    let fast = app.world().resource::<Settings>().graphics == Graphics::Fast;
+    let quality = if fast || cfg!(target_os = "ios") { Quality::Fast } else { Quality::High };
     app.insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
-        // A phone need not find out first that it is no Mac.
-        .insert_resource(if cfg!(target_os = "ios") { Quality::Fast } else { Quality::High })
+        .insert_resource(quality)
         .init_resource::<Shake>()
         .init_resource::<Theme>()
         .add_systems(Startup, setup)
@@ -385,7 +387,8 @@ fn apply_quality(
         cam.commands().entity(v).despawn();
     }
     if *q == Quality::Fast {
-        cam.remove::<(ScreenSpaceAmbientOcclusion, DepthOfField, VolumetricFog)>();
+        // The contact shadows bring two passes of their own, which do not go with them.
+        cam.remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass, DepthOfField, VolumetricFog)>();
         commands.entity(*sun).remove::<VolumetricLight>();
         return;
     }
@@ -812,4 +815,29 @@ fn aim_camera(
     rim.smoothness += (5.0 - 4.5 * held - rim.smoothness) * ease;
     // The colour waits for the rim to be narrow, or it would flood the picture for a moment.
     rim.color = LinearRgba::from_vec3(none.lerp(teal, ((1.6 - rim.smoothness) / 1.0).clamp(0.0, 1.0))).into();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Bevy adds drawing passes to the camera for some effects and leaves them there when the effect goes.
+    #[test]
+    fn fast_graphics_leave_nothing_of_the_high_ones_on_the_camera() {
+        let mut world = bevy::ecs::world::World::new();
+        world.init_resource::<Theme>();
+        let cam = world.spawn(Camera3d::default()).id();
+        let sun = world.spawn((KeyLight, DirectionalLight::default())).id();
+        let parts = |world: &bevy::ecs::world::World| [cam, sun].map(|e| world.entity(e).archetype().id());
+        world.insert_resource(Quality::Fast);
+        world.run_system_once(apply_quality).unwrap();
+        let fast = parts(&world);
+        world.insert_resource(Quality::High);
+        world.run_system_once(apply_quality).unwrap();
+        assert_ne!(parts(&world), fast);
+        world.insert_resource(Quality::Fast);
+        world.run_system_once(apply_quality).unwrap();
+        assert_eq!(parts(&world), fast);
+    }
 }
