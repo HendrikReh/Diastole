@@ -82,11 +82,11 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    off in one of the variants: `--vs="NO_CLOUDS=1"`.
 6. Whatever should make the game faster on a phone has to show there: `python3 tools/phone.py --name "<what is new>"`, and look at
    the pictures on the page it makes. Go by the frames per second, and where those stay the same, by the change of the fastest tenth
-   of the frames, from three percent on. Two runs of the same build, over three regions, differed by up to one frame per second and
-   2.4 percent, so fly again when a gain is not clearly above that. Below 16.7 ms the chip slows itself down, so a gain there does not
+   of the frames, from three percent on. Two runs of the same build, over five regions, differed by up to 1.4 frames per second and
+   2.5 percent, so fly again when a gain is not clearly above that. Below 16.7 ms the chip slows itself down, so a gain there does not
    show in full. The phone rests three minutes before every flight, so all regions take about fifty minutes, and `--only` with those you
    touched is often enough. Do not shorten the rest: right after a flight the phone still calls itself cool, and without the rest the same
-   build lost 11 to 15 frames per second in those three regions. Every run ends the game that is on the phone, so ask before you start
+   build lost 11 to 15 frames per second in three regions. Every run ends the game that is on the phone, so ask before you start
    one: the phone belongs to the user, and other sessions fly on it, too. `README.md` says how to prepare the phone.
 
 With `--shots` the game draws into an image and shows that in its window, so pictures also come out behind other windows and
