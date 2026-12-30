@@ -45,6 +45,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Fixed
 
+- A guardian’s buds now have the same protection as its core while it arrives. Bombs and splash damage can no longer break them early.
+- Splash and drone hits make their targets flash. The laser now gives the same burst as a shot when it strikes a closed valve.
 - Pausing just as a boss lands a hit no longer lets the hit expire before the next flight update.
 - Defeating the final boss wins the flight even when the last ship falls at the same time. An earlier boss still
   counts towards progress on an eligible flight, but the flight ends if no ships remain.

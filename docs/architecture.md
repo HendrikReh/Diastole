@@ -2,7 +2,7 @@
 
 [Modernization plan](modernization.md) · [Decision records](decisions/README.md)
 
-These are target contracts for a gradual migration. Today [main.rs](../src/main.rs) assembles one Bevy application. [Run](../src/play.rs#L50) holds flight data, [design.rs](../src/design.rs) holds testable rules and [Screen](../src/main.rs#L53) gates systems. Keep the application and existing level format. Move responsibilities where an invariant needs an owner.
+These are target contracts for a gradual migration. Today [main.rs](../src/main.rs) assembles one Bevy application. [Run](../src/play.rs) holds flight data, [design.rs](../src/design.rs) holds testable rules and [Screen](../src/main.rs#L53) gates systems. Keep the application and existing level format. Move responsibilities where an invariant needs an owner.
 
 ## Boundaries
 
@@ -28,7 +28,7 @@ Use private fields for eligibility, prices, rewards and state transitions. Group
 
 [The shared schedule](../src/simulation.rs) orders input before the clock in `PreUpdate`. In `Update` the order is `Commands`, `Movement`, `Contacts`, `Damage`, `Deaths` and `Encounters`. Each phase sees the previous phase’s deferred entity changes. `PostUpdate` resolves `Progression` before `Feedback`.
 
-The phase names describe the current passes. Weapon systems still resolve some hits as they move. The laser and bomb act before scrolling. Bosses act after ordinary deaths so that losing a part changes the same tick’s attack. A beam hit from that pass waits for the next active damage pass. Consolidating all damage belongs to Phase 6.
+The phase names describe the current passes. Weapon systems still resolve some hits as they move. The laser and bomb act before scrolling. Bosses act after ordinary deaths so that losing a part changes the same tick’s attack. A beam hit from that pass waits for the next active damage pass. Each contact resolves immediately through the shared combat rules. An earlier kill can change the next weapon’s target in the same update.
 
 `Pending<T>` has a single consumer for hits, deaths, wave cuts, boss requests and defeated bosses. A pause keeps pending hits. A fresh launch discards hits from the previous ship, and leaving Regions discards pending previews. A sound, flash or toast can expire without changing the outcome.
 
@@ -82,7 +82,11 @@ Keep the current variable update in the game. The [test driver](../src/headless/
 
 ## Combat and content
 
-Weapon systems find contacts and preserve each weapon's geometry and special effects. A shared resolver handles vulnerability, attribution, damage, death and rate-limited feedback. Cover direct shots, lasers, splash, bombs, drones, hooks, ramming, walls and environmental hazards. Separate boss families one at a time. Share attack primitives while retaining bespoke attacks, previews, telegraphs and safe gaps.
+[Flight](../src/play.rs) and [grafts](../src/arms.rs) find contacts. [Combat](../src/play/combat.rs) applies each attack, keeping the first lethal hit on the enemy. The death pass visits those enemies in spawn order, pays out once through `Run::earn`, handles healing and drops, and passes the cause to the defeat queue. The ship takes incoming hits in the damage pass. A bursting shield still absorbs its last hit. Crushing bypasses the shield and invulnerability.
+
+A hornet can strike the same living target directly and with its splash. A bomb remembers a target only after it deals damage. The laser stops at the nearest active block and can still burn a gun rooted there. A closed valve has its own burst in each world. Flash duration and the dark interval that follows affect only what the player sees.
+
+[Boss direction](../src/boss.rs) advances the entrance, course, exposure and fury before dispatching to [matron](../src/boss/matron.rs), [wheel](../src/boss/wheel.rs), [lidded](../src/boss/lidded.rs), [chain](../src/boss/chain.rs) or [striker](../src/boss/striker.rs). All pieces start each pose with the same arrival protection. Families add their own core protection and choose when to fire. Shared fans take explicit angles and a separate aiming point. The wheel extends one side of its fan in later regions. The chain aims from its head and fires farther forward. Rings leave regular gaps where specified.
 
 Use permanent keys for worlds, regions, ships, enemies, bosses, upgrades and gifts. Resolve the world and region pair to level text, appearance, boss identity, attack, music, voice, pictures and generator keys. Keep rules in Rust and [level syntax](../assets/levels/README.md) unchanged. Validate uniqueness and completeness, including both worlds' material and model names, motion nodes, overview hooks and ending counts. Test insertion and renaming by reordering a fixture. Current `PLACE` numbers, `FREED` and land keys are historical identities. Never recycle them as display indices.
 

@@ -5,6 +5,12 @@
 //! Bosses rise out of the land they have taken over, with arms that reach across the picture. Each has a great attack
 //! of its own once its guard is down, and gets furious when its core is close to giving in.
 
+mod matron;
+mod wheel;
+mod lidded;
+mod chain;
+mod striker;
+
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
@@ -598,12 +604,57 @@ fn tick_ease(t: f32) -> f32 {
     1.0 + 3.2 * t * t * t + 2.2 * t * t
 }
 
+type Pieces<'w, 's> = Query<'w, 's, (&'static Piece, &'static mut Enemy, &'static mut Transform), Without<Prop>>;
+type Props<'w, 's> = Query<'w, 's, (&'static Prop, &'static mut Transform), (Without<Piece>, Without<Player>)>;
+
+/// The common part of a pose, after the entrance and the course have advanced.
+struct Motion {
+    across: f32,
+    arrive: f32,
+    big: f32,
+    scale: Vec3,
+    deep: f32,
+    live: bool,
+    ready: bool,
+}
+
+struct Volley {
+    target: Vec2,
+    speed: f32,
+    ammo: Ammo,
+}
+
+impl Volley {
+    fn aim(&self, from: Vec2) -> Vec2 {
+        (self.target - from).normalize_or(Vec2::NEG_Y)
+    }
+
+    /// The Chain sights along its head and fires just beyond it.
+    fn fan(&self, commands: &mut Commands, from: Vec2, sight: Vec2, angles: impl IntoIterator<Item = f32>) {
+        let aim = self.aim(sight);
+        for angle in angles {
+            foe_shot(commands, from, Vec2::from_angle(angle).rotate(aim) * self.speed, self.ammo);
+        }
+    }
+
+    fn broken_ring(&self, commands: &mut Commands, centre: Vec2, radius: f32, scale: f32, speed: f32, phase: f32, count: i32, skip_every: i32) {
+        for i in 0..count {
+            if i % skip_every != 0 {
+                let a = phase + i as f32 / count as f32 * TAU;
+                // Scale the offset last to keep the launch point identical at every angle.
+                let direction = Vec2::from_angle(a);
+                foe_shot(commands, centre + direction * radius * scale, direction * speed, self.ammo);
+            }
+        }
+    }
+}
+
 fn direct(
     mut commands: Commands,
     clock: Res<Clock>,
     mut bosses: Query<&mut Boss>,
-    mut pieces: Query<(&Piece, &mut Enemy, &mut Transform), Without<Prop>>,
-    mut props: Query<(&Prop, &mut Transform), (Without<Piece>, Without<Player>)>,
+    mut pieces: Pieces,
+    mut props: Props,
     player: Query<&Transform, (With<Player>, Without<Piece>, Without<Prop>)>,
     mut shake: ResMut<Shake>,
     mut sfx: MessageWriter<Sfx>,
@@ -669,7 +720,6 @@ fn direct(
     // Guardians fly in from above. Bosses come up out of the ground, blurred at first, and the ground gives way.
     let deep = if b.guardian() { 0.0 } else { -13.5 * (1.0 - arrive) };
     let scale = Vec3::splat(big * if b.guardian() { 1.0 } else { 0.6 + 0.4 * arrive });
-    let up = |top: f32, rest: f32| if deep == 0.0 { top + (rest - top) * arrive } else { rest };
     if !live && !b.guardian() && !b.tame {
         shake.0 = shake.0.max(0.30 + 0.35 * (1.0 - arrive));
         *dust -= dt;
@@ -680,6 +730,7 @@ fn direct(
     }
     // Out of reach until it has arrived.
     for (_, mut e, _) in &mut pieces {
+        e.armored = !live;
         e.radius = if live { e.kind.stats().radius * big } else { -1.0 };
     }
 
@@ -701,337 +752,16 @@ fn direct(
         }
     }
     let ready = live && b.cd <= 0.0;
-    let v = 6.0 + 0.4 * level;
-    let mut shoot = |at: Vec2, vel: Vec2, ammo: Ammo| foe_shot(&mut commands, at, vel, ammo);
-    let own = b.ammo();
-    let bud = b.world.ammo(Kind::Bud, b.level).unwrap_or(own);
-    let aim = |from: Vec2| (target - from).normalize_or(Vec2::NEG_Y);
+    let motion = Motion { across, arrive, big, scale, deep, live, ready };
+    let volley = Volley { target, speed: 6.0 + 0.4 * level, ammo: b.ammo() };
 
     match b.form {
-        // Buds circle the matron on tethers that lengthen and shorten.
-        Form::Matron => {
-            let before = b.lit;
-            b.lit = if b.world.dark(b.level) && live { lantern(age) } else { 1.0 };
-            let c = vec2(across, up(19.0, 6.5) + 1.2 * (age * 0.9).sin());
-            b.pos = c;
-            let reach = big * (3.2 + 1.5 * (age * 0.8).sin());
-            let n = buds(b.level);
-            for (p, mut e, mut t) in &mut pieces {
-                t.scale = scale;
-                if p.core {
-                    e.armored = !live;
-                    t.translation = c.extend(0.0);
-                    t.rotation = Quat::from_rotation_y(0.25 * (age * 0.9).sin());
-                    continue;
-                }
-                let a = age * (1.5 + 0.1 * level) + p.index as f32 / n as f32 * TAU;
-                let at = c + Vec2::from_angle(a) * reach;
-                t.translation = at.extend(0.2);
-                if ready {
-                    shoot(at, Vec2::from_angle(a) * v * 0.8, bud);
-                    shoot(at, Vec2::from_angle(a + 0.35) * v * 0.8, bud);
-                }
-            }
-            for (_, mut t) in &mut props {
-                // The lantern hangs in front of its teeth.
-                t.translation = (c + vec2(0.35 * (age * 1.3).sin(), -0.25)).extend(1.35 * big);
-                t.scale = scale * (0.25 + 0.75 * b.lit) * (1.0 + 0.06 * (age * 7.0).sin());
-            }
-            if b.lit > 0.5 && before <= 0.5 {
-                // It is here now.
-                for i in (0..18).filter(|i| i % 6 != 0) {
-                    let a = age + i as f32 / 18.0 * TAU;
-                    shoot(c + Vec2::from_angle(a) * 1.8, Vec2::from_angle(a) * 5.2, own);
-                }
-                sfx.write(Sfx("heart"));
-                b.cd = b.cd.max(0.7);
-            } else if ready && b.lit < 0.5 {
-                b.cd = 0.1;
-            } else if ready {
-                for i in -1..=1 {
-                    shoot(c, Vec2::from_angle(i as f32 * 0.26).rotate(aim(c)) * v, own);
-                }
-                b.cd = if b.bare.is_some() { 0.6 } else { 1.15 } - 0.05 * level;
-                sfx.write(Sfx("thud"));
-            }
-        }
-
-        // A great flower that turns with each heartbeat under a rocking stinger.
-        Form::Wheel => {
-            let beat_len = if b.bare.is_some() { 0.62 } else { 0.95 };
-            let phase = age / beat_len;
-            let beat = phase.floor() as i32;
-            let snap = tick_ease(phase.fract() * 3.2);
-            let dive = b.bare.map_or(0.0, |t| -4.6 * smooth(((t * 0.45).sin() - 0.55) / 0.45));
-            let c = vec2(across, 6.4 + dive);
-            b.pos = c;
-            // It unfolds as it rises.
-            let turn = (beat as f32 + snap) * TAU / 30.0 * 2.0 + 5.0 * (1.0 - arrive);
-            let rock = 0.13 * if beat % 2 == 0 { 2.0 * snap - 1.0 } else { 1.0 - 2.0 * snap };
-            for (p, mut e, mut t) in &mut pieces {
-                t.scale = scale;
-                if p.core {
-                    e.armored = b.bare.is_none() || !live;
-                    t.translation = c.extend(deep + 0.6 * big);
-                    // What it is hidden in turns, and something at rest in there would show.
-                    t.rotation = Quat::from_rotation_z(turn);
-                    continue;
-                }
-                let a = turn + p.index as f32 / 6.0 * TAU;
-                t.translation = (c + Vec2::from_angle(a) * 2.45 * scale.x).extend(deep + 0.7 * big);
-                t.rotation = Quat::from_rotation_z(turn);
-                e.armored = !live;
-            }
-            for (p, mut t) in &mut props {
-                t.scale = scale;
-                if p.0 == 0 {
-                    t.translation = c.extend(deep);
-                    t.rotation = Quat::from_rotation_z(turn);
-                } else {
-                    t.translation = (c + vec2(0.0, 5.0 * scale.x)).extend(deep + 0.4 * big);
-                    t.rotation = Quat::from_rotation_z(rock);
-                }
-            }
-            if live && beat != b.beat && !b.tame {
-                b.beat = beat;
-                sfx.write(Sfx("thud"));
-                let side = if beat % 2 == 0 { -1.0 } else { 1.0 };
-                let pallet = c + vec2(side * 4.1, 2.2) * big;
-                for i in (0..3 + b.level / 2).filter(|_| b.cd <= 0.0) {
-                    shoot(pallet, Vec2::from_angle((i as f32 - 1.0) * 0.22).rotate(aim(pallet)) * v, own);
-                }
-                if beat % 4 == 0 && b.cd <= 0.0 {
-                    // Seeds thrown off the rim, with gaps to thread.
-                    for i in (0..15).filter(|i| i % 5 != 0) {
-                        let a = turn + i as f32 / 15.0 * TAU;
-                        shoot(c + Vec2::from_angle(a) * 4.4 * big, Vec2::from_angle(a) * 4.6, own);
-                    }
-                }
-            }
-        }
-
-        // The core can only be hurt while its lids are open.
-        Form::Lidded => {
-            let c = vec2(across, 6.3);
-            b.pos = c;
-            let cycle = if b.bare.is_some() { 5.0 } else { 6.5 };
-            let ph = (age / cycle).fract();
-            let open = smooth(ph / 0.08) - smooth((ph - 0.55) / 0.08);
-            for (p, mut e, mut t) in &mut pieces {
-                t.scale = scale;
-                if p.core {
-                    e.armored = open < 0.5 || !live;
-                    t.translation = c.extend(deep + 0.35 * big);
-                    // Together with the body around it.
-                    t.rotation = Quat::from_rotation_z(-age * 0.05);
-                    continue;
-                }
-                let a = -age * 0.75 + p.index as f32 / 4.0 * TAU;
-                let r = (5.0 + 0.9 * (age * 1.3).sin()) * scale.x;
-                let at = c + Vec2::from_angle(a) * vec2(r, r * 0.86);
-                t.translation = at.extend(deep + 0.4 * big);
-                e.armored = !live;
-                if ready && (b.beat as usize) % 4 == p.index {
-                    for i in -1..=1 {
-                        shoot(at, Vec2::from_angle(i as f32 * 0.2).rotate(aim(at)) * v, own);
-                    }
-                }
-            }
-            for (p, mut t) in &mut props {
-                t.scale = scale;
-                if p.0 == 0 {
-                    t.translation = c.extend(deep - 0.4 * big);
-                    t.rotation = Quat::from_rotation_z(-age * 0.05);
-                } else {
-                    let side = if p.0 == 1 { -1.0 } else { 1.0 };
-                    t.translation = (c + vec2(side * (2.4 * open - 1.45) * scale.x, 0.0)).extend(deep + (1.75 - 1.7 * open) * big);
-                    t.rotation = Quat::from_rotation_z(if side < 0.0 { 0.0 } else { PI });
-                }
-            }
-            if ready {
-                b.beat += 1;
-                // Shut: a slow spiral. Open: aimed fans from the core itself.
-                if open < 0.5 {
-                    let arms = if b.bare.is_some() { 6 } else { 4 };
-                    for i in 0..arms {
-                        let a = b.beat as f32 * 0.23 + i as f32 / arms as f32 * TAU;
-                        shoot(c + Vec2::from_angle(a) * 2.3 * big, Vec2::from_angle(a) * 4.8, own);
-                    }
-                    b.cd = 0.24;
-                } else {
-                    for i in -2..=2 {
-                        shoot(c, Vec2::from_angle(i as f32 * 0.24).rotate(aim(c)) * v, own);
-                    }
-                    b.cd = 0.95;
-                }
-            }
-        }
-
-        // It swims across the field, and a light runs along it from tail to head. Whatever the light reaches, fires.
-        Form::Chain => {
-            let rage = b.bare.is_some();
-            let round = if b.fury.is_some() { 1.5 } else if rage { 1.9 } else { 3.0 };
-            let (from, to) = (b.spark, spark(age, round));
-            b.spark = to;
-            let quiet = !live || b.cd > 0.0;
-            let body = chain(b.course, BELLS + 1, LINK);
-            // It swells where the light is, and never lies quite still.
-            let pose = |i: usize| {
-                let (at, way) = body[i];
-                let s = i as f32 * LINK;
-                (at + way.perp() * 0.35 * (age * 2.2 - s * 0.35).sin(), way, (-((s - to) / 1.6).powi(2)).exp())
-            };
-            b.pos = body[0].0;
-            let mut alive = [false; BELLS];
-            for (p, mut e, mut t) in &mut pieces {
-                let i = if p.core { 0 } else { p.index + 1 };
-                let (at, way, glow) = pose(i);
-                t.translation = at.extend(deep + if p.core { 0.35 } else { 0.15 });
-                t.rotation = Quat::from_rotation_z(way.to_angle() - PI / 2.0 + if p.core { 0.10 * (age * 3.0).sin() } else { 0.0 });
-                t.scale = scale * (1.0 + if p.core { 0.10 } else { 0.24 } * glow) * if p.core { 1.0 } else { 1.0 - 0.022 * i as f32 };
-                e.armored = !live || (p.core && !rage);
-                if !p.core {
-                    alive[p.index] = true;
-                }
-            }
-            let (head, way, _) = pose(0);
-            for (_, mut t) in &mut props {
-                let near = chain(b.course, 2, to.max(0.01))[1].0;
-                t.translation = near.extend(deep + 1.0);
-                t.scale = scale * if to > 0.0 { 1.0 } else { 1.5 };
-            }
-            for i in 1..=BELLS {
-                if quiet || !reached(from, to, i) {
-                    continue;
-                }
-                let (at, way, _) = pose(i);
-                if alive[i - 1] {
-                    if i % 2 == 0 {
-                        shoot(at, aim(at) * v, own);
-                    } else {
-                        for side in [-1.0, 1.0] {
-                            shoot(at, way.perp() * side * 4.4, own);
-                        }
-                    }
-                } else if rage && i % 3 == 0 {
-                    // Of the links that are gone, a few sparks still fall.
-                    shoot(at, vec2(0.0, -4.2), own);
-                }
-            }
-            if !quiet && from > 0.0 && to == 0.0 {
-                let n = if rage { 3 } else { 2 };
-                for i in -n..=n {
-                    shoot(head + way * 1.2, Vec2::from_angle(i as f32 * 0.24).rotate(aim(head)) * v, own);
-                }
-                sfx.write(Sfx("heart"));
-            }
-        }
-
-        // Two great limbs strike in turn; each blow rings out as a wave of shots.
-        Form::Striker => {
-            let rage = b.bare.is_some();
-            // The skull is long: held lower, its crown stays clear of the health bar.
-            let rest = if b.bones() { 5.7 } else { 6.8 };
-            let mut c = vec2(across, rest);
-            if let Some((t, to)) = &mut b.lunge {
-                *t += dt;
-                let t = *t;
-                // Rears up and follows the ship, then comes down where it was, stays a moment, and goes home.
-                if t < 0.9 {
-                    *to = target.x.clamp(-17.0, 17.0);
-                }
-                let (near, down) = (smooth(t / 0.9) - smooth((t - 1.9) / 1.0), smooth((t - 0.95) / 0.30) - smooth((t - 1.75) / 1.1));
-                let shiver = if t < 0.95 { 0.18 * (t * 70.0).sin() } else { 0.0 };
-                c = vec2(across + (*to - across) * near + shiver, rest + 2.4 * smooth(t / 0.8) * (1.0 - smooth((t - 0.95) / 0.2)) - (rest + 5.8) * down);
-                let struck = t >= 1.25 && t - dt < 1.25;
-                if down > 0.3 && t < 1.9 && ship.is_some_and(|s| s.distance(c + vec2(0.0, -2.0)) < 3.3) {
-                    hits.write(HitPlayer(30.0, c));
-                }
-                if t > 2.9 {
-                    b.lunge = None;
-                }
-                if struck {
-                    shake.0 = 1.0;
-                    sfx.write(Sfx(burst::sounds(b.world)[1]));
-                    boom.write(Boom::new(c - Vec2::Y * 4.0, 2.6));
-                    ring(&mut commands, c, 22, 5.6, 0.0, own);
-                    b.pos = c;
-                    return;
-                }
-            }
-            b.pos = c;
-            let len = 2.3;
-            let phase = age / len;
-            let beat = phase.floor() as i32;
-            let f = phase.fract();
-            // Slow wind-up, violent release, small rebound.
-            let swing = if f < 0.72 { smooth(f / 0.72) } else { 1.0 - smooth((f - 0.72) / 0.10) };
-            let angle = |i: usize| {
-                let active = (beat % 2 == 0) == (i == 0);
-                limb_angle(i, if active { swing } else { 0.0 }, age)
-            };
-            let pivot = |i: usize| c + limb_pivot(i) * scale.x;
-            let head = |i: usize| pivot(i) + Vec2::from_angle(angle(i)).rotate(vec2(0.0, -FIST * scale.x));
-            // Old Bones carries its core in the crown of its skull. The skull lies low, so that the core is level with the fight.
-            let bones = b.bones();
-            let (heart, low) = if bones { (c + CROWN * scale.x, -1.35 * big) } else { (c, 0.0) };
-            let mut alive = [false; 2];
-            for (p, mut e, mut t) in &mut pieces {
-                t.scale = scale;
-                if p.core {
-                    e.armored = !rage || !live;
-                    t.translation = heart.extend(deep + low + if bones { 1.86 } else { 1.1 } * big);
-                } else {
-                    alive[p.index] = true;
-                    e.armored = !live;
-                    t.translation = head(p.index).extend(deep + if bones { 0.0 } else { 0.9 * big });
-                    if bones {
-                        t.rotation = Quat::from_rotation_z(angle(p.index));
-                    }
-                }
-            }
-            for (p, mut t) in &mut props {
-                t.scale = scale;
-                if p.0 == 0 {
-                    t.translation = c.extend(deep + low);
-                    t.rotation = Quat::from_rotation_x(0.05 * (age * 9.0).sin() * (1.0 - f));
-                } else if p.0 == 3 {
-                    // The crown holds until both arms are gone, and bursts.
-                    t.translation = heart.extend(deep + low + 1.98 * big - if rage { 40.0 } else { 0.0 });
-                } else if p.0 > 3 {
-                    let (from, to) = (c + limb_shoulder(p.0 - 4) * scale.x, pivot(p.0 - 4));
-                    t.translation = ((from + to) / 2.0).extend(deep - 0.9 * big);
-                    t.rotation = Quat::from_rotation_z((from - to).to_angle() - PI / 2.0);
-                } else {
-                    let i = p.0 - 1;
-                    // A broken limb drops out of the frame.
-                    let gone = if alive[i] { 0.0 } else { 30.0 };
-                    t.translation = pivot(i).extend(deep + 0.2 - gone);
-                    t.rotation = Quat::from_rotation_z(angle(i));
-                }
-            }
-            if live && f > 0.81 && beat != b.beat && b.lunge.is_none() && !b.tame {
-                b.beat = beat;
-                let i = if beat % 2 == 0 { 0 } else { 1 };
-                if alive[i] || rage {
-                    shake.0 = (shake.0 + 0.5).min(1.0);
-                    sfx.write(Sfx("heart"));
-                    let from = if rage { c } else { c + vec2(if i == 0 { -3.2 } else { 3.2 }, 0.0) * big };
-                    boom.write(Boom::spark(from, Glow::Amber));
-                    ring(&mut commands, from, if rage { 26 } else { 20 }, 5.4, beat as f32 * 0.7, own);
-                    b.cd = 0.5;
-                    return;
-                }
-            }
-            if ready {
-                b.cd = if rage { 0.5 } else { 1.1 };
-                let from = c - Vec2::Y * 1.0;
-                let spread: &[f32] = if rage { &[-0.5, -0.25, 0.0, 0.25, 0.5] } else { &[-0.15, 0.15] };
-                for a in spread {
-                    shoot(from, Vec2::from_angle(*a).rotate(aim(from)) * v, own);
-                }
-            }
-        }
+        Form::Matron => matron::direct(&mut b, motion, volley, &mut pieces, &mut props, &mut commands, &mut sfx),
+        Form::Wheel => wheel::direct(&mut b, motion, volley, &mut pieces, &mut props, &mut commands, &mut sfx),
+        Form::Lidded => lidded::direct(&mut b, motion, volley, &mut pieces, &mut props, &mut commands),
+        Form::Chain => chain::direct(&mut b, motion, volley, &mut pieces, &mut props, &mut commands, &mut sfx),
+        Form::Striker => striker::direct(&mut b, motion, volley, &mut pieces, &mut props, &mut commands, &mut sfx,
+            ship, dt, &mut hits, &mut shake, &mut boom),
     }
 }
 
@@ -1475,6 +1205,7 @@ fn fall(
     let core = |k: Kind| matches!(k, Kind::Matron | Kind::MawCore | Kind::CapCore | Kind::HeartCore | Kind::ChainHead);
     for k in killed.drain().filter(|k| core(k.kind)) {
         let Ok((e, b)) = bosses.single() else { continue };
+        debug!("{} defeated by {:?}", b.name, k.by);
         commands.entity(e).despawn();
         pieces.iter().filter(|r| *r != k.entity).for_each(|r| commands.entity(r).try_despawn());
         // The body comes apart and sinks into the land.
@@ -1529,6 +1260,9 @@ fn wrecks(mut commands: Commands, clock: Res<Clock>, mut q: Query<(Entity, &mut 
         }
     }
 }
+
+#[cfg(test)]
+mod arenas;
 
 #[cfg(test)]
 mod tests {

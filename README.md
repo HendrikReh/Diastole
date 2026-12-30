@@ -159,7 +159,8 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/headless/campaigns.rs`, `src/headless/timing.rs` | Test-only campaign checks and 60 Hz trials |
 | `src/measure.rs` | Optional startup, update and steering markers for local measurement |
 | `src/play/presentation.rs` | Attaches models, lights, shield, grafts and hit effects to the flight |
-| `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage, pickups, laser, bombs and drones |
+| `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, contacts, pickups, laser, bombs and drones |
+| `src/play/combat.rs` | Armour, damage, hit flashes, credit for kills, points and drops |
 | `src/input.rs` | Held controls, presses and accumulated pointer movement for one flight update |
 | `src/play/random.rs` | Independent random choices for encounters, rewards, gifts, bosses and the pilot |
 | `src/replay.rs` | Versioned developer recordings and gameplay checksums |
@@ -168,7 +169,8 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/play/economy.rs` | Stock, prices, purchases and refunds for individual graft levels |
 | `src/nerve.rs`, `src/nerve.wesl` | Near misses, and the corona that shows what they are worth |
 | `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |
-| `src/boss.rs` | Guardians and bosses |
+| `src/boss.rs` | Entrances, shared volleys, great attacks, arm motion and defeat |
+| `src/boss/` | Matron, wheel, lidded, chain and striker behaviour, with arena and preview checks |
 | `src/scene.rs` | Camera, light, water, fog and the land of each region |
 | `src/art.rs` | Models and materials |
 | `src/burst.rs` | What everything is made of, and how it looks when it is struck or bursts, with tests |

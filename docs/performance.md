@@ -2,6 +2,23 @@
 
 [Modernization plan](modernization.md) · [Verification](testing.md)
 
+## Phase 6 combat checks
+
+On 30 December 2026 the Mac test build based on `5b120b8` repeated the [campaign matrix](testing.md#timing-trials) at warp 3 with kit 0. Values below follow seed order 44, then 71. Each assisted flight reached victory, earned every encounter bonus and matched playback. All flights reached ×5.
+
+| World and pilot | Ships lost | Near misses | Ending |
+| --- | --- | --- | --- |
+| Living, assisted | 0, 0 | 258, 252 | Both won |
+| Living, careful | 3, 3 | 238, 332 | Both lost after 12 encounters |
+| Living, bold | 3, 3 | 112, 120 | Both lost |
+| Bionic, assisted | 0, 0 | 297, 258 | Both won |
+| Bionic, careful | 1, 2 | 466, 267 | Both won |
+| Bionic, bold | 3, 3 | 125, 146 | Both lost |
+
+The careful pilot’s results reversed in both worlds compared with the [Phase 5 reference](#reference-campaigns). The pilot targets vulnerable enemies. A local control build kept the extracted families and restored only the old vulnerability of guardian buds during arrival. All 12 result rows then matched Phase 5 exactly, including tick counts and points. Two seeds cannot establish a change in difficulty for players.
+
+Each family extraction also passed both assisted campaigns and matched all 39 [arena traces](testing.md#combat-and-bosses) captured after the armour correction. The wheel’s ring scales a direction by the radius first and by the boss size second. Combining those factors first changed launch coordinates in all four live wheel fights.
+
 ## Phase 5 timing decision
 
 **Retain variable updates.** The [test-only prototype](../src/headless/timing.rs) improved one contact case but changed projectile counts, delayed some first responses and required more simulation work at higher speeds. [ADR 03](decisions/03.md) records the decision. No player-facing switch or fixed-tick recording format was added.

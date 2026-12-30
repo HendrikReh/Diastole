@@ -16,7 +16,8 @@ use crate::{
 };
 
 const FORMAT: u32 = 1;
-const SIMULATION: u32 = 1;
+// Arrival protection changes target selection and damage before a guardian is in position.
+const SIMULATION: u32 = 2;
 pub const MAX_TICKS: u32 = 108_000;
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 

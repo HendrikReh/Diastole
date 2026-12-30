@@ -87,7 +87,12 @@ mod tests {
     #[test]
     fn rules_do_not_open_devices_or_load_assets() {
         for (name, source) in [
-            ("play", include_str!("play.rs")), ("arms", include_str!("arms.rs")), ("boss", include_str!("boss.rs")),
+            ("combat", include_str!("play/combat.rs")), ("play", include_str!("play.rs")), ("arms", include_str!("arms.rs")), ("boss", include_str!("boss.rs")),
+            ("matron", include_str!("boss/matron.rs")),
+            ("wheel", include_str!("boss/wheel.rs")),
+            ("lidded", include_str!("boss/lidded.rs")),
+            ("chain", include_str!("boss/chain.rs")),
+            ("striker", include_str!("boss/striker.rs")),
             ("lifecycle", include_str!("play/lifecycle.rs")), ("eligibility", include_str!("play/eligibility.rs")),
             ("economy", include_str!("play/economy.rs")), ("headless", include_str!("headless.rs")),
         ] {

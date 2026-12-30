@@ -13,7 +13,7 @@ use crate::{
     burst,
     design::{HALF_H, HALF_W},
     fx::{Boom, Toast, What},
-    play::{Enemy, Flash, LevelThing, Run},
+    play::{Enemy, LevelThing, Run, combat::Attack},
     world,
 };
 
@@ -40,8 +40,6 @@ struct Halo;
 
 /// Points for a cut, before daring and speed.
 const CUT: u32 = 200;
-/// What is left of the others afterwards.
-const SHOCK: f32 = 0.5;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, cut.in_set(Phase::Encounters).before(crate::boss::BossStep).run_if(in_state(Screen::Playing)));
@@ -84,9 +82,10 @@ fn cut(
     for Cut(wave, at) in cuts.drain() {
         let mut lost = 0;
         for (e, t, _, mut en) in q.iter_mut().filter(|(.., tied, _)| tied.wave == wave) {
+            if !en.strike(&mut commands, e, Attack::Shock).landed() {
+                continue;
+            }
             lost += 1;
-            en.hp *= SHOCK;
-            commands.entity(e).insert_if_new(Flash(0.12));
             if t.translation.y.abs() < HALF_H + 1.0 {
                 boom.write(Boom::spark(t.translation.truncate(), Glow::Signal));
             }

@@ -11,7 +11,7 @@ use crate::{
     input::Intent,
     design::*,
     fx::{Boom, What},
-    play::{Enemy, Flash, LevelThing, Player, Run, Scab, Shot, Solid, player_shot},
+    play::{Enemy, LevelThing, Player, Run, Scab, Shot, Solid, Valve, combat::{Attack, Impact, surface}, player_shot},
     simulation::{Appearance, Shake},
 };
 
@@ -34,7 +34,7 @@ pub(crate) fn laser(
     player: Query<&Transform, (With<Player>, Without<Ray>)>,
     mut ray: Query<(&mut Transform, Option<&mut Visibility>, &mut Ray)>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy), Without<Ray>>,
-    mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>), Without<Ray>>,
+    mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>, Has<Valve>), Without<Ray>>,
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
 ) {
@@ -70,8 +70,8 @@ pub(crate) fn laser(
     // The nearest thing solid enough to stop light.
     let wall = solids
         .iter()
-        .filter(|(_, st, s, _)| s.active && (st.translation.x - nose.x).abs() < s.half.x && st.translation.y + s.half.y > nose.y)
-        .map(|(e, st, s, _)| (e, st.translation.y - s.half.y, st.translation.truncate()))
+        .filter(|(_, st, s, ..)| s.active && (st.translation.x - nose.x).abs() < s.half.x && st.translation.y + s.half.y > nose.y)
+        .map(|(e, st, s, ..)| (e, st.translation.y - s.half.y, st.translation.truncate()))
         .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.2.x.total_cmp(&b.2.x)));
     let end = wall.map_or(HALF_H + 1.0, |w| w.1).clamp(nose.y, HALF_H + 1.0);
     let hurt = laser_dps(level) * run.nature.bite * dt;
@@ -87,23 +87,19 @@ pub(crate) fn laser(
         if en.hp <= 0.0 || (!feels_it && (p.y < nose.y || p.y - en.radius > end || (p.x - nose.x).abs() > en.radius + width)) {
             continue;
         }
-        if !en.armored {
-            en.hp -= hurt;
-            commands.entity(e).insert_if_new(Flash(0.04));
-        }
+        let result = en.strike(&mut commands, e, Attack::Laser(hurt));
         if glint {
             let at = vec2(nose.x, p.y - en.radius * 0.6);
-            boom.write(if en.armored { Boom::small(at, What::Glance(Vec2::Y)) } else { Boom::hit(at, Weapon::Lance, Vec2::Y, 0.5 * level as f32, Some(burst::of(en.kind, run.world(), run.level))) }.over(p.z));
+            boom.write(if result == Impact::Glance { Boom::small(at, What::Glance(Vec2::Y)) } else { Boom::hit(at, Weapon::Lance, Vec2::Y, 0.5 * level as f32, Some(burst::of(en.kind, run.world(), run.level))) }.over(p.z));
         }
     }
     if let Some((e, y, _)) = wall
         && y <= HALF_H
+        && let Ok((_, _, _, scab, valve)) = solids.get_mut(e)
     {
-        let mut on = None;
-        if let Ok((_, _, _, Some(mut scab))) = solids.get_mut(e) {
-            on = Some(burst::plug(run.world()));
-            scab.0 -= hurt;
-            commands.entity(e).insert_if_new(Flash(0.04));
+        let on = surface(run.world(), scab.is_some(), valve);
+        if let Some(mut scab) = scab {
+            scab.strike(&mut commands, e, Attack::Laser(hurt));
         }
         if glint {
             boom.write(Boom::hit(vec2(nose.x, y), Weapon::Lance, Vec2::Y, 0.5 * level as f32, on));
@@ -178,7 +174,7 @@ pub(crate) fn blasts(
     mut blasts: Query<(Entity, &Transform, &mut Blast)>,
     shots: Query<(Entity, &Transform, &Shot)>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy)>,
-    mut scabs: Query<(&Transform, &mut Scab)>,
+    mut scabs: Query<(Entity, &Transform, &mut Scab)>,
     run: Res<Run>,
     mut boom: MessageWriter<Boom>,
 ) {
@@ -193,17 +189,17 @@ pub(crate) fn blasts(
             }
         }
         for (ee, et, mut en) in &mut enemies {
-            if !en.armored && et.translation.truncate().distance(at) < r + en.radius && !b.hurt.contains(&ee) {
+            if et.translation.truncate().distance(at) < r + en.radius && !b.hurt.contains(&ee)
+                && en.strike(&mut commands, ee, Attack::Bomb).landed()
+            {
                 b.hurt.push(ee);
-                en.hp -= BOMB_DAMAGE;
                 let p = et.translation;
                 boom.write(Boom::hit(p.truncate(), Weapon::Bomb, p.truncate() - at, BOMB_DAMAGE, Some(burst::of(en.kind, run.world(), run.level))).over(p.z));
-                commands.entity(ee).insert_if_new(Flash(0.12));
             }
         }
-        for (st, mut s) in &mut scabs {
+        for (id, st, mut s) in &mut scabs {
             if st.translation.truncate().distance(at) < r {
-                s.0 = 0.0;
+                s.strike(&mut commands, id, Attack::Bomb);
             }
         }
         if b.age > 0.6 {
@@ -229,7 +225,7 @@ pub(crate) fn drones(
     player: Query<&Transform, (With<Player>, Without<Drone>)>,
     mut drones: Query<(Entity, &mut Transform, &mut Drone)>,
     shots: Query<(Entity, &Transform, &Shot), (Without<Drone>, Without<Player>)>,
-    mut enemies: Query<(&Transform, &mut Enemy), (Without<Drone>, Without<Player>)>,
+    mut enemies: Query<(Entity, &Transform, &mut Enemy), (Without<Drone>, Without<Player>)>,
     mut boom: MessageWriter<Boom>,
 ) {
     let Ok(p) = player.single() else { return };
@@ -257,14 +253,13 @@ pub(crate) fn drones(
                 boom.write(Boom::spark(st.translation.truncate(), Glow::Teal));
             }
         }
-        for (et, mut en) in &mut enemies {
-            if !en.armored && et.translation.truncate().distance(at) < 0.45 + en.radius {
-                en.hp -= 9.0 * run.nature.bite * clock.real;
-                // It scratches all the time, which shows a few times in a second.
-                if fastrand::f32() < 9.0 * clock.real {
-                    let way = et.translation.truncate() - at;
-                    boom.write(Boom::hit(at + way.normalize_or_zero() * 0.45, Weapon::Burr, way, 0.8, Some(burst::of(en.kind, run.world(), run.level))).over(et.translation.z));
-                }
+        for (id, et, mut en) in &mut enemies {
+            if et.translation.truncate().distance(at) < 0.45 + en.radius
+                && en.strike(&mut commands, id, Attack::Drone(9.0 * run.nature.bite * clock.real)).landed()
+                && fastrand::f32() < 9.0 * clock.real
+            {
+                let way = et.translation.truncate() - at;
+                boom.write(Boom::hit(at + way.normalize_or_zero() * 0.45, Weapon::Burr, way, 0.8, Some(burst::of(en.kind, run.world(), run.level))).over(et.translation.z));
             }
         }
     }

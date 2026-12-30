@@ -1,11 +1,13 @@
 //! The run itself: scrolling map, waves, the ship, shots, damage and pickups.
 
+pub(crate) mod combat;
 pub mod economy;
 mod eligibility;
 mod lifecycle;
 mod random;
 pub mod presentation;
 
+use combat::{Attack, Impact, bury_the_dead, crumble, take_hits};
 use eligibility::{Eligibility, Speeds};
 
 use lifecycle::{Destination, Encounter, Ship};
@@ -302,13 +304,14 @@ pub struct Enemy {
     pub radius: f32,
     /// Sparks off shots without taking damage.
     pub armored: bool,
+    lethal: Option<Attack>,
 }
 
 impl Run {
     pub fn enemy(&mut self, kind: Kind, grit: f32) -> Enemy {
         let s = kind.stats();
         self.enemies_spawned += 1;
-        Enemy { order: self.enemies_spawned, kind, hp: s.hp * grit, max: s.hp * grit, radius: s.radius, armored: false }
+        Enemy { order: self.enemies_spawned, kind, hp: s.hp * grit, max: s.hp * grit, radius: s.radius, armored: false, lethal: None }
     }
 }
 
@@ -348,7 +351,7 @@ pub struct Solid {
 pub(crate) struct Scab(pub f32);
 
 #[derive(Component)]
-struct Valve(f32);
+pub(crate) struct Valve(f32);
 
 #[derive(Component)]
 struct TurretGun(f32);
@@ -406,6 +409,7 @@ pub struct HitPlayer(pub f32, pub Vec2);
 const CRUSHED: f32 = f32::INFINITY;
 
 pub struct Killed {
+    pub(crate) by: Attack,
     pub entity: Entity,
     pub kind: Kind,
     pub pos: Vec2,
@@ -637,12 +641,8 @@ fn hooks(
             pose.translation = vec3(0.0, 0.0, 0.25);
             pose.rotation = Quat::from_rotation_z(Vec2::Y.angle_to(way));
             pose.scale = vec3(THICK, long, THICK);
-            if b.out >= 1.0 {
-                e.hp -= bite;
-                if fastrand::f32() < 11.0 * clock.real {
-                    commands.entity(id).insert_if_new(Flash(0.05));
-                    boom.write(Boom::hit(at + way.normalize_or_zero() * long, Weapon::Burr, way, 0.9, Some(burst::of(e.kind, run.world, run.level))).over(t.translation.z));
-                }
+            if b.out >= 1.0 && e.strike(&mut commands, id, Attack::Hook(bite)).landed() && fastrand::f32() < 11.0 * clock.real {
+                boom.write(Boom::hit(at + way.normalize_or_zero() * long, Weapon::Burr, way, 0.9, Some(burst::of(e.kind, run.world, run.level))).over(t.translation.z));
             }
         }
         let full = pose.scale.y.max(0.6);
@@ -1188,6 +1188,22 @@ pub(crate) fn trajectory(a: (&Transform, &Shot), b: (&Transform, &Shot)) -> std:
         .then_with(|| a.1.radius.total_cmp(&b.1.radius))
 }
 
+fn direct_hit(commands: &mut Commands, boom: &mut MessageWriter<Boom>, sfx: &mut MessageWriter<Sfx>, run: &Run,
+    id: Entity, enemy: &mut Enemy, at: Vec3, by: Weapon, velocity: Vec2, bite: f32,
+) {
+    match enemy.strike(commands, id, Attack::Direct(by, bite)) {
+        Impact::Glance => {
+            boom.write(Boom::small(at.truncate(), What::Glance(velocity)).over(at.z));
+            sfx.write(Sfx("thud"));
+        }
+        Impact::Hit | Impact::Killed => {
+            boom.write(Boom::hit(at.truncate(), by, velocity, bite, Some(burst::of(enemy.kind, run.world, run.level))).over(at.z));
+            sfx.write(Sfx("hit"));
+        }
+        Impact::Gone => {}
+    }
+}
+
 fn shots_vs_world(
     mut commands: Commands,
     run: Res<Run>,
@@ -1220,20 +1236,13 @@ fn shots_vs_world(
                 .filter(|(_, et, en)| en.hp > 0.0 && et.translation.truncate().distance(at) <= en.radius + s.radius)
                 .min_by_key(|(_, _, en)| en.order);
             if let Some((ee, et, mut en)) = target {
-                if en.armored {
-                    boom.write(Boom::small(at, What::Glance(s.vel)).over(et.translation.z));
-                    sfx.write(Sfx("thud"));
-                } else {
-                    en.hp -= bite;
-                    commands.entity(ee).insert_if_new(Flash(0.05));
-                    boom.write(Boom::hit(at, by, s.vel, bite, Some(burst::of(en.kind, run.world, run.level))).over(et.translation.z));
-                    sfx.write(Sfx("hit"));
-                }
+                direct_hit(&mut commands, &mut boom, &mut sfx, &run, ee, &mut en, at.extend(et.translation.z), by, s.vel, bite);
                 if s.splash > 0.0 {
                     let mut high = 0.0f32;
-                    for (_, et, mut en) in &mut enemies {
-                        if !en.armored && et.translation.truncate().distance(at) < en.radius + s.splash {
-                            en.hp -= bite * 0.6;
+                    for (id, et, mut en) in &mut enemies {
+                        if et.translation.truncate().distance(at) < en.radius + s.splash
+                            && en.strike(&mut commands, id, Attack::Splash(by, bite)).landed()
+                        {
                             high = high.max(et.translation.z);
                         }
                     }
@@ -1247,23 +1256,19 @@ fn shots_vs_world(
             .filter(|(_, st, solid, ..)| solid.active && circle_vs_box(at, s.radius * 0.5, st.translation.truncate(), solid.half).is_some())
             .min_by(|a, b| position(a.1.translation.truncate(), b.1.translation.truncate()));
         if let Some((se, st, _, scab, valve)) = wall {
-            let on = if scab.is_some() { Some(burst::plug(run.world)) } else { valve.then(|| burst::valve(run.world)) };
+            let on = combat::surface(run.world, scab.is_some(), valve);
             if let Some(mut p) = scab
                 && !s.foe
             {
-                p.0 -= bite;
-                commands.entity(se).insert_if_new(Flash(0.05));
+                p.strike(&mut commands, se, Attack::Direct(by, bite));
             }
             // What grows on the block feels it.
             let on_it = |t: &Transform| t.translation.truncate().distance_squared(st.translation.truncate()) < 1.0;
             if !s.foe
                 && let Some((ge, gt, mut gun)) = enemies.iter_mut().filter(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt)).min_by_key(|(_, _, g)| g.order)
             {
-                gun.hp -= bite;
-                commands.entity(ge).insert_if_new(Flash(0.05));
                 let edge = gt.translation.truncate() - s.vel.normalize_or_zero() * gun.radius * 0.7;
-                boom.write(Boom::hit(edge, by, s.vel, bite, Some(burst::of(gun.kind, run.world, run.level))).over(gt.translation.z));
-                sfx.write(Sfx("hit"));
+                direct_hit(&mut commands, &mut boom, &mut sfx, &run, ge, &mut gun, edge.extend(gt.translation.z), by, s.vel, bite);
             }
             boom.write(if s.foe { Boom::spark(at, Glow::Ruby) } else { Boom::hit(at, by, s.vel, bite, on) });
             commands.entity(e).despawn();
@@ -1272,20 +1277,6 @@ fn shots_vs_world(
     incoming.sort_unstable_by(|a, b| position(a.1, b.1).then_with(|| a.0.total_cmp(&b.0)));
     for hit in incoming {
         hits.write(hit);
-    }
-}
-
-/// Resin plugs give way, whatever wore them down, and spill what they held.
-fn crumble(mut commands: Commands, mut run: ResMut<Run>, q: Query<(Entity, &Transform, &Scab)>, mut boom: MessageWriter<Boom>) {
-    let mut broken: Vec<_> = q.iter().filter(|(_, _, s)| s.0 <= 0.0).collect();
-    broken.sort_unstable_by(|a, b| position(a.1.translation.truncate(), b.1.translation.truncate()));
-    for (e, t, _) in broken {
-        let at = t.translation.truncate();
-        boom.write(Boom::large(at, 1.4, What::Made(burst::plug(run.world))).over(0.4));
-        commands.entity(e).despawn();
-        for _ in 0..3 {
-            spawn_pickup(&mut commands, &mut run.random.reward, at, Pickup::Cash(10));
-        }
     }
 }
 
@@ -1298,120 +1289,12 @@ fn ram(clock: Res<Clock>, player: Query<(&Transform, &Player)>, mut enemies: Que
             if p.invuln <= 0.0 {
                 contacts.push((e.order, HitPlayer(e.kind.stats().contact, et.translation.truncate())));
             }
-            if !e.armored {
-                e.hp -= 30.0 * clock.real;
-            }
+            e.resolve(Attack::Ram(clock.real));
         }
     }
     contacts.sort_unstable_by_key(|hit| hit.0);
     for (_, hit) in contacts {
         hits.write(hit);
-    }
-}
-
-fn take_hits(
-    mut commands: Commands,
-    mut hits: ResMut<Pending<HitPlayer>>,
-    mut run: ResMut<Run>,
-    mut q: Query<(Entity, &Transform, &mut Player)>,
-    mut veil: Query<&mut Veil>,
-    mut shake: ResMut<Shake>,
-    mut boom: MessageWriter<Boom>,
-    mut sfx: MessageWriter<Sfx>,
-    mut toast: MessageWriter<Toast>,
-    mut say: MessageWriter<Say>,
-) {
-    let Ok((e, t, mut p)) = q.single_mut() else {
-        hits.clear();
-        return;
-    };
-    let at = t.translation.truncate();
-    for h in hits.drain() {
-        let crushed = h.0 == CRUSHED;
-        if (p.invuln > 0.0 && !crushed) || run.cleared() {
-            continue;
-        }
-        run.nerve = Nerve::default();
-        let (level, heating) = (run.loadout.husk, run.nature.heating);
-        if !crushed && run.shield.takes(h.0 * heating, level) {
-            p.invuln = JOLT;
-            veil.iter_mut().for_each(|mut v| v.strike(h.1 - at));
-            shake.0 = (shake.0 + 0.3).min(1.0);
-            boom.write(Boom::small(at, What::Shield(h.1 - at, run.shield.heat)));
-            sfx.write(Sfx("lance"));
-            if run.shield.burst {
-                p.invuln = 0.9;
-                boom.write(Boom::large(at, 1.3, What::Torn));
-                toast.write(Toast::small("SHIELD OVERHEATED"));
-                say.write(Say("overheat".into()));
-                sfx.write(Sfx("hiss"));
-            }
-            continue;
-        }
-        p.invuln = 0.9;
-        shake.0 = (shake.0 + 0.6).min(1.0);
-        if !run.god {
-            run.hull = (run.hull - h.0 * run.nature.hurt).max(0.0);
-        }
-        sfx.write(Sfx("hurt"));
-        boom.write(Boom::small(at, What::Hurt(h.1 - at)));
-        if run.hull <= 0.0 {
-            boom.write(Boom::large(at, 3.0, What::Lost));
-            shake.0 = 1.0;
-            commands.entity(e).despawn();
-            run.lose_ship();
-            info!("ship lost in region {} at row {} of {}", run.level + 1, run.next_row, run.here().rows.len());
-            break;
-        }
-    }
-}
-
-fn bury_the_dead(
-    mut commands: Commands,
-    mut run: ResMut<Run>,
-    q: Query<(Entity, &Transform, &Enemy, Option<&Flyer>, Option<&Tied>)>,
-    rendered: Option<Res<Rendered>>,
-    wicks: Query<(Entity, &ChildOf), With<Wick>>,
-    mut killed: ResMut<Pending<Killed>>,
-    mut cuts: ResMut<Pending<Cut>>,
-    mut boom: MessageWriter<Boom>,
-    mut shake: ResMut<Shake>,
-) {
-    let mut dead: Vec<_> = q.iter().filter(|(_, _, en, ..)| en.hp <= 0.0).collect();
-    dead.sort_unstable_by_key(|(_, _, en, ..)| en.order);
-    for (e, t, en, flyer, tied) in dead {
-        let (s, at) = (en.kind.stats(), t.translation.truncate());
-        if let Some(t) = tied.filter(|t| t.keeper) {
-            cuts.write(Cut(t.wave, at));
-        }
-        run.earn(s.score);
-        run.kills += 1;
-        if run.flying() {
-            let feast = run.nature.feast;
-            run.heal(feast);
-        }
-        killed.write(Killed { entity: e, kind: en.kind, pos: at });
-        boom.write(Boom::dead(t.translation, en.kind, run.world, run.level));
-        shake.0 = (shake.0 + s.hp * 0.012).min(0.9);
-        let (big, small) = (s.cash / 25, s.cash % 25 / 5);
-        (0..big).for_each(|_| spawn_pickup(&mut commands, &mut run.random.reward, at, Pickup::Cash(25)));
-        (0..small).for_each(|_| spawn_pickup(&mut commands, &mut run.random.reward, at, Pickup::Cash(5)));
-        if let Some(f) = flyer
-            && let Some((left, total)) = run.waves.get_mut(&f.wave)
-        {
-            *left -= 1;
-            // Clearing a whole formation earns a capsule.
-            if *left == 0 && *total >= 4 {
-                spawn_pickup(&mut commands, &mut run.random.reward, at, Pickup::Capsule);
-            }
-        }
-        // Now and then the whole body falls out of the burst and down to the ground.
-        if rendered.is_some() && flyer.is_some() && fastrand::u8(..5) < 2 {
-            commands.entity(e).remove::<(Enemy, Flyer, Tied)>().insert(Fallen::new(Vec2::NEG_Y * 3.0));
-            wicks.iter().filter(|(_, of)| of.parent() == e).for_each(|(w, _)| commands.entity(w).despawn());
-        } else {
-            commands.entity(e).despawn();
-        }
     }
 }
 
