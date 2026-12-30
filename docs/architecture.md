@@ -1,0 +1,77 @@
+# Flight architecture
+
+[Modernization plan](modernization.md) · [Decision records](decisions/README.md)
+
+These are target contracts for a gradual migration. Today [main.rs](../src/main.rs) assembles one Bevy application. [Run](../src/play.rs#L50) holds flight data, [design.rs](../src/design.rs) holds testable rules and [Screen](../src/main.rs#L53) gates systems. Keep the application and existing level format. Move responsibilities where an invariant needs an owner.
+
+## Boundaries
+
+| Owner | Reads and writes | Boundary to enforce |
+| --- | --- | --- |
+| Rules | Domain values and math, pure decisions about damage, paths, economy and rewards | No window, clock service, asset handles or file access |
+| Content | Immutable definitions indexed by stable keys | Validate references once. Keep mutable flight data elsewhere. |
+| Simulation | ECS positions, movement, collisions, identity, commands, seed streams and lifecycle | Same systems in a minimal test app and the rendered game |
+| Input adapters | Device events, touch gestures, autopilot or recorded inputs | Emit logical actions. Menu navigation remains separate. |
+| Presentation | Snapshots, optional children, effects, music, messages and HUD | A missing mesh, lamp or sound cannot suppress a hit or award |
+| Storage | Validated snapshots and release-specific readers | Explicit writes at domain transitions. No filesystem dependency in rule tests. |
+| Platform | Window, thermal state, clipboard, lifecycle and presentation capabilities | Narrow safe interfaces. Audit native assumptions on upgrades. |
+
+Use private fields for eligibility, prices, rewards and state transitions. Group identity, player, equipment, economy, scoring, eligibility, region and encounter inside the flight first. Split resources where measured scheduling or borrowing needs justify it. Use module visibility, import checks where practical and a no-renderer construction test. A simulation may use ECS math and transforms while remaining independent of visual bundles.
+
+## One simulation update
+
+1. Sample input and consume each edge once. Keep held buttons separate from presses. Preserve accumulated pointer movement across ticks.
+2. Apply validated commands, then advance player and world clocks.
+3. Move actors and projectiles, run behaviours, then detect contacts.
+4. Resolve armour and damage, followed by deaths, points and drops.
+5. Apply encounter and region transitions, then emit optional feedback.
+
+Name these phases in the schedule. Order conflicting operations explicitly and test when deferred ECS changes become visible. Independent work may overlap inside a phase. A command lasts until processed or explicitly rejected. A pending transition survives suspension. A flash, sound or toast may expire harmlessly.
+
+## State transitions
+
+| Event | Required outcome |
+| --- | --- |
+| Enter a region | Spawn once and begin scrolling. Retain the flight world and starting region. |
+| Lose a ship | Remove the player, decrement once and enter respawn or elimination. Only the respawn owner may recreate the ship. |
+| Pause, lose focus or visit Settings and Equip | Freeze cooldowns, movement, pickup expiry, breath, shield heat, Nerve, invulnerability, respawn and encounter timers. Menu time and appropriate audio may continue. |
+| Resume | Return to the suspended state. Opening a menu cannot reset a fight, timer or player. |
+| Defeat a guardian | Clear the hold and award its drops once, even across a pause. |
+| Defeat a regional boss | Record eligible completion and rewards once. With ships remaining, proceed through the gift, shop and next region. |
+| Defeat the final boss | Go directly to victory. The boss objective wins a simultaneous final loss. |
+| Lose the last ship on a nonfinal boss kill | Preserve eligible boss credit and rewards. The proposed tie-break ends the flight after credit without inventing a spare ship. Test this case separately. |
+
+Ship control and encounter phase are independent. The player can be respawning during a boss fight. A menu overlays both. An invulnerable preview in Regions is a presentation context and cannot affect a real flight.
+
+## Scores and progress
+
+Bind the destination table to the flight world at launch. Carry the world through qualification, name entry, saving and restart. The world shown by a menu or preview cannot change that identity. Qualification includes giving up and every direct ending.
+
+| Condition | Enter scores | Earn progress |
+| --- | --- | --- |
+| Ordinary flight from I, including Regions | Yes | Yes |
+| Ordinary flight from a later unlocked region | No | Yes |
+| God Mode at any point, including while paused | No | No |
+| Menu demonstration, CLI demo, bold pilot or automated test flight | No | No |
+| Forced win or loss, skipped encounter, artificial equipment, gifts, nectar or forced locked ship | No | No |
+| Normal accessibility options | Unchanged | Unchanged |
+
+Classify assistance when constructing the flight and permanently record any subsequent disqualification at the point of use. Keep the reason for the ending screen. A player choosing an unlocked ship differs from a test override. Normal later starts may receive the standard region equipment. Test automation uses disposable storage. Keep the CLI demo's existing guarantee of no player file reads or writes.
+
+Award points at the current speed with the existing Nerve and nature multipliers. Nectar is never multiplied. Preserve speed changes and record a mixed designation or range. Previously earned points stay fixed. Purchases and refunds validate stock, price, capacity and eligibility together. Equip may change precisely what was purchased. It cannot reset unrelated cooldowns or provide a refund for free equipment.
+
+## Reproducibility and timing
+
+Use independent encounter, reward, gift, boss and pilot random streams derived from a recorded seed. Cosmetic draws cannot affect play. Break ties with stable domain identities where a different order changes the outcome. Avoid imposing a global entity sort without evidence.
+
+Record build and simulation versions, content identity, seed, starting configuration, command tick and periodic gameplay state checks. During the variable-step transition record each simulation delta as well. Compare game state in stable order, excluding render entities, addresses and wall clock. Reject incompatible recordings with a reason. Locate the first divergent checkpoint before comparing detailed traces. The guarantee covers one build and platform.
+
+Evaluate 60 simulation ticks per game second with interpolation of visual transforms only. Preserve `Clock.real` as speed-adjusted player time and `Clock.dt` as world time including breath and hush. At 200% this may cost 120 ticks per wall second. Bound catch-up, account for discarded excess delay and pause on significant interruptions. Do not spend a long suspension as one oversized collision step. Keep the current scheduler until [timing evidence](performance.md) supports adoption.
+
+## Combat and content
+
+Weapon systems find contacts and preserve each weapon's geometry and special effects. A shared resolver handles vulnerability, attribution, damage, death and rate-limited feedback. Cover direct shots, lasers, splash, bombs, drones, hooks, ramming, walls and environmental hazards. Separate boss families one at a time. Share attack primitives while retaining bespoke attacks, previews, telegraphs and safe gaps.
+
+Use permanent keys for worlds, regions, ships, enemies, bosses, upgrades and gifts. Resolve the world and region pair to level text, appearance, boss identity, attack, music, voice, pictures and generator keys. Keep rules in Rust and [level syntax](../assets/levels/README.md) unchanged. Validate uniqueness and completeness, including both worlds' material and model names, motion nodes, overview hooks and ending counts. Test insertion and renaming by reordering a fixture. Current `PLACE` numbers, `FREED` and land keys are historical identities. Never recycle them as display indices.
+
+A clean-checkout demonstration should extend one content set through its generator, rule tests, catalogue validation, preview and flight. Generate factual tables or verify them against definitions. Keep authored descriptions and art under human control.

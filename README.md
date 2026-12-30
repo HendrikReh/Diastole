@@ -136,6 +136,8 @@ Your high scores, your settings and the regions you have finished are in `~/Libr
 
 ## Change things
 
+The [engineering plan](docs/modernization.md) explains the proposed architecture, compatibility rules and how to verify each change. The table below describes the current game.
+
 | Path | What |
 | --- | --- |
 | `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |

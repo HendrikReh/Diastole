@@ -1,0 +1,58 @@
+# Local verification
+
+[Modernization plan](modernization.md) · [Budgets](performance.md) · [Compatibility](compatibility.md)
+
+## Running today's checks
+
+Use a target directory exclusive to the checkout. Preserve the real Cargo and rustup environment during builds. Give the executable a disposable home. [AGENTS.md](../AGENTS.md) has the current visual and device procedures.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/target"
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+CARGO_TARGET_DIR="$PWD/target-ios-lint" PATH="$(dirname "$(rustup which cargo)"):$PATH" cargo clippy --locked --target aarch64-apple-ios -- -D warnings
+cargo build --locked --release
+profile=$(mktemp -d) || exit 1
+HOME="$profile" "$CARGO_TARGET_DIR/release/diastole" --demo --god --mute --level 4 --kit 2 --shots shots/desert --every 3 --quit-after 30
+```
+
+For campaign smoke tests run the same binary without screenshots using `--demo --god --warp 3 --quit-after 700`. Repeat with `--world bionic`. Check the log for all guardians and bosses, completion, stalls and shader errors. A timeout alone does not demonstrate victory. For graphics comparisons use the [two-profile procedure](../README.md#high-and-fast-graphics) because CLI demo ignores settings.
+
+## Proposed local tiers
+
+These `just` recipes are planned under Xenon2-4n9.12.4. They do not exist at the review baseline. Keep plain Cargo entry points and add worktree-local equivalents.
+
+| Tier | Planned commands | Required evidence |
+| --- | --- | --- |
+| Fast | `check`, `test`, `lint` | Compilation, warnings denied for applicable targets, focused regression, short simulations and rule properties |
+| Comprehensive | `assets`, `audit`, `smoke`, `verify` | Fast tier plus catalogue, generated assets, documentation checks, dependency review, migration fixtures and complete campaigns |
+| Candidate | `benchmark`, `release-check` | Controlled performance, visual comparisons, supported-device evidence and a non-publishing packaging rehearsal |
+
+Report pass, fail or unverified per check, including the build, commands and reason for missing evidence. Never start a phone session, register devices or publish from a general verification recipe. Device evidence is gathered separately with permission.
+
+## Regression matrix
+
+| Scenario | Evidence |
+| --- | --- |
+| Select the other world through Regions | Both directions, region I, distinct thresholds, give up, victory, name entry and restart. Correct table and unlocks. |
+| Lose a ship and interrupt play | Pause before and at expiry, visit Settings, background and resume. Player count, hull, inventory, shots and timers agree. |
+| Interrupt a boss death | Delay across multiple message rotations. Exactly one reward, transition and completion where eligible. Simulate simultaneous last-ship death. |
+| Enable God Mode only while paused | Buy in Equip and disable before resume. Assert permanent disqualification, including refunds and direct endings. |
+| Change speed while firing or breathing | Check point totals, multiplier record, both clocks, cooldowns and input edges under stalls. |
+| Generate command and save sequences | Minimize and retain failing seeds. No currency underflow, net item creation by sale, duplicate rewards, unbounded heat, regained eligibility or invalid settings. |
+| Reorder or rename content | Stable identity, old table numbers, generated links, costs, unlocks and boss behaviour remain consistent. |
+| Interrupt persistence | Fail every replacement and migration stage, restart twice, retain the last valid data and distinguish an unsupported version. |
+| Fail a load | Missing and corrupt direct and indirect assets lead to an actionable message or nonzero unattended exit. Normal slow loads finish. |
+| Repeat campaigns | Compare all seven Living and six Bionic regions with guaranteed completion, ordinary pilot and recorded commands. Include transitions through gifts, shop and endings. Watch for retained entities and memory growth. |
+
+For balance, compare repeated seeded distributions using the current approximate kit of half the region number. The historical careful pilot loses zero to two ships per region and up to four in the last. Typical Nerve ranges are ×1.2–3 careful and ×2–5 bold. Both reach ×5 with God Mode and no kit. Treat these as references for investigation. Keep intentional differences separate from defects and compare ambiguous changes individually.
+
+For pictures fix initial state, viewpoint, input, seed and capture tick where possible. Record build, renderer, OS, window, scale and quality. Cover every region, boss, guardian, ship, major screen and intense effect in both graphics modes, plus representative touch layouts and hot rendering. Use perceptual comparisons and review meaningful changes by eye. Preserve raw evidence outside tracked assets. Measure delivery without capture.
+
+## Delivery discipline
+
+Use one task branch and isolated checkout for each independently reversible change. Keep main available for reviews and integration. Scope Cargo outputs to that checkout. On the external drive limit active worktrees to two or three. Separate tasks may proceed concurrently only if authorized and isolated, including services and overlapping files. Use Beads for claims, prerequisites and results. Do not mix unrelated formatting, balance or visual redesign into a refactor.
+
+Record affected targets, expected behaviour, before and after results, added tests, compatibility, visual inspection, performance impact and documentation changes on the issue. For a meaningful regression preserve a failing fixture before applying the repair. Update Unreleased for visible or contributor changes. Independently review migrations, timing, eligibility, native interfaces, presentation synchronization, release scripts and major dependency changes before integration. Game changes require applicable local gates. A documentation-only change requires link, consistency and whitespace checks. Keep incomplete hardware verification explicit.
+
+For documentation, preserve player guidance in README, help and the game. Keep operating instructions in AGENTS.md, rationale in the decision records and measured observations in their original evidence. Check or generate tables for controls, settings, options, content and prices. Keep authored explanations in the player's language. Test any changed site locally.

@@ -7,6 +7,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Added
 
+- A [modernization plan](docs/modernization.md) for contributors records the flight rules, performance evidence and compatibility decisions behind future changes.
+
 - **Frames per second.** Switch on Show FPS in the settings, under Display, and the number stands at the bottom right while you fly.
 - **Equip in the pause menu.** It opens the Grafter’s Hollow in the middle of a flight. Everything out there waits until you are back,
   and what you bought is on the ship when you fly on.
