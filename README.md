@@ -156,6 +156,8 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/world.rs`, `src/unison.rs` | What differs between the two worlds; the waves that hang on one keeper |
 | `assets/levels/` | The seven regions as text files, and the six of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
 | `src/simulation.rs`, `src/headless.rs` | Shared flight schedule, pending commands and the display-free campaign runner |
+| `src/headless/campaigns.rs`, `src/headless/timing.rs` | Test-only campaign checks and 60 Hz trials |
+| `src/measure.rs` | Optional startup, update and steering markers for local measurement |
 | `src/play/presentation.rs` | Attaches models, lights, shield, grafts and hit effects to the flight |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage, pickups, laser, bombs and drones |
 | `src/input.rs` | Held controls, presses and accumulated pointer movement for one flight update |
@@ -229,6 +231,8 @@ Look for `Victory` at the end. Leave out `--god` to allow a loss. The [verificat
 Add `--seed 44` to repeat the random choices for a given sequence of updates. To check a whole flight, use
 `--record living.flight --god --warp 3 --seed 44`, then `--replay living.flight` with the same executable.
 Both commands run without a display. See [Recording a flight](docs/testing.md#recording-a-flight) for both worlds and pause tests.
+
+See [Timing trials](docs/testing.md#timing-trials) to run the two-seed campaign checks or compare the current scheduler with the test-only 60 Hz prototype. The game still uses variable updates.
 
 The game can also play itself on screen. This flies over the desert for half a minute and saves a picture every three seconds:
 

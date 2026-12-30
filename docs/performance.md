@@ -2,6 +2,51 @@
 
 [Modernization plan](modernization.md) · [Verification](testing.md)
 
+## Phase 5 timing decision
+
+**Retain variable updates.** The [test-only prototype](../src/headless/timing.rs) improved one contact case but changed projectile counts, delayed some first responses and required more simulation work at higher speeds. [ADR 03](decisions/03.md) records the decision. No player-facing switch or fixed-tick recording format was added.
+
+### Method and limits
+
+On 30 December 2026 the Mac test build based on `9fa98e2` ran three pairs per speed and world. Each pair replayed the same six seconds of pilot actions at 60 display updates per second in the final arena, with seed 44 and god mode. The middle pair reversed the order. The variable path made 360 updates. The fixed path made 270, 360, 450, 540, 630 or 720 updates. A full app update per simulation tick includes scheduling overhead. The fixed path also copied and interpolated ship, enemy and projectile transforms. The test excluded rendering, checkpoint hashing and the first 30 display updates from timing.
+
+Each cell gives the median of three per-round medians followed by the median of three per-round 99th percentiles, in milliseconds per display update. Other work was running on the Mac. At 100% in Living the candidate medians ranged from 0.94 to 1.78 ms. Treat these as local observations. They cannot establish production frame budgets, a change in GPU cost or a thermal effect.
+
+| Speed | Living variable | Living fixed | Bionic variable | Bionic fixed |
+| --- | ---: | ---: | ---: | ---: |
+| 75% | 0.53 / 1.44 | 0.41 / 1.72 | 0.96 / 3.42 | 0.80 / 3.20 |
+| 100% | 0.71 / 2.35 | 1.09 / 5.43 | 0.71 / 2.13 | 0.95 / 4.01 |
+| 125% | 0.77 / 2.64 | 0.94 / 4.23 | 1.03 / 3.98 | 2.01 / 12.31 |
+| 150% | 0.71 / 2.20 | 1.00 / 3.69 | 1.31 / 27.71 | 2.39 / 21.95 |
+| 175% | 0.83 / 2.72 | 1.61 / 4.98 | 1.22 / 5.91 | 2.23 / 8.62 |
+| 200% | 1.15 / 4.14 | 2.23 / 11.33 | 1.10 / 2.67 | 2.41 / 6.05 |
+
+### Gameplay evidence
+
+- **Timing and traces.** At 100% and 60 display updates per second both worlds matched at every sampled checkpoint. At the other speeds the clocks already differed on update one, so a hash mismatch alone says little about play. At 75% the same commands left 22 projectiles in either reference arena and 23 with fixed ticks. At 125% the corresponding counts were 44 and 45. A separate 30 Hz input trace at 100% also diverged.
+- **Steering.** After 120 display updates at 60 Hz a rightward command moved the current ship on the next update at all six speeds. At 75% the fixed ship first moved on update two. At 100% its simulation moved on update one and its interpolated pose on update two. At 125–200% both moved on update one in this test. The threshold was 0.001 world units. This measures a particular input phase, without hardware or scanout.
+- **Contact accuracy.** At 150% and 30 display updates per second a thorn travelling 30 units per game second crosses 1.5 units per frame. Against a stationary spore, twelve lateral offsets from 0.0 to 1.1 gave four missed contacts in the variable pass and one with three fixed steps. The reference was the distance to the swept segment. Smaller discrete steps can still miss a grazing hit.
+- **Interruptions.** Four ticks at most run per display update. A 200 ms delay at 200% makes 24 ticks due, of which 20 are counted and discarded. A delay of 250 ms or focus loss suspends the driver until explicit resume. The test checks breath, hush, input edges, accumulated drag and absence of catch-up after suspension. These are experimental limits.
+
+### Reference campaigns
+
+The [campaign matrix](../src/headless/campaigns.rs) used the normal scheduler at warp 3, kit 0, with seeds 44 and 71 in that order. Both assisted runs per world won, earned all 14 or 12 encounter bonuses and matched a second app using the recorded commands. All runs reached a best multiplier of ×5. Near misses are totals per flight, so early losses shorten the sample.
+
+| World and pilot | Ships lost | Near misses | Ending |
+| --- | --- | --- | --- |
+| Living, assisted | 0, 0 | 240, 327 | Both won |
+| Living, careful | 1, 2 | 282, 881 | Both won |
+| Living, bold | 3, 3 | 97, 129 | Both lost |
+| Bionic, assisted | 0, 0 | 343, 309 | Both won |
+| Bionic, careful | 3, 3 | 339, 270 | Both lost |
+| Bionic, bold | 3, 3 | 104, 187 | Both lost |
+
+### Rendered reference
+
+Three identical 16-second runs of the normal Mac release clock in Living I used touch mode, 874 × 402, kit 2 and seed 44. After a rejected series, a full repeat passed the [measurement checks](testing.md#local-timing-reports). GPU medians were 7.38, 6.11 and 5.20 ms. All three median display intervals were 16.67 ms and their 99th percentiles were 33.33, 16.67 and 16.67 ms. Reported peak memory ranged from 2.24 to 2.29 GB. Across all threads each process used 22.05–23.45 CPU seconds including startup.
+
+The first update completed after 398–414 ms, the title appeared in game state after 997–1,096 ms and the first playable update after 3,918–4,062 ms. The first directional sample to changed transform took 0.68–0.90 ms. No physical input or display latency was measured. These are exploratory observations on a busy Mac. The 1920 × 1080 and 960 × 540 Living V series switched graphics quality and were rejected. There is no valid 1080p result or rendered fixed-clock comparison. Sustained phone performance, thermal transitions and unplugged energy remain unknown for this change.
+
 ## Phase 4 local checks
 
 In the Mac test build, the [ordering probe](testing.md#recording-a-flight) copied and sorted the same seeded set of shot references 10,000 times per size. The mean per iteration was 0.41 µs for 32 shots, 2.50 µs for 128 and 18.50 µs for 512. The probe excludes the simulation query, allocation and rendering. Repeat it with representative populations before drawing conclusions about frame time.

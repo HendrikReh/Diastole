@@ -2,6 +2,7 @@
 
 python3 tools/measure.py [--rounds 3] [--seconds 25] [--game <program>] [options of the game] [--vs="<variant>"]...
 python3 tools/measure.py --read <log>...
+Add --report <new.json> for startup, update, motion, GPU, display and memory data. Live trials default to seed 44.
 
 The autopilot flies while Metal's own overlay, the HUD, writes down every frame. A variant is what to add: options of the game,
 NAME=value for its environment, or @<program> for another build. All of them fly in turns, because every flight is different
@@ -15,12 +16,12 @@ xcrun devicectl device process launch --terminate-existing --console --device <n
   --environment-variables '{"OS_ACTIVITY_DT_MODE":"YES","MTL_HUD_ENABLED":"1","MTL_HUD_LOG_ENABLED":"1"}' \\
   io.github.hendrikreh.diastole -- --demo --god --level 5 --kit 2 > phone.log
 """
-import argparse, os, re, shlex, statistics, subprocess, sys, tempfile
+import argparse, hashlib, json, os, platform, re, shlex, statistics, subprocess, sys, tempfile, time
 
 from pathlib import Path
 
 from build import release_binary
-from hud import require_frames, samples
+from hud import metrics, require_frames, samples
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The HUD writes one line a second. The first ones are spent on loading and compiling shaders.
@@ -54,7 +55,7 @@ def table(rows):
     print("that is larger than the one between the rounds. It is the time of this chip: an iPhone has its own bottlenecks.")
 
 
-def fly(game, options, seconds, variant, home):
+def fly(game, options, seconds, variant, home, report=None):
     """One flight, as a log."""
     env = os.environ | {"HOME": home, "CARGO_MANIFEST_DIR": ROOT, "MTL_HUD_ENABLED": "1", "MTL_HUD_LOG_ENABLED": "1"}
     more = []
@@ -71,27 +72,61 @@ def fly(game, options, seconds, variant, home):
         sys.exit(f"there is no program at {game}")
     # Of two equal options the game takes the last one.
     call = [game, "--demo", "--god", "--mute", "--uncapped", "--size", "1920x1080", *options, *more, "--quit-after", str(seconds)]
+    if report is not None:
+        env["DIASTOLE_METRICS"] = "1"
+        with open(game, "rb") as binary:
+            report["build"] = hashlib.file_digest(binary, "sha256").hexdigest()
+        report["options"] = call[1:]
+        report["seconds"] = seconds
+        report["initial_graphics"] = "high" if "--touch" not in call else None
+        before = os.times()
+        start = time.monotonic()
     done = subprocess.run(call, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=seconds + 120)
+    if report is not None:
+        report["process_seconds"] = time.monotonic() - start
+        after = os.times()
+        report["cpu_busy_ms"] = 1000 * (after.children_user - before.children_user + after.children_system - before.children_system)
     if done.returncode or "frame times:" not in done.stdout:
         sys.exit(f"{shlex.join(call)}\n{done.stdout[-1500:]}\nincomplete flight (exit {done.returncode})")
     return done.stdout
 
 
+def details(log, result, record):
+    gpu, memory = result
+    shown = [t for i, (_, _, times, _) in enumerate(samples(log)) if i >= SETTLE for t in times]
+    return metrics(log, gpu, shown, memory) | record
+
+
+def save(path, records):
+    if path:
+        with path.open("x") as out:
+            json.dump({"format": 1, "settle": SETTLE, "rounds": records}, out, indent=2, allow_nan=False)
+
+
 def main():
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS, allow_abbrev=False)
+    ask.add_argument("--report", type=Path, help="write timing data to a new local JSON file and enable game markers")
     ask.add_argument("--rounds", type=int, default=3)
     ask.add_argument("--seconds", type=int, default=25)
     ask.add_argument("--game", help="measure this build instead of making a new one")
     ask.add_argument("--vs", action="append", default=[])
     ask.add_argument("--read", nargs="+")
     want, options = ask.parse_known_args()
+    records = []
+    if want.report and want.report.exists():
+        ask.error("choose a new report file")
     if want.read:
         rows = []
         for path in map(Path, want.read):
             try:
-                rows.append((path.name, [frames(path.read_text(errors="replace"))]))
+                log = path.read_text(errors="replace")
+                result = frames(log)
+                rows.append((path.name, [result]))
+                if want.report:
+                    records.append(details(log, result, {"source": path.name, "build": None}))
             except (OSError, ValueError) as error:
                 sys.exit(f"{path}: {error}")
+        save(want.report, records)
         return table(rows)
 
     if want.rounds < 1 or want.seconds < 1:
@@ -100,18 +135,26 @@ def main():
     others = subprocess.run(["pgrep", "-ix", "diastole"], capture_output=True, text=True).stdout.split()
     if others:
         print(f"Another Diastole is running (process {', '.join(others)}), maybe in a simulator. It takes its share of the GPU.")
+    if want.report and any(flag in options or any(flag in shlex.split(v) for v in want.vs) for flag in ("--shots", "--record", "--replay", "--headless")):
+        ask.error("timed reports require rendered flights without captures")
+    if want.report and "--seed" not in options:
+        options.extend(["--seed", "44"])
     variants = ["", *want.vs]
     rounds = [[] for _ in variants]
     with tempfile.TemporaryDirectory() as home:
         for i in range(want.rounds):
             for variant, mine in zip(variants, rounds):
-                log = fly(game, options, want.seconds, variant, home)
+                record = {"round": i + 1, "variant": len(records) % len(variants), "os": platform.platform()} if want.report else None
+                log = fly(game, options, want.seconds, variant, home, record)
                 # Stop the whole comparison so a failed variant never leaves an unmatched control.
                 try:
                     mine.append(frames(log))
+                    if record is not None:
+                        records.append(details(log, mine[-1], record))
                 except ValueError as error:
                     sys.exit(f"round {i + 1}, {variant or 'as it is'}: {error}. Repeat the comparison.")
                 print(f"round {i + 1} of {want.rounds}  {statistics.median(mine[-1][0]):5.1f} ms  {variant or 'as it is'}", flush=True)
+    save(want.report, records)
     table([(variant or "as it is", mine) for variant, mine in zip(variants, rounds)])
 
 

@@ -16,7 +16,7 @@ pub struct Intent {
 
 /// Sampling may run more or less often than simulation. Keep the latest held state, all travel and each press.
 #[derive(Resource, Default)]
-struct Buffer {
+pub(crate) struct Buffer {
     held: Intent,
     drag: Vec2,
     bombs: u32,
@@ -24,14 +24,14 @@ struct Buffer {
 }
 
 impl Buffer {
-    fn sample(&mut self, input: Intent) {
+    pub(crate) fn sample(&mut self, input: Intent) {
         self.held = Intent { dir: input.dir, fire: input.fire, slow: input.slow, ..default() };
         self.drag += input.drag;
         self.bombs += u32::from(input.bomb);
         self.shields += u32::from(input.shield);
     }
 
-    fn take(&mut self) -> Intent {
+    pub(crate) fn take(&mut self) -> Intent {
         let input = Intent {
             drag: std::mem::take(&mut self.drag),
             bomb: self.bombs > 0,

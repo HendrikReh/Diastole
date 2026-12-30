@@ -1,5 +1,10 @@
 //! Fly one campaign with the usual autopilot and flight systems, using a manual clock and no platform plugins.
 
+#[cfg(test)]
+mod campaigns;
+#[cfg(test)]
+mod timing;
+
 use std::{hash::DefaultHasher, time::Duration};
 
 use bevy::{prelude::*, state::app::StatesPlugin};

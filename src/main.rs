@@ -16,6 +16,7 @@ mod handover;
 mod headless;
 mod input;
 mod heat;
+mod measure;
 mod nerve;
 mod nursery;
 mod play;
@@ -268,6 +269,7 @@ fn options() -> Result<Options, String> {
 }
 
 fn main() -> AppExit {
+    let started = std::time::Instant::now();
     let opts = match options() {
         Ok(o) => o,
         Err(e) => {
@@ -288,6 +290,7 @@ fn main() -> AppExit {
     let size = opts.size.unwrap_or(settings::Display::size(1000.0));
     let film = opts.shots.is_some() && opts.every == 0.0;
     let mut app = App::new();
+    measure::install(&mut app, started);
     if film {
         settings.graphics = settings::Graphics::High;
         // Every frame counts as a thirtieth of a second, however long saving it takes.

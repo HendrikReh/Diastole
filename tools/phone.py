@@ -1,6 +1,6 @@
 """Flies every region of both worlds on a real iPhone and shows where its graphics chip is too slow for 60 frames a second.
 
-python3 tools/phone.py [--name "<what is new>"] [--only l5,b6] [--seconds 20] [--installed]
+python3 tools/phone.py [--name "<what is new>"] [--only l5,b6] [--seconds 20] [--installed] [--metrics]
 python3 tools/phone.py --page
 
 Builds the game and installs it with tools/ios.sh, then the autopilot flies. l1 to l7 are the regions of the living world, b1 to b6
@@ -14,7 +14,7 @@ PHONE names one of several iPhones. For variants on this Mac there is tools/meas
 from pathlib import Path
 import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, tempfile, time
 
-from hud import require_frames, samples
+from hud import metrics, require_frames, samples
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNS = f"{ROOT}/dist/phone"
@@ -193,12 +193,16 @@ def frames(log, start, seconds):
     return gpu, shown, memory
 
 
-def fly(phone, region, seconds, folder):
+def fly(phone, region, seconds, folder, measure=False):
     """One flight and its picture. Returns nothing if it was cut short."""
     path, shot = f"{folder}/{region['key']}.log", f"{folder}/{region['key']}.png"
     options = ["--demo", "--god", "--mute", "--kit", "2", "--world", region["world"], "--level", str(region["number"])]
+    env = HUD.copy()
+    if measure:
+        options += ["--seed", "44"]
+        env["DIASTOLE_METRICS"] = "1"
     with open(path, "w") as out:
-        game = subprocess.Popen(["xcrun", "devicectl", "device", "process", "launch", "--terminate-existing", "--console", "--environment-variables", json.dumps(HUD), "--device", phone["id"], APP, "--", *options], stdout=out, stderr=subprocess.STDOUT)
+        game = subprocess.Popen(["xcrun", "devicectl", "device", "process", "launch", "--terminate-existing", "--console", "--environment-variables", json.dumps(env), "--device", phone["id"], APP, "--", *options], stdout=out, stderr=subprocess.STDOUT)
     log = lambda: Path(path).read_text(errors="replace")
     try:
         patience = time.time() + 45
@@ -228,6 +232,8 @@ def fly(phone, region, seconds, folder):
         return None
     tenths = statistics.quantiles(gpu, n=10)
     found = {"gpu": statistics.median(gpu), "quiet": tenths[0], "slow": tenths[8], "fps": 1000 / statistics.mean(shown), "memory": memory}
+    if measure:
+        found["metrics"] = metrics(data, gpu, shown, memory)
     if os.path.exists(shot):
         run("sips", "-s", "format", "jpeg", "-s", "formatOptions", "82", "--resampleWidth", "1600", shot, "--out", f"{folder}/{region['key']}.jpg")
         os.remove(shot)
@@ -249,6 +255,8 @@ def runs():
 def alike(a, b):
     """Compare identified builds on the same cool phone, including when the executable changed."""
     if not all(a.get(key) and a[key] == b.get(key) for key in ("alias", "phone", "ios", "seconds", "rest")):
+        return False
+    if a.get("metrics", False) != b.get("metrics", False):
         return False
     if a["rest"] < REST or a["seconds"] <= 0 or not all(r.get("build") and not r.get("installed") for r in (a, b)):
         return False
@@ -282,6 +290,7 @@ def main():
     asks.add_argument("--only", default="")
     asks.add_argument("--seconds", type=int, default=20)
     asks.add_argument("--installed", action="store_true")
+    asks.add_argument("--metrics", action="store_true", help="enable game timing markers and use seed 44")
     asks.add_argument("--page", action="store_true")
     want = asks.parse_args()
     os.makedirs(RUNS, exist_ok=True)
@@ -316,6 +325,7 @@ def main():
     folder = f"{RUNS}/{now:%Y-%m-%d-%H%M%S}"
     os.makedirs(folder)
     record = {"name": want.name, "when": now.isoformat(timespec="minutes"), "phone": phone["model"], "alias": alias, "build": build, "ios": phone["ios"], "seconds": want.seconds, "rest": REST, "commit": commit, "changed": changed, "installed": want.installed, "flights": []}
+    record["metrics"] = want.metrics
     flown = [r for r in every if not only or r["key"] in only]
     # The flight, its picture and reading the heat take three quarters of a minute.
     print(f"{len(flown)} regions, about {len(flown) * (REST + 45) / 60:.0f} minutes, most of them to let the iPhone cool", flush=True)
@@ -323,12 +333,14 @@ def main():
         for region in flown:
             for _ in range(3):
                 warm = ready(phone)
-                if flight := fly(phone, region, want.seconds, folder):
+                if flight := fly(phone, region, want.seconds, folder, want.metrics):
                     break
                 print(f"{region['key']} {region['title']}: no usable measurement, once more", flush=True)
             else:
                 print(f"{region['key']} {region['title']}: gave up, see {os.path.relpath(folder, os.getcwd())}/{region['key']}.log", flush=True)
                 continue
+            if "metrics" in flight:
+                flight["metrics"]["thermal_start"] = warm
             record["flights"].append(region | flight | {"heat": warm})
             print(f"{region['key']} {region['title']:20} {flight['gpu']:5.1f} ms {flight['fps']:4.0f} frames/s   {warm or ''}", flush=True)
             # After every flight, so that nothing is lost when somebody unplugs the phone.

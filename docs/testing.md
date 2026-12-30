@@ -57,6 +57,33 @@ A new `.flight` file is written only after an ending. Existing files are never r
 
 Run `cargo test --locked replay` for the short checks, including a changed command at update 100 that must fail at 120. To time ordering in isolation use `cargo test --locked profile_trajectory_order -- --ignored --nocapture`. This measures copying and sorting synthetic shots in the test build. Use the usual rendered checks for frame costs.
 
+## Timing trials
+
+Use the checkout and Cargo environment above. Run these commands separately. Keep the machine quiet for the last one.
+
+```sh
+cargo test --locked campaign_matrix -- --ignored --nocapture
+cargo test --locked headless::timing -- --nocapture
+cargo test --locked compare_flight_timing -- --ignored --nocapture
+```
+
+The [campaign test](../src/headless/campaigns.rs) flies both worlds with seeds 44 and 71 at warp 3. It plays each seed with god mode, with the ordinary pilot and with the bold pilot. It replays the assisted commands in a second app and verifies the recorded checkpoints. An ordinary pilot may lose. An assisted pilot must reach victory with the expected fights, gifts, shops and bonuses. A missing active ship fails immediately. Each row or encounter has a limit of 600 player seconds and a limit of 180 without progress. Damage to boss pieces counts as progress. The whole run has a separate update limit.
+
+The [timing trial](../src/headless/timing.rs) captures six seconds of commands at 60 display updates per second in each final arena at each offered game speed. It repeats each pair three times, reversing the order in the middle round. It validates reference playback before comparing state at matching display updates. A first difference of zero means every sampled state matched. The first 30 updates and checkpoint computation are excluded from cost samples. The bounded side includes pose capture and interpolation. Neither side draws to a screen. Run the separate grazing, input, suspension and cadence checks even when the frame costs look good.
+
+### Local timing reports
+
+Use a fresh output name each time. This command uses the normal game clock with local markers and a disposable home. It opens a window.
+
+```sh
+mkdir -p shots
+python3 tools/measure.py --game "$CARGO_TARGET_DIR/release/diastole" --level 5 --seed 44 --seconds 25 --rounds 3 --report shots/mac-timing.json
+```
+
+The optional `--report` adds a build digest, OS, arguments and timings for each successful round. The report defaults to seed 44. It can also accompany `--read` for existing logs. A quality switch or too few usable frames invalidates a comparison. The script refuses to overwrite a report. On an authorized phone run, `tools/phone.py --metrics` uses seed 44 and adds the measurements to each flight in `run.json`. Instrumented phone runs compare only with other instrumented runs. The usual permission, cooling and unplugged testing rules still apply.
+
+`DIASTOLE_METRICS=1` enables the [game markers](../src/measure.rs) in a rendered run. Startup times begin at entry to the program. The first completed update, title and first playable update per region are distinct events. Entering Title bounds asset readiness because the game waits for loading and mip generation. Main update windows hold the count, mean and maximum elapsed milliseconds, including any waits. CPU time covers all threads of the Mac process, including startup. Display intervals and GPU times come from the overlay after warmup. The input marker measures the first directional sample followed by a changed ship transform during movement. It cannot measure a physical button or a displayed pixel. Unobserved channels stay null. See the [timing decision](decisions/03.md).
+
 ## Packaging and measurements
 
 Run these checks in the checkout with Python 3.11 or newer. The fixtures use temporary bundles, simulated build output and recorded log formats. They exercise failed staging, stale assets, mismatched versions, mixed graphics quality and incompatible phone runs offline.

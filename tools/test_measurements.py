@@ -21,6 +21,52 @@ def log():
 
 
 class Rounds(unittest.TestCase):
+    def test_markers_are_optional_and_display_outliers_are_not_gpu_cost(self):
+        data = log() + """
+trial first_update_ms 33.25
+trial screen Title 135.0
+trial screen Playing 505.5
+trial playable 1 510.0
+trial movement_ms 0.151
+trial update_ms 55 2.4 11.6
+flight seed 44
+the phone is hot: the picture gets coarser
+"""
+        report = measure.details(data, measure.frames(data), {})
+        self.assertEqual((report["first_update_ms"], report["title_ms"], report["playable_ms"]), (33.25, 135.0, [(1, 510.0)]))
+        self.assertEqual(report["sample_to_motion_ms"], 0.151)
+        self.assertEqual(report["main_update_windows"], [(55, 2.4, 11.6)])
+        self.assertEqual((report["seed"], report["thermal_changes"]), (44, ["hot"]))
+        self.assertIsNone(report["input_to_display_ms"])
+        shown = measure.metrics("", [7.0] * 100, [16.0] * 99 + [200.0], 1.0)
+        self.assertEqual((shown["display_ms"]["p99"], shown["display_ms"]["max"], shown["gpu_ms"]["max"]), (16, 200, 7))
+        self.assertIsNone(shown["title_ms"])
+
+    def test_report_is_exclusive_and_a_failed_comparison_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            good, bad, report = (Path(folder) / s for s in ("first", "second", "report.json"))
+            good.write_text(log())
+            bad.write_text(log() + "\ngraphics: Fast")
+            with patch.object(sys, "argv", ["measure.py", "--report", str(report), "--read", str(good), str(bad)]):
+                with self.assertRaises(SystemExit):
+                    measure.main()
+            self.assertFalse(report.exists())
+            measure.save(report, [{"source": "first"}])
+            with self.assertRaises(FileExistsError):
+                measure.save(report, [])
+            self.assertEqual(json.loads(report.read_text())["rounds"], [{"source": "first"}])
+
+    def test_live_metrics_use_a_scratch_home_and_keep_measured_cpu_time(self):
+        with patch.object(measure.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = log() + "\nframe times: done"
+            record = {}
+            data = measure.fly(sys.executable, ["--seed", "44"], 10, "", "scratch", record)
+            env = run.call_args.kwargs["env"]
+            self.assertEqual((env["HOME"], env["DIASTOLE_METRICS"]), ("scratch", "1"))
+            self.assertEqual(len(record["build"]), 64)
+            self.assertGreaterEqual(measure.details(data, measure.frames(data), record)["cpu_busy_ms"], 0)
+
     def test_duplicates_warmup_and_incomplete_pairs(self):
         data = log() + "\nmetal-HUD: 10,0,20,16,NaN\nmetal-HUD: 11,0,20,16,9,16\nmetal-HUD: 12,0,20,16,0"
         self.assertEqual(measure.frames(data), ([7.0] * 200, 1.0))
@@ -77,7 +123,7 @@ class Reports(unittest.TestCase):
         self.assertEqual((self.folder.parent / ".phone-key").stat().st_mode & 0o077, 0)
         self.assertEqual(a["alias"], phone.device_alias("private phone id"))
         self.assertTrue(phone.alike(a, a | {"build": "second"}))
-        for mismatch in [{"phone": "iPhone 15"}, {"alias": phone.device_alias("another")}, {"ios": "27.4"}, {"alias": None},
+        for mismatch in [{"metrics": True}, {"phone": "iPhone 15"}, {"alias": phone.device_alias("another")}, {"ios": "27.4"}, {"alias": None},
                          {"rest": 120}, {"seconds": 19}, {"build": None}, {"installed": True}, {"flights": [{"key": "l5"}]},
                          {"flights": [{"key": "l5", "heat": "Fair"}]}, {"flights": [{"key": "l6", "heat": "Nominal"}]}]:
             self.assertFalse(phone.alike(a, a | mismatch), mismatch)

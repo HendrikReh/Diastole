@@ -78,7 +78,7 @@ Keyboard, pointer, gamepad, touch and autopilot adapters produce the same [fligh
 
 The first update, each screen change and every 120th update compare command history and a sample of gameplay state. This includes both clocks, ship motion and supplies, scores, gifts, random streams, enemies, shots and pickups. Entity handles, presentation, paths and device identifiers stay out. A mismatch identifies the first affected checkpoint. These checks support local debugging with one executable and platform. They provide no authentication or cross-build compatibility.
 
-Evaluate 60 simulation ticks per game second with interpolation of visual transforms only. Preserve `Clock.real` as speed-adjusted player time and `Clock.dt` as world time including breath and hush. At 200% this may cost 120 ticks per wall second. Bound catch-up, account for discarded excess delay and pause on significant interruptions. Do not spend a long suspension as one oversized collision step. Keep the current scheduler until [timing evidence](performance.md) supports adoption.
+Keep the current variable update in the game. The [test driver](../src/headless/timing.rs) evaluates 60 simulation ticks per game second and interpolates visual transforms only. Preserve `Clock.real` as speed-adjusted player time and `Clock.dt` as world time including breath and hush. At 200% this may cost 120 ticks per wall second. Bound catch-up, account for discarded excess delay and pause on significant interruptions. Do not spend a long suspension as one oversized collision step. See [timing evidence](performance.md#phase-5-timing-decision) and [ADR 03](decisions/03.md) for the adoption criteria.
 
 ## Combat and content
 

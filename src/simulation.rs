@@ -45,6 +45,11 @@ impl<T> Default for Pending<T> {
 }
 
 impl<T> Pending<T> {
+    #[cfg(test)]
+    pub(crate) fn first(&self) -> Option<&T> {
+        self.0.first()
+    }
+
     pub fn write(&mut self, value: T) {
         self.0.push(value);
     }
