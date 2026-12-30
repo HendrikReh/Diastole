@@ -10,7 +10,7 @@ pub const TAGLINE: &str = "Fly between two heartbeats. A vertical shooter for Ap
 const TAGLINE_IOS: &str = "Fly between two heartbeats. A vertical shooter for iPhone.";
 pub const COPYRIGHT: &str = "© 2026 Hendrik Reh";
 pub const LICENCE: &str = "Free for noncommercial use under the PolyForm Noncommercial License 1.0.0.";
-/// Has to stay true, and to say the same as `tools/ios/PrivacyInfo.xcprivacy`.
+/// Has to stay true, and to say the same as `tools/ios/PrivacyInfo.xcprivacy` and `pages/privacy.html`.
 pub const PRIVACY: &str = "Diastole collects nothing about you and never goes online. Your scores, the names you enter and your settings are saved on this device and sent to nobody.";
 pub const ENGINE: &str = "Bevy 0.20.1, written in Rust";
 pub const THANKS: &str = "Bevy is open source, licensed under MIT or Apache 2.0. The announcer was recorded with Kokoro-82M, Apache 2.0.";
@@ -121,7 +121,9 @@ mod tests {
     }
 
     #[test]
-    fn apple_is_told_the_same_about_privacy() {
+    fn apple_and_the_website_are_told_the_same_about_privacy() {
+        let promise = PRIVACY.split_inclusive('.').next().unwrap();
+        assert!(include_str!("../pages/privacy.html").contains(promise), "the website does not say: {promise}");
         let (told, build) = (include_str!("../tools/ios/PrivacyInfo.xcprivacy"), include_str!("../tools/ios.sh"));
         assert!(told.contains("<key>NSPrivacyTracking</key><false/>") && told.contains("<key>NSPrivacyCollectedDataTypes</key><array/>"));
         assert!(build.contains("<key>ITSAppUsesNonExemptEncryption</key><false/>"));

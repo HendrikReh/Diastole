@@ -182,7 +182,8 @@ while the screen is locked. Take frame times from a run without it.
   `CARGO_TARGET_DIR=/tmp/lint PATH="$(dirname "$(rustup which cargo)"):$PATH" cargo clippy --target aarch64-apple-ios`.
 - **What Apple wants to know** is in `tools/ios/PrivacyInfo.xcprivacy`: that the game collects nothing, and why it reads file dates and the
   clock. A new library or anything that goes online can make that untrue, and then the App Store refuses the app. The same goes for `PRIVACY` in
-  `src/about.rs`, which the player reads, and for the line in `tools/ios.sh` that says the game encrypts nothing.
+  `src/about.rs`, which the player reads, for `pages/privacy.html`, whose address the App Store asks for, and for the line in `tools/ios.sh` that
+  says the game encrypts nothing.
 - **A phone's graphics chip is the bottleneck**, not the rules. With `Fingers::on` the world is painted with two thirds of the pixels along
   each side (`COARSE` in `src/heat.rs`) while texts stay sharp, there is one shadow map instead of two, and the sky is filtered once
   (`keep_sky` in `src/scene.rs`). `--touch` does all of that on this Mac, too. Measure on a phone: the simulator uses the Mac's chip.
