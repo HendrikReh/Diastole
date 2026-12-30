@@ -11,7 +11,7 @@ use crate::{
     bindings,
     controls::Controls,
     design::*,
-    play::{Flash, HULL, LevelThing, Run, Shot, economy::{Offer, Refusal, Visit}, fitted},
+    play::{Flash, HULL, LevelThing, Run, economy::{Offer, Refusal, Visit}, fitted},
     scene::{Painter, Stage},
     settings::Settings,
     shield,
@@ -153,11 +153,7 @@ fn walk(at: usize, go: &Controls) -> usize {
     }
 }
 
-fn open(mut paint: Painter, mut bench: ResMut<Bench>, halted: Res<Halted>, settings: Res<Settings>, run: Res<Run>, shots: Query<Entity, With<Shot>>) {
-    // Nobody gets rid of shots by going shopping in the middle of a fight.
-    if !halted.0 {
-        shots.iter().for_each(|e| paint.commands.entity(e).despawn());
-    }
+fn open(mut paint: Painter, mut bench: ResMut<Bench>, halted: Res<Halted>, settings: Res<Settings>, run: Res<Run>) {
     *bench = Bench::default();
     bench.say(match () {
         _ if settings.god => "For you, everything is free today. Do not tell the others.",
@@ -213,13 +209,7 @@ fn trade(
         bench.wait += time.delta_secs();
         if bench.wait > if run.demo() { 1.3 } else { 0.5 } {
             bench.wait = 0.0;
-            let pick = (0..ITEMS.len())
-                .filter(|i| {
-                    let offer = run.offer(ITEMS[*i], false);
-                    ITEMS[*i] != Item::Life && !offer.full && offer.price <= run.cash()
-                })
-                .min_by_key(|i| run.offer(ITEMS[*i], false).price);
-            match pick {
+            match run.next_purchase() {
                 Some(i) => {
                     bench.at = i;
                     act.accept = true;
@@ -240,11 +230,7 @@ fn trade(
     }
     if act.back || (act.accept && item.is_none()) {
         sfx.write(Sfx("power"));
-        // Leaving after a boss means the next level; mid-level, carry on.
-        if run.leave_shop() {
-            left.iter().for_each(|e| commands.entity(e).try_despawn());
-        }
-        next.set(Screen::Playing);
+        crate::play::depart(&mut run, &mut commands, &left, &mut next);
         return;
     }
     let Some(item) = item else { return };

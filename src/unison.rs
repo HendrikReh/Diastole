@@ -6,13 +6,14 @@ use std::collections::HashMap;
 use bevy::{light::NotShadowCaster, prelude::*};
 
 use crate::{
+    simulation::{Pending, Phase},
     Clock, Screen,
     art::{Art, Glow},
     audio::Sfx,
     burst,
     design::{HALF_H, HALF_W},
     fx::{Boom, Toast, What},
-    play::{Enemy, Flash, LevelThing, PlaySet, Run},
+    play::{Enemy, Flash, LevelThing, Run},
     world,
 };
 
@@ -27,7 +28,6 @@ pub struct Tied {
 }
 
 /// The one that kept the time for this wave has been shot down, there.
-#[derive(Message)]
 pub struct Cut(pub u32, pub Vec2);
 
 /// The thread between one member and its keeper.
@@ -44,7 +44,11 @@ const CUT: u32 = 200;
 const SHOCK: f32 = 0.5;
 
 pub fn plugin(app: &mut App) {
-    app.add_message::<Cut>().add_systems(Update, (tie, cut, threads).chain().after(PlaySet).run_if(in_state(Screen::Playing)));
+    app.add_systems(Update, cut.in_set(Phase::Encounters).before(crate::boss::BossStep).run_if(in_state(Screen::Playing)));
+}
+
+pub fn presentation(app: &mut App) {
+    app.add_systems(PostUpdate, (tie, threads).chain().in_set(Phase::Feedback).run_if(in_state(Screen::Playing)));
 }
 
 /// How far this wave is on its way to the next shot, 0 to 1. Each wave counts for itself, or the whole field would shoot at once.
@@ -71,15 +75,15 @@ fn cut(
     mut commands: Commands,
     clock: Res<Clock>,
     mut run: ResMut<Run>,
-    mut cuts: MessageReader<Cut>,
+    mut cuts: ResMut<Pending<Cut>>,
     mut q: Query<(Entity, &Transform, &mut Tied, &mut Enemy)>,
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
     mut toast: MessageWriter<Toast>,
 ) {
-    for Cut(wave, at) in cuts.read() {
+    for Cut(wave, at) in cuts.drain() {
         let mut lost = 0;
-        for (e, t, _, mut en) in q.iter_mut().filter(|(.., tied, _)| tied.wave == *wave) {
+        for (e, t, _, mut en) in q.iter_mut().filter(|(.., tied, _)| tied.wave == wave) {
             lost += 1;
             en.hp *= SHOCK;
             commands.entity(e).insert_if_new(Flash(0.12));
@@ -89,7 +93,7 @@ fn cut(
         }
         if lost > 0 {
             run.earn(CUT);
-            boom.write(Boom::large(*at, 1.5, What::Made(burst::beat(run.level))));
+            boom.write(Boom::large(at, 1.5, What::Made(burst::beat(run.level))));
             sfx.write(Sfx("cut"));
             toast.write(Toast::small("OUT OF STEP"));
         }

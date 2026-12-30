@@ -11,6 +11,7 @@ use bevy::{
 };
 
 use crate::{
+    simulation::Pending,
     Options, Screen,
     art::Art,
     audio::Sfx,
@@ -406,7 +407,7 @@ fn behind(
     veil: Single<&MeshMaterial3d<StandardMaterial>, With<Veil>>,
     shade: Single<&MeshMaterial3d<StandardMaterial>, (With<Shade>, Without<Veil>)>,
     old: Query<Entity, With<Stand>>,
-    mut boss: MessageWriter<SpawnBoss>,
+    mut boss: ResMut<Pending<SpawnBoss>>,
     mut say: MessageWriter<Say>,
 ) {
     let want = Theme(settings.world, chart.at);

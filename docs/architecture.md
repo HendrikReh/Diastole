@@ -26,7 +26,13 @@ Use private fields for eligibility, prices, rewards and state transitions. Group
 4. Resolve armour and damage, followed by deaths, points and drops.
 5. Apply encounter and region transitions, then emit optional feedback.
 
-Name these phases in the schedule. Order conflicting operations explicitly and test when deferred ECS changes become visible. Independent work may overlap inside a phase. A command lasts until processed or explicitly rejected. A pending transition survives suspension. A flash, sound or toast may expire harmlessly.
+[The shared schedule](../src/simulation.rs) orders input before the clock in `PreUpdate`. In `Update` the order is `Commands`, `Movement`, `Contacts`, `Damage`, `Deaths` and `Encounters`. Each phase sees the previous phase’s deferred entity changes. `PostUpdate` resolves `Progression` before `Feedback`.
+
+The phase names describe the current passes. Weapon systems still resolve some hits as they move. The laser and bomb act before scrolling. Bosses act after ordinary deaths so that losing a part changes the same tick’s attack. A beam hit from that pass waits for the next active damage pass. Consolidating all damage belongs to Phase 6.
+
+`Pending<T>` has a single consumer for hits, deaths, wave cuts, boss requests and defeated bosses. A pause keeps pending hits. A fresh launch discards hits from the previous ship, and leaving Regions discards pending previews. A sound, flash or toast can expire without changing the outcome.
+
+The window adds [presentation](../src/play/presentation.rs). An observer attaches each actor’s requested appearance. The headless app never installs the observer, loads art or opens a device. Transforms, colliders, weapons and boss pieces remain in the simulation. A spitter can fire without a glowing charge, a lure can bite without its jaws and a ship can use barbs without a hull model.
 
 ## State transitions
 

@@ -6,13 +6,12 @@ use bevy::{light::NotShadowCaster, prelude::*, text::LetterSpacing, ui::UiGlobal
 
 use crate::{
     Options, Screen,
-    arms::{Drone, Ray},
     art::Art,
     audio::Sfx,
     burst::Tint,
     controls::Controls,
     design::{Gift, Nature, OFFER},
-    play::{Pickup, Player, Run, Shot},
+    play::{Player, Run},
     scene::{Painter, Stage},
     touch::Fingers,
     ui::{DIM, GLASS, HONEY, IVORY, LINE, Mouse, ORCHID, Panel, RUBY, Row, TEAL, clear, text},
@@ -93,11 +92,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (choose, show, dress, grow, fly, liven).chain().run_if(in_state(Screen::Gift)));
 }
 
-fn open(mut paint: Painter, mut altar: ResMut<Altar>, run: Res<Run>, fired: Query<Entity, Or<(With<Shot>, With<Ray>, With<Drone>, With<Pickup>)>>, mut ship: Query<&mut Visibility, With<Player>>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
-    *altar = Altar { offer: Gift::offer(&run.gifts, |n| fastrand::usize(..n)), dirty: true, ..default() };
+fn open(mut paint: Painter, mut altar: ResMut<Altar>, run: Res<Run>, mut ship: Query<&mut Visibility, With<Player>>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
+    *altar = Altar { offer: run.gift_offer(), dirty: true, ..default() };
     altar.at = altar.offer.len() / 2;
     // Time stands still now. What hangs in the air would only be in the way, and the ship is gone with this region anyway.
-    fired.iter().for_each(|e| paint.commands.entity(e).despawn());
     ship.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
     say.write(Say("gift".into()));
     sfx.write(Sfx("power"));
@@ -312,7 +310,7 @@ fn choose(
     altar.at = walk(altar.at, cards, &input);
     // Whoever watches the demo wants to read them.
     if run.watching(&opts) && altar.age > if run.demo() { 4.5 } else { 2.0 } {
-        altar.at = fastrand::usize(..cards.max(1));
+        altar.at = Run::automatic_gift(cards);
         accept = true;
     }
     if altar.at != was {

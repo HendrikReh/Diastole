@@ -51,6 +51,14 @@ impl Run {
         Offer { have, full, price, refund }
     }
 
+    /// One decision per visit to the bench by the autopilot. The menu controls how long it waits.
+    pub fn next_purchase(&self) -> Option<usize> {
+        crate::design::ITEMS.iter().enumerate().filter_map(|(i, &item)| {
+            let offer = self.offer(item, false);
+            (item != Item::Life && !offer.full && offer.price <= self.cash).then_some((offer.price, i))
+        }).min().map(|(_, i)| i)
+    }
+
     fn check_visit(&self, visit: Visit) -> Result<(), Refusal> {
         match visit {
             Visit::Equip if self.can_equip() => Ok(()),

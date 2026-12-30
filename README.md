@@ -155,6 +155,8 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/seed.rs`, `src/nursery.rs` | The four ships and how each one flies, with tests; the screen where you choose one |
 | `src/world.rs`, `src/unison.rs` | What differs between the two worlds; the waves that hang on one keeper |
 | `assets/levels/` | The seven regions as text files, and the six of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
+| `src/simulation.rs`, `src/headless.rs` | Shared flight schedule, pending commands and the display-free campaign runner |
+| `src/play/presentation.rs` | Attaches models, lights, shield, grafts and hit effects to the flight |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage, pickups, laser, bombs and drones |
 | `src/play/lifecycle.rs` | Ship loss and replacement, boss credit and the next destination |
 | `src/play/eligibility.rs` | Score and progress eligibility, flight identity and scoring at each speed |
@@ -211,7 +213,17 @@ The announcer was recorded with the open speech model [Kokoro-82M](https://huggi
 cargo test
 ```
 
-The game can also play itself. This flies over the desert for half a minute and saves a picture every three seconds:
+To check a whole campaign without opening a window, run either command below. The autopilot uses the usual flight systems.
+It reads the levels compiled into the game, skips pictures and sound and leaves the player’s files alone.
+
+```bash
+cargo run --release -- --headless --god --warp 3
+cargo run --release -- --headless --god --warp 3 --world bionic
+```
+
+Look for `Victory` at the end. Leave out `--god` to allow a loss. The [verification guide](docs/testing.md#campaigns-without-a-display) explains the output and time limit.
+
+The game can also play itself on screen. This flies over the desert for half a minute and saves a picture every three seconds:
 
 ```bash
 cargo run --release -- --demo --god --level 4 --kit 2 --shots shots/desert --every 3 --quit-after 30

@@ -48,7 +48,7 @@ pub struct Speaking;
 const LOUD: f32 = 0.85;
 
 pub fn plugin(app: &mut App) {
-    app.add_message::<Say>().add_systems(PostUpdate, speak);
+    app.add_systems(PostUpdate, speak.in_set(crate::simulation::Phase::Feedback));
 }
 
 fn speak(mut commands: Commands, server: Res<AssetServer>, settings: Res<Settings>, opts: Res<Options>, mut lines: MessageReader<Say>, old: Query<Entity, With<Speaking>>) {

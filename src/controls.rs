@@ -46,7 +46,7 @@ pub struct Controls {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Controls>()
         .add_systems(Update, (hold_cursor, announce))
-        .add_systems(PreUpdate, (read.after(bevy::input::InputSystems), autopilot.run_if(in_state(Screen::Playing).and_then(|o: Res<Options>, run: Option<Res<Run>>| run.is_some_and(|r| r.watching(&o))))).chain());
+        .add_systems(PreUpdate, (read.after(bevy::input::InputSystems), autopilot.run_if(in_state(Screen::Playing).and_then(|o: Res<Options>, run: Option<Res<Run>>| run.is_some_and(|r| r.watching(&o))))).chain().in_set(crate::simulation::Phase::Input));
 }
 
 /// World units per point the mouse moves, at sensitivity 5.
@@ -178,7 +178,7 @@ pub fn read(
 
 /// Plays the game for the demo and for unattended test runs: scores a
 /// handful of nearby positions by danger, line of fire and loot.
-fn autopilot(
+pub(crate) fn autopilot(
     mut out: ResMut<Controls>,
     opts: Res<Options>,
     run: Res<Run>,

@@ -230,7 +230,7 @@ const MAX_LAMPS: usize = 9;
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "fx.wesl");
-    app.add_plugins(MaterialPlugin::<Paint>::default()).add_message::<Boom>().add_message::<Toast>().add_systems(
+    app.add_plugins(MaterialPlugin::<Paint>::default()).add_systems(
         Update,
         (exhaust.run_if(in_state(Screen::Playing)), sampler.run_if(in_state(Screen::Title)), explode, flares, bits, wither, fallen, glares)
             .chain()

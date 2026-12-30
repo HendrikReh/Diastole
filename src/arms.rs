@@ -1,18 +1,18 @@
 //! Grafted equipment that is more than a stream of shots: the laser, bombs,
 //! and drones.
 
-use bevy::{light::NotShadowCaster, prelude::*};
+use bevy::prelude::*;
 
 use crate::{
     Clock,
-    art::{Art, Glow},
+    art::Glow,
     audio::Sfx,
     burst::{self, Weapon},
     controls::Controls,
     design::*,
     fx::{Boom, What},
     play::{Enemy, Flash, LevelThing, Player, Run, Scab, Shot, Solid, player_shot},
-    scene::Shake,
+    simulation::{Appearance, Shake},
 };
 
 // --- laser -------------------------------------------------------------------
@@ -31,25 +31,21 @@ pub(crate) fn laser(
     clock: Res<Clock>,
     input: Res<Controls>,
     run: Res<Run>,
-    art: Res<Art>,
     player: Query<&Transform, (With<Player>, Without<Ray>)>,
-    mut ray: Query<(&mut Transform, &mut Visibility, &mut Ray)>,
+    mut ray: Query<(&mut Transform, Option<&mut Visibility>, &mut Ray)>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy), Without<Ray>>,
     mut solids: Query<(Entity, &Transform, &Solid, Option<&mut Scab>), Without<Ray>>,
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     let level = run.loadout.lance;
-    let Ok((mut t, mut seen, mut r)) = ray.single_mut() else {
+    let Ok((mut t, seen, mut r)) = ray.single_mut() else {
         if level > 0 {
             commands.spawn((
                 LevelThing,
-                NotShadowCaster,
                 Ray { on: 0.0, rest: 0.0, spark: 0.0 },
-                Mesh3d(art.ray.clone()),
-                art.glow(Glow::Moon),
-                Transform::default(),
-                Visibility::Hidden,
+                Appearance::Beam(Glow::Moon),
+                Transform::from_scale(Vec3::ZERO),
             ));
         }
         return;
@@ -64,7 +60,9 @@ pub(crate) fn laser(
         sfx.write(Sfx("lance"));
     }
     let (Some(ship), true) = (ship, level > 0 && r.on > 0.0) else {
-        seen.set_if_neq(Visibility::Hidden);
+        if let Some(mut seen) = seen {
+            seen.set_if_neq(Visibility::Hidden);
+        }
         return;
     };
     let nose = ship + Vec2::Y * 1.3;
@@ -116,7 +114,9 @@ pub(crate) fn laser(
     let w = width * ((1.0 - k) * 12.0).min(1.0) * (k * 5.0).min(1.0) * (1.0 + 0.18 * (clock.t_real * 70.0).sin());
     t.translation = vec3(nose.x, (nose.y + end) / 2.0, 0.05);
     t.scale = vec3(w, (end - nose.y).max(0.01), w);
-    seen.set_if_neq(Visibility::Inherited);
+    if let Some(mut seen) = seen {
+        seen.set_if_neq(Visibility::Inherited);
+    }
 }
 
 // --- bombs -------------------------------------------------------------------
@@ -137,7 +137,6 @@ pub(crate) fn throw_bomb(
     clock: Res<Clock>,
     input: Res<Controls>,
     mut run: ResMut<Run>,
-    art: Res<Art>,
     mut player: Query<(&Transform, &mut Player)>,
     mut flying: Query<(Entity, &mut Transform, &mut Bomb), Without<Player>>,
     mut boom: MessageWriter<Boom>,
@@ -153,7 +152,7 @@ pub(crate) fn throw_bomb(
             run.bombs -= 1;
             // A breath of safety while it flies.
             p.invuln = p.invuln.max(0.9);
-            commands.spawn((LevelThing, Bomb(0.34), art.model("pod"), Transform::from_translation(t.translation + Vec3::new(0.0, 1.2, 0.2))));
+            commands.spawn((LevelThing, Bomb(0.34), Appearance::Model("pod"), Transform::from_translation(t.translation + Vec3::new(0.0, 1.2, 0.2))));
             sfx.write(Sfx("hornet"));
         }
     }
@@ -227,7 +226,6 @@ pub(crate) fn drones(
     clock: Res<Clock>,
     input: Res<Controls>,
     run: Res<Run>,
-    art: Res<Art>,
     player: Query<&Transform, (With<Player>, Without<Drone>)>,
     mut drones: Query<(Entity, &mut Transform, &mut Drone)>,
     shots: Query<(Entity, &Transform, &Shot), (Without<Drone>, Without<Player>)>,
@@ -240,7 +238,7 @@ pub(crate) fn drones(
     if have != want {
         drones.iter().for_each(|(e, ..)| commands.entity(e).despawn());
         for i in 0..want {
-            commands.spawn((LevelThing, Drone { index: i, gun: 0.1 * i as f32 }, art.model("burr"), Transform::from_translation(p.translation)));
+            commands.spawn((LevelThing, Drone { index: i, gun: 0.1 * i as f32 }, Appearance::Model("burr"), Transform::from_translation(p.translation)));
         }
         return;
     }
@@ -251,7 +249,7 @@ pub(crate) fn drones(
         d.gun -= clock.real * run.nature.rate;
         if input.fire && d.gun <= 0.0 {
             d.gun = 0.42;
-            player_shot(&mut commands, &art, at + Vec2::Y * 0.5, 0.0, 27.0, 0.8, Weapon::Burr);
+            player_shot(&mut commands, at + Vec2::Y * 0.5, 0.0, 27.0, 0.8, Weapon::Burr);
         }
         for (e, st, s) in &shots {
             if s.foe && st.translation.truncate().distance(at) < 0.5 + s.radius {

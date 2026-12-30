@@ -184,6 +184,7 @@ impl Art {
     pub(crate) fn for_tests() -> Self {
         Self {
             models: MODELS.iter().chain(&MACHINES).chain(&MACHINE_LANDS).map(|&name| (name, Handle::default())).collect(),
+            foes: Ammo::MODELS.iter().chain(&Ammo::MACHINES).map(|&name| (name, Handle::default())).collect(),
             glows: Glow::ALL.map(|g| (g, Handle::default())).into(),
             ..default()
         }

@@ -851,7 +851,7 @@ mod tests {
 
     #[test]
     fn defeat_survives_a_pause_on_the_same_tick() {
-        use crate::{boss::BossDown, play::{Pickup, PlaySet, tests::{count, encounter, enter}}};
+        use crate::{boss::BossDown, simulation::{Pending, Phase}, play::{Pickup, tests::{count, encounter, enter}}};
         for (guardian, level, end) in [(true, 0, Screen::Playing), (false, 1, Screen::Gift), (false, REGIONS - 1, Screen::Victory)] {
             for away in [false, true] {
                 let mut app = encounter(level, guardian);
@@ -860,12 +860,12 @@ mod tests {
                     .add_message::<CursorMoved>().add_systems(Update, (pause_when_away, pause));
                 let window = app.world_mut().spawn(Window { focused: !away, ..default() }).id();
                 app.world_mut().resource_mut::<Controls>().pause = !away;
-                // Bosses fall after PlaySet on the same tick as a pause or loss of focus.
-                app.add_systems(Update, (move |mut down: MessageWriter<BossDown>| {
+                // Bosses fall after the death pass on the same tick as a pause or loss of focus.
+                app.add_systems(Update, (move |mut down: ResMut<Pending<BossDown>>| {
                     for _ in 0..2 {
                         down.write(BossDown { guardian, pos: Vec2::Y * 7.0 });
                     }
-                }).after(PlaySet).run_if(run_once));
+                }).in_set(Phase::Encounters).run_if(run_once));
                 app.update();
                 app.world_mut().resource_mut::<Controls>().pause = false;
                 app.world_mut().get_mut::<Window>(window).unwrap().focused = true;

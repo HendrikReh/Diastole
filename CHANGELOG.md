@@ -7,6 +7,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Added
 
+- `--headless` flies one campaign without a window, graphics or sound. It prints the results without reading or writing player files.
 - A [modernization plan](docs/modernization.md) for contributors records the flight rules, performance evidence and compatibility decisions behind future changes.
 
 - **Frames per second.** Switch on Show FPS in the settings, under Display, and the number stands at the bottom right while you fly.
@@ -42,6 +43,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Fixed
 
+- Pausing just as a boss lands a hit no longer lets the hit expire before the next flight update.
 - Defeating the final boss wins the flight even when the last ship falls at the same time. An earlier boss still
   counts towards progress on an eligible flight, but the flight ends if no ships remain.
 - Pause and Equip preserve the slowdown after a boss falls. Equip keeps shield heat and spent breath. The bench now

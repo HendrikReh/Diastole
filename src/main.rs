@@ -13,6 +13,7 @@ mod ending;
 mod fx;
 mod gift;
 mod handover;
+mod headless;
 mod heat;
 mod nerve;
 mod nursery;
@@ -28,6 +29,7 @@ mod settings;
 mod setup;
 mod shield;
 mod shop;
+mod simulation;
 #[cfg(target_os = "ios")]
 mod stage;
 mod storage;
@@ -90,6 +92,7 @@ pub struct Clock {
 /// Command-line options, mostly for unattended test runs.
 #[derive(Resource, Clone, Default)]
 pub struct Options {
+    pub headless: bool,
     /// Let the autopilot play.
     pub demo: bool,
     /// The autopilot takes risks: it flies close past shots, without the shield.
@@ -146,6 +149,7 @@ impl Options {
 }
 
 const HELP: &str = "DIASTOLE
+  --headless          fly one automated campaign without a display, sound, assets or player files
   --demo              let the autopilot play
   --bold              the autopilot flies close past shots and without the shield, for points
   --world <name>      living or bionic, instead of the last one chosen
@@ -178,6 +182,7 @@ fn options() -> Result<Options, String> {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
         let number = |v: String| v.parse::<f32>().map_err(|_| format!("not a number: {v}"));
         match a.as_str() {
+            "--headless" => (o.headless, o.demo) = (true, true),
             "--demo" => o.demo = true,
             "--bold" => (o.demo, o.bold) = (true, true),
             "--god" => o.god = true,
@@ -246,6 +251,9 @@ fn main() -> AppExit {
             return AppExit::from_code(2);
         }
     };
+    if opts.headless {
+        return headless::run(opts);
+    }
     // Unattended runs look the same on every machine.
     let mut settings = if opts.demo { settings::Settings::default() } else { settings::Settings::load() };
     settings.world = opts.world.unwrap_or(settings.world);
@@ -293,9 +301,9 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .init_state::<Screen>()
         .init_resource::<Clock>()
-        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, (nerve::plugin, sea::plugin, serum::plugin), ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
-        .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin, touch::plugin, handover::plugin, heat::plugin))
-        .add_systems(PreUpdate, (tick, darkroom, storage::report))
+        .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, simulation::plugin, play::presentation::plugin, fx::plugin, (nerve::plugin, sea::plugin, serum::plugin), ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
+        .add_plugins((shield::plugin, voice::plugin, nursery::plugin, ending::plugin, touch::plugin, handover::plugin, heat::plugin))
+        .add_systems(PreUpdate, (tick.after(simulation::Phase::Input), darkroom, storage::report))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()
 }

@@ -18,6 +18,24 @@ HOME="$profile" "$CARGO_TARGET_DIR/release/diastole" --demo --god --mute --level
 
 For campaign smoke tests run the same binary without screenshots using `--demo --god --warp 3 --quit-after 700`. Repeat with `--world bionic`. Check the log for all guardians and bosses, completion, stalls and shader errors. A timeout alone does not demonstrate victory. For graphics comparisons use the [two-profile procedure](../README.md#high-and-fast-graphics) because CLI demo ignores settings.
 
+## Campaigns without a display
+
+Build once as above. The first two commands use the same autopilot, flight schedule and region files as the window. The third checks both campaigns, counting fights, gifts, shops and endings.
+
+```sh
+HOME="$profile" "$CARGO_TARGET_DIR/release/diastole" --headless --god --warp 3
+HOME="$profile" "$CARGO_TARGET_DIR/release/diastole" --headless --god --warp 3 --world bionic
+cargo test --locked both_campaigns_reach_victory_without_presentation -- --ignored
+```
+
+`--headless` implies `--demo`. It starts in flight with default settings and in-memory progress. It skips menu delays, chooses one offered gift and buys affordable upgrades using the same policy as the visible autopilot. No window, renderer, audio device, runtime assets or player files are needed. Levels are compiled into the binary.
+
+Each line on standard output gives the update number, world, region, screen, points, ships, nectar and gift count. The last screen is `Victory` or `GameOver`. Both are completed flights and exit successfully. With `--god`, expect victory, seven guardian and boss pairs in Living and six in Bionic. Each nonfinal region gives one gift and a second shop visit.
+
+The runner advances the input clock by one thirtieth of a second per update, using the same speed multiplier and 50 ms clamp as the game. `--quit-after` sets a limit in seconds on that input clock, before the multiplier. Reaching the limit without an ending exits with status 1. The default limit is 3,600 seconds. Display capture, forced endings and scripted presses are incompatible with this mode.
+
+Compare fight order and screen transitions across whole flights. Random choices, menu delays and frame times can differ, so final scores can differ too. The snapshot test below isolates the openings of fights. Keep the rendered checks for models, shaders and screen transitions. Headless elapsed time cannot measure frame delivery.
+
 ## Packaging and measurements
 
 Run these checks in the checkout with Python 3.11 or newer. The fixtures use temporary bundles, simulated build output and recorded log formats. They exercise failed staging, stale assets, mismatched versions, mixed graphics quality and incompatible phone runs offline.
@@ -33,7 +51,7 @@ For a local package rehearsal, leave `SIGN_AS` unset and run `./tools/package.sh
 
 ## Flight and profile regressions
 
-`cargo test --locked` includes the following checks. They use the actual flight schedule with placeholder art handles and disposable directories for tests that exercise disk I/O. Tests have no path to a player profile.
+`cargo test --locked` includes the following checks. They use the same flight systems with and without placeholder art handles. Tests that exercise disk I/O use disposable directories. Tests have no path to a player profile.
 
 | Test | What it exercises |
 | --- | --- |
@@ -45,6 +63,9 @@ For a local package rehearsal, leave `SIGN_AS` unset and run `./tools/package.sh
 | `suspension_preserves_both_clocks_and_the_post_boss_slowdown` | Freeze the two clocks, slowdown scale and remaining hush through each overlay. |
 | `only_a_qualifying_flight_can_be_recorded_and_mixed_speed_survives_reload` | Earn at three speeds, reload the designation, preserve legacy percentages and refuse the wrong table. |
 | `play::economy::tests` and `equip_preview_matches_the_same_ship_after_resuming` | Exercise all twelve cards, paid and free levels, depleted resources, the Coconut’s graft position and the original ship’s invulnerability timer. |
+| `phases_publish_deferred_changes_before_their_consumers` and `a_late_hit_waits_through_pause_and_is_applied_once` | Check phase order, deferred spawns and a hit that spans several paused updates. |
+| `presentation_does_not_change_the_opening_of_a_fight` | Compare ship, supplies, scores, enemy health and projectile positions at updates 1, 10 and 30 of a guardian and a boss in each world, with and without art attached. |
+| `a_real_shop_trades_without_a_bench_or_input_device` | Enter a scheduled stop in each world and verify a purchase and the return to flight. |
 | `storage::tests` and `settings_and_progress_survive_a_damaged_save` | Inject write failures at the backup and primary replacements, then reopen files. Check the prior copy and preserve damaged bytes. |
 
 The schedule tests do not compile shaders, run a native window or simulate a physical power cut. Keep the rendered campaign and device checks separate.

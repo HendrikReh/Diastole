@@ -87,7 +87,7 @@ struct Track {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_message::<Sfx>().init_resource::<Listening>().init_resource::<Heard>().add_systems(PreStartup, load).add_systems(Update, ((choose, mix).chain(), hear.run_if(in_state(Screen::Settings)))).add_systems(PostUpdate, effects);
+    app.init_resource::<Listening>().init_resource::<Heard>().add_systems(PreStartup, load).add_systems(Update, ((choose, mix).chain(), hear.run_if(in_state(Screen::Settings)))).add_systems(PostUpdate, effects.in_set(crate::simulation::Phase::Feedback));
 }
 
 fn regions(world: World) -> &'static [(&'static str, &'static str)] {

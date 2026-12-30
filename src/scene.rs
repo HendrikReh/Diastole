@@ -41,8 +41,7 @@ pub const CAM_Z: f32 = 40.0;
 /// How much the land below softens.
 const FIELD_STOP: f32 = 0.11;
 
-#[derive(Resource, Default)]
-pub struct Shake(pub f32);
+pub use crate::simulation::Shake;
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Quality {

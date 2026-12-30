@@ -4,7 +4,7 @@
 
 Preserve the feel of both campaigns while making a flight reproducible without a display. The first release risk is lost or misattributed player progress. Start with the four flight defects below. The simulation changes can follow once those behaviours have regression coverage.
 
-This is an approved design. The current game still uses variable frame time, text saves and a rendered autopilot. A measurement goal, proposed command or target operating system in this plan describes future work.
+This is an approved design. The current game uses variable frame time and text saves. The autopilot can fly with or without a display. A measurement goal, proposed command or target operating system in this plan describes future work.
 
 | Reader | Reference |
 | --- | --- |
@@ -16,7 +16,7 @@ This is an approved design. The current game still uses variable frame time, tex
 
 ## First implementation
 
-The first changes cover flight routing, pausing, assistance, [local saves](compatibility.md#profiles) and [packaging and measurement checks](testing.md#packaging-and-measurements). Phase 2 places [flight transitions, scoring and transactions](architecture.md#state-transitions) under `src/play/`. The assessment below records the starting point at `d67e4f6`. Its source line numbers refer to that revision. See [local verification](testing.md#flight-and-profile-regressions) for the corresponding checks in this checkout.
+The first changes cover flight routing, pausing, assistance, [local saves](compatibility.md#profiles) and [packaging and measurement checks](testing.md#packaging-and-measurements). Phase 2 places [flight transitions, scoring and transactions](architecture.md#state-transitions) under `src/play/`. Phase 3 runs both versions of the autopilot on one [simulation schedule](architecture.md#one-simulation-update) and adds [campaign checks without a display](testing.md#campaigns-without-a-display). The assessment below records the starting point at `d67e4f6`. Its source line numbers refer to that revision. See [local verification](testing.md#flight-and-profile-regressions) for the corresponding checks in this checkout.
 
 ## Assessment
 

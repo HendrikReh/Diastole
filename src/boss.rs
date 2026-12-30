@@ -7,22 +7,22 @@
 
 use std::f32::consts::{PI, TAU};
 
-use bevy::{light::NotShadowCaster, prelude::*};
+use bevy::prelude::*;
 
 use crate::{
+    simulation::{Appearance, Pending, Phase, Rendered, Shake},
     Clock, Screen,
-    art::{Art, Glow},
+    art::Glow,
     audio::Sfx,
     burst::{self, BOSS_END, GUARDIAN_END, Make},
     design::*,
     fx::{Boom, Toast, What},
-    play::{self, Enemy, HitPlayer, Killed, LevelThing, PlaySet, Player, Run, Shot, Unlit, Whirl, foe_shot, ring},
-    scene::Shake,
+    play::{self, Enemy, HitPlayer, Killed, LevelThing, Player, Run, Shot, Unlit, Whirl, foe_shot, ring},
     voice::Say,
     world::{self, World},
 };
 
-#[derive(Message, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct SpawnBoss {
     pub guardian: bool,
     pub level: usize,
@@ -31,7 +31,6 @@ pub struct SpawnBoss {
     pub show: Option<Entity>,
 }
 
-#[derive(Message)]
 pub struct BossDown {
     pub guardian: bool,
     pub pos: Vec2,
@@ -300,18 +299,14 @@ struct Wreck {
     made: &'static Make,
 }
 
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct BossStep;
+
 pub fn plugin(app: &mut App) {
-    app.add_message::<SpawnBoss>()
-        .add_message::<BossDown>()
-        .add_systems(
-            Update,
-            (
-                (spawn, direct, reach).chain().run_if(in_state(Screen::Playing).or_else(in_state(Screen::Regions))),
-                (beams, hazards, machinery, fall, wrecks, sink).chain().run_if(in_state(Screen::Playing)),
-            )
-                .chain()
-                .after(PlaySet),
-        );
+    app.add_systems(Update, (
+        (spawn, direct, reach.run_if(resource_exists::<Rendered>)).chain().run_if(in_state(Screen::Playing).or_else(in_state(Screen::Regions))),
+        (beams, hazards, machinery, fall, wrecks, sink).chain().run_if(in_state(Screen::Playing)),
+    ).chain().in_set(BossStep).in_set(Phase::Encounters));
 }
 
 /// Names of guardian and boss, and what the land says about the boss.
@@ -409,8 +404,8 @@ const BUILDS: [Build; 6] = [
     Build { form: Form::Striker, core: "enginecore", outer: "bob", body: &["metronome", "pendulum", "pendulum"] },
 ];
 
-fn spawn(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut msgs: MessageReader<SpawnBoss>, mut sfx: MessageWriter<Sfx>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>) {
-    for m in msgs.read() {
+fn spawn(mut commands: Commands, rendered: Option<Res<Rendered>>, run: Res<Run>, mut msgs: ResMut<Pending<SpawnBoss>>, mut sfx: MessageWriter<Sfx>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>) {
+    for m in msgs.drain() {
         let (world, level) = (run.world(), m.level.min(run.world().regions() - 1));
         let build = (world == World::Bionic).then(|| &BUILDS[level]);
         if m.show.is_none() {
@@ -459,27 +454,29 @@ fn spawn(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut msgs: Message
                 (Kind::Club, DESERT) => "bonewrist",
                 _ => kind.stats().model,
             };
-            commands.spawn((LevelThing, e, Piece { index, core: is_core }, art.model(model), away)).id()
+            commands.spawn((LevelThing, e, Piece { index, core: is_core }, Appearance::Model(model), away)).id()
         };
         parts.push(piece(core, 0, true, &mut commands));
         for i in 0..count {
             parts.push(piece(outer, i, false, &mut commands));
         }
-        for (i, p) in props.iter().enumerate() {
-            parts.push(commands.spawn((LevelThing, Prop(i), art.model(p), away)).id());
-        }
-        let arms = &arms(world)[level];
-        let (n, links) = if m.guardian { arms.guardian } else { arms.boss };
-        for arm in 0..n {
-            for k in 0..links {
-                let tip = k + 1 == links && arms.tip.is_some();
-                // The ribs of Old Bones sit where a chest would be.
-                let link = if arms.style == Style::Bones && !m.guardian && (3..19).contains(&k) { "limb_ribs" } else { arms.link };
-                let model = arms.tip.filter(|_| tip).unwrap_or(link);
-                parts.push(commands.spawn((LevelThing, Link { arm, k, tip }, art.model(model), away)).id());
+        if rendered.is_some() {
+            for (i, p) in props.iter().enumerate() {
+                parts.push(commands.spawn((LevelThing, Prop(i), Appearance::Model(p), away)).id());
             }
+            let arms = &arms(world)[level];
+            let (n, links) = if m.guardian { arms.guardian } else { arms.boss };
+            for arm in 0..n {
+                for k in 0..links {
+                    let tip = k + 1 == links && arms.tip.is_some();
+                    // The ribs of Old Bones sit where a chest would be.
+                    let link = if arms.style == Style::Bones && !m.guardian && (3..19).contains(&k) { "limb_ribs" } else { arms.link };
+                    let model = arms.tip.filter(|_| tip).unwrap_or(link);
+                    parts.push(commands.spawn((LevelThing, Link { arm, k, tip }, Appearance::Model(model), away)).id());
+                }
+            }
+            parts.push(commands.spawn((LevelThing, Lamp, PointLight { color: lamp_color(world, level), intensity: 0.0, range: 26.0, ..default() }, away)).id());
         }
-        parts.push(commands.spawn((LevelThing, Lamp, PointLight { color: lamp_color(world, level), intensity: 0.0, range: 26.0, ..default() }, away)).id());
         let boss_ = commands.spawn((
             LevelThing,
             Boss {
@@ -598,7 +595,6 @@ fn tick_ease(t: f32) -> f32 {
 fn direct(
     mut commands: Commands,
     clock: Res<Clock>,
-    art: Res<Art>,
     mut bosses: Query<&mut Boss>,
     mut pieces: Query<(&Piece, &mut Enemy, &mut Transform), Without<Prop>>,
     mut props: Query<(&Prop, &mut Transform), (Without<Piece>, Without<Player>)>,
@@ -607,7 +603,7 @@ fn direct(
     mut sfx: MessageWriter<Sfx>,
     mut boom: MessageWriter<Boom>,
     mut toast: MessageWriter<Toast>,
-    mut hits: MessageWriter<HitPlayer>,
+    mut hits: ResMut<Pending<HitPlayer>>,
     mut run: ResMut<Run>,
     mut dust: Local<f32>,
 ) {
@@ -690,7 +686,7 @@ fn direct(
             let mad = b.fury.is_some();
             b.great = if mad { 6.0 } else { 8.5 };
             b.cd = b.cd.max(great_lasts(g));
-            unleash(&mut commands, &art, &mut run, g, &mut b, target, mad);
+            unleash(&mut commands, &mut run, g, &mut b, target, mad);
             sfx.write(Sfx(match g {
                 Great::Rays | Great::Gaze => "ray",
                 Great::Lattice => "warning",
@@ -700,7 +696,7 @@ fn direct(
     }
     let ready = live && b.cd <= 0.0;
     let v = 6.0 + 0.4 * level;
-    let mut shoot = |at: Vec2, vel: Vec2, ammo: Ammo| foe_shot(&mut commands, &art, at, vel, ammo);
+    let mut shoot = |at: Vec2, vel: Vec2, ammo: Ammo| foe_shot(&mut commands, at, vel, ammo);
     let own = b.ammo();
     let bud = b.world.ammo(Kind::Bud, b.level).unwrap_or(own);
     let aim = |from: Vec2| (target - from).normalize_or(Vec2::NEG_Y);
@@ -952,7 +948,7 @@ fn direct(
                     shake.0 = 1.0;
                     sfx.write(Sfx(burst::sounds(b.world)[1]));
                     boom.write(Boom::new(c - Vec2::Y * 4.0, 2.6));
-                    ring(&mut commands, &art, c, 22, 5.6, 0.0, own);
+                    ring(&mut commands, c, 22, 5.6, 0.0, own);
                     b.pos = c;
                     return;
                 }
@@ -1016,7 +1012,7 @@ fn direct(
                     sfx.write(Sfx("heart"));
                     let from = if rage { c } else { c + vec2(if i == 0 { -3.2 } else { 3.2 }, 0.0) * big };
                     boom.write(Boom::spark(from, Glow::Amber));
-                    ring(&mut commands, &art, from, if rage { 26 } else { 20 }, 5.4, beat as f32 * 0.7, own);
+                    ring(&mut commands, from, if rage { 26 } else { 20 }, 5.4, beat as f32 * 0.7, own);
                     b.cd = 0.5;
                     return;
                 }
@@ -1034,10 +1030,10 @@ fn direct(
 }
 
 /// Starts one of the great attacks.
-fn unleash(commands: &mut Commands, art: &Art, run: &mut Run, g: Great, b: &mut Boss, ship: Vec2, mad: bool) {
+fn unleash(commands: &mut Commands, run: &mut Run, g: Great, b: &mut Boss, ship: Vec2, mad: bool) {
     let roll = fastrand::f32();
     let beam = |commands: &mut Commands, beam: Beam, glow: Glow| {
-        commands.spawn((LevelThing, NotShadowCaster, beam, Mesh3d(art.ray.clone()), art.glow(glow), Transform::from_scale(Vec3::ZERO)));
+        commands.spawn((LevelThing, beam, Appearance::Beam(glow), Transform::from_scale(Vec3::ZERO)));
     };
     match g {
         Great::Rays => {
@@ -1057,11 +1053,10 @@ fn unleash(commands: &mut Commands, art: &Art, run: &mut Run, g: Great, b: &mut 
                 let vel = Vec2::from_angle(a) * (5.0 + 2.5 * ((i as f32 * 0.618 + roll).fract()));
                 commands.spawn((
                     LevelThing,
-                    NotShadowCaster,
                     Shot { vel, damage: 16.0, radius: 0.45, foe: true, homing: false, splash: 0.0, life: 9.0 },
                     Fuse { left: 1.15 + 0.12 * i as f32, into: if mad { 11 } else { 9 } },
                     Whirl(Ammo::Seed),
-                    art.foe(Ammo::Seed),
+                    Appearance::Shot(Ammo::Seed),
                     Transform::from_translation((b.pos + Vec2::from_angle(a) * 3.0).extend(0.3)),
                 ));
             }
@@ -1076,12 +1071,11 @@ fn unleash(commands: &mut Commands, art: &Art, run: &mut Run, g: Great, b: &mut 
                 let wait = i as f32 / lights.len() as f32 * 0.8 * NOOSE_TELL;
                 commands.spawn((
                     LevelThing,
-                    NotShadowCaster,
                     Shot { vel: Vec2::ZERO, damage: 12.0, radius: 0.22, foe: true, homing: false, splash: 0.0, life: 9.0 },
                     Unlit,
                     Strung { age: 0.0, wait, middle: ship, angle: *angle, pull: if mad { 4.4 } else { 3.2 } },
                     Whirl(ammo),
-                    art.foe(ammo),
+                    Appearance::Shot(ammo),
                     Transform::from_translation((ship + Vec2::from_angle(*angle) * NOOSE_R).extend(0.3)).with_scale(Vec3::ZERO),
                 ));
             }
@@ -1098,7 +1092,7 @@ fn unleash(commands: &mut Commands, art: &Art, run: &mut Run, g: Great, b: &mut 
         Great::Surge => {
             commands.spawn((LevelThing, Surge { left: if mad { 4 } else { 3 }, next: 0.6, gap: world::next_height(ship.y.clamp(-9.0, 1.0), roll), side: if ship.x > 0.0 { -1.0 } else { 1.0 } }));
         }
-        Great::Brood => play::brood(commands, art, run, Kind::Dart, if mad { 7 } else { 5 }, b.pos.x),
+        Great::Brood => play::brood(commands, run, Kind::Dart, if mad { 7 } else { 5 }, b.pos.x),
         Great::Lattice => {
             for set in 0..if mad { 3 } else { 2 } {
                 for (from, angle) in world::lattice(ship, (set % 2 == 0) == (roll < 0.5)) {
@@ -1113,11 +1107,10 @@ fn unleash(commands: &mut Commands, art: &Art, run: &mut Run, g: Great, b: &mut 
             for (at, dir) in cage(ship, roll) {
                 commands.spawn((
                     LevelThing,
-                    NotShadowCaster,
                     Shot { vel: Vec2::ZERO, damage: 12.0, radius: 0.24, foe: true, homing: false, splash: 0.0, life: 9.0 },
                     Waiting { left: if mad { 0.75 } else { 0.95 }, vel: dir * 7.0 },
                     Whirl(Ammo::Frost),
-                    art.foe(Ammo::Frost),
+                    Appearance::Shot(Ammo::Frost),
                     Transform::from_translation(at.extend(0.3)).with_scale(Vec3::ZERO),
                 ));
             }
@@ -1126,7 +1119,7 @@ fn unleash(commands: &mut Commands, art: &Art, run: &mut Run, g: Great, b: &mut 
 }
 
 /// Turns the beams with their boss and burns the ship if it is in the way.
-fn beams(mut commands: Commands, clock: Res<Clock>, boss: Query<&Boss>, player: Query<&Transform, (With<Player>, Without<Beam>)>, mut q: Query<(Entity, &mut Transform, &mut Beam)>, mut hits: MessageWriter<HitPlayer>, mut shake: ResMut<Shake>) {
+fn beams(mut commands: Commands, clock: Res<Clock>, boss: Query<&Boss>, player: Query<&Transform, (With<Player>, Without<Beam>)>, mut q: Query<(Entity, &mut Transform, &mut Beam)>, mut hits: ResMut<Pending<HitPlayer>>, mut shake: ResMut<Shake>) {
     let Ok(b) = boss.single() else {
         q.iter().for_each(|(e, ..)| commands.entity(e).despawn());
         return;
@@ -1169,7 +1162,6 @@ fn beams(mut commands: Commands, clock: Res<Clock>, boss: Query<&Boss>, player: 
 fn hazards(
     mut commands: Commands,
     clock: Res<Clock>,
-    art: Res<Art>,
     boss: Query<&Boss>,
     mut tides: Query<(Entity, &mut Tide)>,
     mut seeds: Query<(Entity, &mut Transform, &mut Fuse), Without<Waiting>>,
@@ -1188,7 +1180,7 @@ fn hazards(
             t.next += TIDE_EVERY;
             t.left -= 1;
             for x in tide(t.gap) {
-                foe_shot(&mut commands, &art, vec2(x, HALF_H + 0.8), Vec2::NEG_Y * TIDE_SPEED, own);
+                foe_shot(&mut commands, vec2(x, HALF_H + 0.8), Vec2::NEG_Y * TIDE_SPEED, own);
             }
             t.gap = next_gap(t.gap, fastrand::f32());
             sfx.write(Sfx("heart"));
@@ -1200,7 +1192,7 @@ fn hazards(
         t.scale = Vec3::splat(1.1 + 0.18 * (f.left * f.left * 30.0).sin());
         if f.left <= 0.0 {
             let at = t.translation.truncate();
-            ring(&mut commands, &art, at, f.into, 4.4, fastrand::f32() * TAU, own);
+            ring(&mut commands, at, f.into, 4.4, fastrand::f32() * TAU, own);
             boom.write(Boom::spark(at, Glow::Violet));
             sfx.write(Sfx("spit"));
             commands.entity(e).despawn();
@@ -1232,7 +1224,6 @@ fn hazards(
 fn machinery(
     mut commands: Commands,
     clock: Res<Clock>,
-    art: Res<Art>,
     boss: Query<&Boss>,
     player: Query<&Transform, (With<Player>, Without<Mark>)>,
     mut surges: Query<(Entity, &mut Surge)>,
@@ -1251,7 +1242,7 @@ fn machinery(
             s.next += world::SURGE_EVERY;
             s.left -= 1;
             for y in world::surge(s.gap) {
-                foe_shot(&mut commands, &art, vec2(s.side * (HALF_W + 0.8), y), Vec2::NEG_X * s.side * world::SURGE_SPEED, own);
+                foe_shot(&mut commands, vec2(s.side * (HALF_W + 0.8), y), Vec2::NEG_X * s.side * world::SURGE_SPEED, own);
             }
             s.gap = world::next_height(s.gap, fastrand::f32());
             s.side = -s.side;
@@ -1266,7 +1257,7 @@ fn machinery(
             t.next += world::ECHO_EVERY;
             t.left -= 1;
             if let Ok(ship) = player.single() {
-                commands.spawn((LevelThing, NotShadowCaster, Mark(world::ECHO_LAG), art.foe(Ammo::Echo), Transform::from_translation(ship.translation.with_z(-0.4)).with_scale(Vec3::ZERO)));
+                commands.spawn((LevelThing, Mark(world::ECHO_LAG), Appearance::Shot(Ammo::Echo), Transform::from_translation(ship.translation.with_z(-0.4)).with_scale(Vec3::ZERO)));
             }
         }
     }
@@ -1278,7 +1269,7 @@ fn machinery(
         if m.0 <= 0.0 {
             let at = t.translation.truncate();
             if !boss.is_empty() {
-                ring(&mut commands, &art, at, 7, 5.0, fastrand::f32() * TAU, own);
+                ring(&mut commands, at, 7, 5.0, fastrand::f32() * TAU, own);
                 boom.write(Boom::spark(at, Glow::Signal));
                 sfx.write(Sfx("spit"));
             }
@@ -1463,18 +1454,18 @@ fn reach(
 fn fall(
     mut commands: Commands,
     mut clock: ResMut<Clock>,
-    mut killed: MessageReader<Killed>,
+    mut killed: ResMut<Pending<Killed>>,
     bosses: Query<(Entity, &Boss)>,
     pieces: Query<Entity, Or<(With<Piece>, With<Lamp>)>>,
     body: Query<(Entity, &Transform), Or<(With<Prop>, With<Link>)>>,
     run: Res<Run>,
-    mut down: MessageWriter<BossDown>,
+    mut down: ResMut<Pending<BossDown>>,
     mut shake: ResMut<Shake>,
     mut sfx: MessageWriter<Sfx>,
     mut toast: MessageWriter<Toast>,
 ) {
     let core = |k: Kind| matches!(k, Kind::Matron | Kind::MawCore | Kind::CapCore | Kind::HeartCore | Kind::ChainHead);
-    for k in killed.read().filter(|k| core(k.kind)) {
+    for k in killed.drain().filter(|k| core(k.kind)) {
         let Ok((e, b)) = bosses.single() else { continue };
         commands.entity(e).despawn();
         pieces.iter().filter(|r| *r != k.entity).for_each(|r| commands.entity(r).try_despawn());
