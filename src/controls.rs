@@ -91,7 +91,7 @@ pub fn read(
         back: hit(&[Tab]),
         pause: hit(&[Escape]),
     };
-    if settings.mouse > 0 && !run.is_some_and(|r| r.demo) && *screen.get() == Screen::Playing && !opts.unattended() && !fingers.on {
+    if settings.mouse > 0 && !run.is_some_and(|r| r.demo()) && *screen.get() == Screen::Playing && !opts.unattended() && !fingers.on {
         c.mouse = motion.delta * vec2(1.0, -1.0) * MOUSE_REACH * settings.mouse as f32 / 5.0;
         c.fire |= clicks.pressed(MouseButton::Left);
         c.slow |= clicks.pressed(MouseButton::Right);
@@ -267,7 +267,7 @@ fn autopilot(
 /// In flight the mouse belongs to the ship. In menus it is a pointer again.
 fn hold_cursor(settings: Res<Settings>, screen: Res<State<Screen>>, run: Option<Res<Run>>, opts: Res<Options>, fingers: Res<Fingers>, window: Single<(&Window, &mut CursorOptions)>) {
     let (window, mut cursor) = window.into_inner();
-    let hold = settings.mouse > 0 && !run.is_some_and(|r| r.demo) && window.focused && *screen.get() == Screen::Playing && !opts.unattended() && !fingers.on;
+    let hold = settings.mouse > 0 && !run.is_some_and(|r| r.demo()) && window.focused && *screen.get() == Screen::Playing && !opts.unattended() && !fingers.on;
     let mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if cursor.grab_mode != mode {
         cursor.grab_mode = mode;

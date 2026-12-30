@@ -11,7 +11,7 @@ use crate::{
     bindings,
     controls::Controls,
     design::*,
-    play::{Flash, HULL, LevelThing, Run, Shot, fitted},
+    play::{Flash, HULL, LevelThing, Run, Shot, economy::{Offer, Refusal, Visit}, fitted},
     scene::{Painter, Stage},
     settings::Settings,
     shield,
@@ -170,12 +170,12 @@ fn open(mut paint: Painter, mut bench: ResMut<Bench>, halted: Res<Halted>, setti
     // Above the bench, which the picture has at the left.
     let ship = paint.prop((OnBench, Transform::from_xyz(-0.652 * half.x, -0.21 * half.y, -NEAR).with_scale(Vec3::splat(0.78)), Visibility::default()));
     let art = &paint.art;
-    let [hull, spines, tail, hornets, lance] = [run.seed.model(run.world), "mount_spines", "mount_tail", "mount_hornets", "mount_lance"].map(|m| art.model(m));
+    let [hull, spines, tail, hornets, lance] = [run.seed().model(run.world()), "mount_spines", "mount_tail", "mount_hornets", "mount_lance"].map(|m| art.model(m));
     let (burr, veil) = (art.model("burr"), shield::veil(art));
     paint.commands.entity(ship).with_children(|s| {
         s.spawn((hull, Transform::default()));
         for (item, model) in [(Item::Spines, spines), (Item::Backthorn, tail), (Item::Hornets, hornets), (Item::Lance, lance)] {
-            s.spawn((Try(item, 0), model, fitted(run.seed, item), Visibility::Hidden));
+            s.spawn((Try(item, 0), model, fitted(run.seed(), item), Visibility::Hidden));
         }
         for i in 0..Item::Burrs.max() * 2 {
             s.spawn((Try(Item::Burrs, i), burr.clone(), Transform::default(), Visibility::Hidden));
@@ -183,24 +183,6 @@ fn open(mut paint: Painter, mut bench: ResMut<Bench>, halted: Res<Halted>, setti
         s.spawn((Try(Item::Husk, 0), veil));
         s.spawn((PointLight { color: Color::srgb(1.0, 0.78, 0.5), intensity: 90_000.0, range: 12.0, ..default() }, Transform::from_xyz(-1.0, 2.0, 3.5)));
     });
-}
-
-/// How much of it the ship has, and whether that is all it can have.
-fn stock(run: &Run, item: Item) -> (u8, bool) {
-    let mut l = run.loadout;
-    match item {
-        Item::Bomb => (run.bombs, run.bombs >= BOMB_MAX),
-        Item::Repair => (0, run.hull >= HULL),
-        Item::Life => (run.lives, run.lives >= item.max()),
-        _ => {
-            let n = l.slot(item).map_or(0, |s| *s);
-            (n, n >= item.max())
-        }
-    }
-}
-
-fn cost(run: &Run, item: Item, free: bool) -> u32 {
-    if free { 0 } else { item.price(stock(run, item).0) }
 }
 
 fn trade(
@@ -229,11 +211,14 @@ fn trade(
     if run.watching(&opts) {
         // The autopilot buys the cheapest graft it can afford, then leaves. Whoever watches wants to see what it buys.
         bench.wait += time.delta_secs();
-        if bench.wait > if run.demo { 1.3 } else { 0.5 } {
+        if bench.wait > if run.demo() { 1.3 } else { 0.5 } {
             bench.wait = 0.0;
             let pick = (0..ITEMS.len())
-                .filter(|i| ITEMS[*i] != Item::Life && !stock(&run, ITEMS[*i]).1 && cost(&run, ITEMS[*i], false) <= run.cash)
-                .min_by_key(|i| cost(&run, ITEMS[*i], false));
+                .filter(|i| {
+                    let offer = run.offer(ITEMS[*i], false);
+                    ITEMS[*i] != Item::Life && !offer.full && offer.price <= run.cash()
+                })
+                .min_by_key(|i| run.offer(ITEMS[*i], false).price);
             match pick {
                 Some(i) => {
                     bench.at = i;
@@ -256,42 +241,23 @@ fn trade(
     if act.back || (act.accept && item.is_none()) {
         sfx.write(Sfx("power"));
         // Leaving after a boss means the next level; mid-level, carry on.
-        if run.next_row >= run.here().rows.len() {
+        if run.leave_shop() {
             left.iter().for_each(|e| commands.entity(e).try_despawn());
-            run.advance();
         }
         next.set(Screen::Playing);
         return;
     }
     let Some(item) = item else { return };
-    let (have, full) = stock(&run, item);
-    if act.accept {
-        let price = cost(&run, item, settings.god);
-        if full {
-            bench.say(if item == Item::Repair { "You are in one piece. Nothing to mend." } else { keeper(&run).full });
-            sfx.write(Sfx("deny"));
-        } else if price > run.cash {
-            bench.say(format!("You are {} nectar short. {}", price - run.cash, keeper(&run).short));
-            sfx.write(Sfx("deny"));
-        } else {
-            run.cash -= price;
-            match item {
-                Item::Bomb => run.bombs += 1,
-                Item::Repair => run.hull = HULL,
-                Item::Life => run.lives += 1,
-                _ => {
-                    if let Some(s) = run.loadout.slot(item) {
-                        *s += 1;
-                    }
-                    if item == Item::Husk {
-                        run.shield = Shield::default();
-                    }
-                }
-            }
-            // A stop in the middle of a fight is no rest.
-            if !halted.0 || item == Item::Breath {
-                run.breath = run.breath_max();
-            }
+    let visit = if halted.0 { Visit::Equip } else { Visit::Stop };
+    let result = if act.accept {
+        run.buy(item, visit, settings.god).map(|()| None)
+    } else if act.sell {
+        run.sell(item, visit, settings.god).map(Some)
+    } else {
+        return;
+    };
+    match result {
+        Ok(None) => {
             bench.say(format!("{} {}", item.name(), keeper(&run).taken));
             bench.joy = 1.0;
             ship.iter().for_each(|e| {
@@ -300,21 +266,20 @@ fn trade(
             say.write(Say::upgrade(item, run.loadout));
             sfx.write(Sfx("buy"));
         }
-    } else if act.sell {
-        match item.resale(have) {
-            Some(back) => {
-                let back = if settings.god { 0 } else { back };
-                run.cash += back;
-                if let Some(s) = run.loadout.slot(item) {
-                    *s -= 1;
-                }
-                bench.say(if back == 0 { "I can plant that elsewhere.".into() } else { format!("I can plant that elsewhere. {back} nectar.") });
-                sfx.write(Sfx("nectar"));
-            }
-            None => {
-                bench.say(if have == 0 { "You cannot give back what you do not have." } else { "That one is part of you." });
-                sfx.write(Sfx("deny"));
-            }
+        Ok(Some(back)) => {
+            bench.say(if back == 0 { "I can plant that elsewhere.".into() } else { format!("I can plant that elsewhere. {back} nectar.") });
+            sfx.write(Sfx("nectar"));
+        }
+        Err(reason) => {
+            bench.say(match reason {
+                Refusal::Full if item == Item::Repair => "You are in one piece. Nothing to mend.".into(),
+                Refusal::Full => keeper(&run).full.to_string(),
+                Refusal::Short(missing) => format!("You are {missing} nectar short. {}", keeper(&run).short),
+                Refusal::Missing => "You cannot give back what you do not have.".into(),
+                Refusal::Permanent => "That one is part of you.".into(),
+                Refusal::Unavailable => "Come back with a ship.".into(),
+            });
+            sfx.write(Sfx("deny"));
         }
     }
 }
@@ -344,7 +309,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
     } else {
         forecast(&run.here().rows[run.next_row..])
     };
-    let mut ahead = kinds.iter().map(|k| run.world.label(*k)).collect::<Vec<_>>().join(", ");
+    let mut ahead = kinds.iter().map(|k| run.world().label(*k)).collect::<Vec<_>>().join(", ");
     if rear {
         ahead += ". Some come from behind";
     }
@@ -378,7 +343,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
         .with_children(|root| {
             root.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, padding: UiRect::horizontal(px(6)), ..default() }).with_children(|h| {
                 h.spawn((text("THE GRAFTER'S HOLLOW", 27.0, IVORY, 5.0), TextShadow { offset: Vec2::splat(2.0), color: Color::BLACK.with_alpha(0.8) }));
-                h.spawn(nectar(&art, if settings.god { "FREE".into() } else { group(run.cash) }, 27.0, HONEY));
+                h.spawn(nectar(&art, if settings.god { "FREE".into() } else { group(run.cash()) }, 27.0, HONEY));
             });
             root.spawn(Node { flex_grow: 1.0, min_height: px(0), ..column(10.0) }).with_children(|grid| {
                 for (r, row) in ITEMS.chunks(COLUMNS).enumerate() {
@@ -398,8 +363,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
             ))
             .with_children(|d| match ITEMS.get(bench.at) {
                 Some(item) => {
-                    let (have, full) = stock(&run, *item);
-                    let price = cost(&run, *item, settings.god);
+                    let Offer { full, price, refund, .. } = run.offer(*item, settings.god);
                     d.spawn(Node { flex_shrink: 1.0, ..column(5.0) }).with_children(|w| {
                         w.spawn(text(item.name(), 21.0, HONEY, 1.0));
                         w.spawn(text(item.blurb(), 15.0, IVORY, 0.0));
@@ -407,14 +371,14 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
                     d.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..column(5.0) }).with_children(|w| {
                         let (line, color) = if full {
                             ("FULLY GROWN".into(), DIM)
-                        } else if price > run.cash {
-                            (format!("{} NECTAR SHORT", price - run.cash), RUBY)
+                        } else if price > run.cash() {
+                            (format!("{} NECTAR SHORT", price - run.cash()), RUBY)
                         } else {
                             (format!("{graft}  GRAFT"), TEAL)
                         };
                         w.spawn(text(line, 15.0, color, 1.5));
-                        if let Some(worth) = item.resale(have).filter(|_| !back.is_empty()) {
-                            w.spawn(text(if settings.god { format!("{back}  GIVE BACK") } else { format!("{back}  GIVE BACK FOR {worth}") }, 12.0, DIM, 1.0));
+                        if let Some(worth) = refund.filter(|_| !back.is_empty()) {
+                            w.spawn(text(if worth == 0 { format!("{back}  GIVE BACK") } else { format!("{back}  GIVE BACK FOR {worth}") }, 12.0, DIM, 1.0));
                         }
                     });
                 }
@@ -440,7 +404,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
 }
 
 fn card(run: &Run, item: Item, i: usize, on: bool) -> impl Bundle {
-    let owned = stock(run, item).0 > 0 && !matches!(item, Item::Bomb | Item::Life);
+    let owned = run.stock(item) > 0 && !matches!(item, Item::Bomb | Item::Life);
     let lit = if on { 0.34 } else if owned { 0.13 } else { 0.05 };
     (
         Row(i),
@@ -469,9 +433,8 @@ fn card(run: &Run, item: Item, i: usize, on: bool) -> impl Bundle {
 }
 
 fn face(k: &mut ChildSpawnerCommands, art: &Art, run: &Run, item: Item, on: bool, free: bool) {
-    let (have, full) = stock(run, item);
-    let price = cost(run, item, free);
-    let poor = !full && price > run.cash;
+    let Offer { have, full, price, .. } = run.offer(item, free);
+    let poor = !full && price > run.cash();
     let mut image = k.spawn((
         ImageNode::new(art.picture(picture(item))).with_color(Color::WHITE.with_alpha(if poor && !on { 0.55 } else { 1.0 })),
         Node { width: px(PICTURE), height: px(PICTURE), flex_shrink: 0.0, ..default() },
@@ -515,11 +478,10 @@ fn try_on(time: Res<Time>, run: Res<Run>, mut bench: ResMut<Bench>, mut ship: Qu
         let twirl = TAU * bench.joy * bench.joy * (3.0 - 2.0 * bench.joy);
         s.rotation = Quat::from_euler(EulerRot::XYZ, -0.45 + 0.08 * (t * 0.7).sin(), 0.6 * (t * 0.6).sin() + twirl, 0.10 * (t * 0.45).sin());
     }
-    let mut loadout = run.loadout;
     let wish = ITEMS.get(bench.at).copied();
     for (part, mut at, mut seen) in &mut parts {
         let Try(item, n) = *part;
-        let have = loadout.slot(item).map_or(0, |s| *s);
+        let have = run.stock(item);
         let trying = have == 0 && wish == Some(item);
         // Not yours yet: it comes and goes like a thought.
         let size = if trying { 0.90 + 0.10 * (t * 4.0).sin() } else { 1.0 };
@@ -536,7 +498,11 @@ fn try_on(time: Res<Time>, run: Res<Run>, mut bench: ResMut<Bench>, mut ship: Qu
                 Transform::from_xyz(a.cos() * 2.15, a.sin() * 1.5, a.sin() * 0.9).with_scale(Vec3::splat(size))
             }
             Item::Husk => Transform::from_scale(shield::MESH),
-            _ => Transform::from_scale(Vec3::splat(size)),
+            _ => {
+                let mut mount = fitted(run.seed(), item);
+                mount.scale *= size;
+                mount
+            }
         };
     }
 }
@@ -613,7 +579,7 @@ mod tests {
         app.world_mut().resource_mut::<Controls>().accept = true;
         enter(&mut app, Screen::Shop);
         let run = app.world().resource::<Run>();
-        assert_eq!((run.cash, run.loadout.spines), (0, 1));
+        assert_eq!((run.cash(), run.loadout.spines), (0, 1));
         app.world_mut().resource_mut::<Controls>().accept = false;
         enter(&mut app, Screen::Paused);
         app.world_mut().resource_mut::<Settings>().god = false;
@@ -625,11 +591,44 @@ mod tests {
     }
 
     #[test]
+    fn equip_preview_matches_the_same_ship_after_resuming() {
+        use crate::{play::{Player, tests::{aboard, enter, mount}}, seed::Seed};
+        let mut app = aboard(0, false, Seed::Coconut);
+        let at = ITEMS.iter().position(|i| *i == Item::Spines).unwrap();
+        app.insert_resource(Halted(true)).insert_resource(Bench { at, ..default() })
+            .init_resource::<ButtonInput<MouseButton>>().init_resource::<Fingers>()
+            .add_message::<bevy::window::CursorMoved>().add_systems(Update, (trade, try_on).chain().run_if(in_state(Screen::Shop)));
+        let world = app.world_mut();
+        world.spawn(Window::default());
+        let preview = world.spawn((Try(Item::Spines, 0), Transform::default(), Visibility::Hidden)).id();
+        let ship = world.query_filtered::<Entity, With<Player>>().single(world).unwrap();
+        let immunity = world.get::<Player>(ship).unwrap().invuln;
+        enter(&mut app, Screen::Paused);
+        app.world_mut().resource_mut::<Settings>().god = true;
+        app.world_mut().resource_mut::<Controls>().accept = true;
+        enter(&mut app, Screen::Shop);
+        assert_eq!(*app.world().get::<Visibility>(preview).unwrap(), Visibility::Inherited);
+        let shown = *app.world().get::<Transform>(preview).unwrap();
+        app.world_mut().resource_mut::<Controls>().accept = false;
+        app.world_mut().resource_mut::<Controls>().back = true;
+        app.update();
+        app.update();
+        assert_eq!(*app.world().resource::<State<Screen>>().get(), Screen::Paused);
+        assert_eq!(app.world().get::<Player>(ship).unwrap().invuln, immunity);
+        app.world_mut().resource_mut::<Controls>().back = false;
+        enter(&mut app, Screen::Playing);
+        assert_eq!(app.world().resource::<Run>().stock(Item::Spines), 1);
+        assert_eq!(mount(&mut app, Item::Spines), (shown, Visibility::Inherited));
+        assert!(app.world().get::<Player>(ship).unwrap().invuln < immunity);
+        assert!(!app.world().resource::<Run>().earnest());
+    }
+
+    #[test]
     fn god_mode_pays_nothing() {
         let run = Run::new(0);
         for item in ITEMS {
-            assert_eq!(cost(&run, item, true), 0);
-            assert!(cost(&run, item, false) > 0);
+            assert_eq!(run.offer(item, true).price, 0);
+            assert!(run.offer(item, false).price > 0);
         }
     }
 }

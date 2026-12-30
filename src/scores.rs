@@ -92,7 +92,7 @@ pub struct Entry {
     pub score: u32,
     /// How far the flight went, as in [`PLACE`].
     region: u8,
-    /// Game speed in percent.
+    /// Game speed in percent. Zero is outside the selectable range and denotes a mixed flight.
     speed: u8,
     ship: Seed,
     /// Flown before daring multiplied points, up to 0.2, when they were harder to come by.
@@ -152,13 +152,21 @@ impl Scores {
     }
 
     /// The line this score would take. An equal score stays behind the one that was there first.
-    pub fn place(&self, score: u32) -> Option<usize> {
+    fn place(&self, score: u32) -> Option<usize> {
         let ahead = self.table.iter().take_while(|e| e.score >= score).count();
         (score > 0 && ahead < PLACES).then_some(ahead)
     }
 
+    pub fn qualify(&self, run: &Run) -> Option<usize> {
+        self.place(run.score).filter(|_| run.counts() && self.world == run.world())
+    }
+
+    pub fn record(&mut self, run: &Run, won: bool) -> bool {
+        self.qualify(run).is_some() && self.enter(flight(run, won))
+    }
+
     /// Puts a flight into the table and waits for its name.
-    pub fn enter(&mut self, (score, region, speed, ship): Flight) -> bool {
+    fn enter(&mut self, (score, region, speed, ship): Flight) -> bool {
         let Some(i) = self.place(score) else { return false };
         self.table.insert(i, Entry { name: self.last.clone(), score, region, speed, ship, old: false });
         self.table.truncate(PLACES);
@@ -245,7 +253,7 @@ pub fn plugin(app: &mut App) {
     let world = app.world().get_resource::<Settings>().map_or(World::default(), |s| s.world);
     app.insert_resource(Scores::load(demo, world))
         // Regions can change worlds without passing through the title screen.
-        .add_systems(OnEnter(Screen::Playing), |run: Res<Run>, mut scores: ResMut<Scores>| scores.turn_to(run.world))
+        .add_systems(OnEnter(Screen::Playing), |run: Res<Run>, mut scores: ResMut<Scores>| scores.turn_to(run.world()))
         .add_systems(OnEnter(Screen::Scores), open)
         .add_systems(OnExit(Screen::Scores), (clear::<Panel>, clear::<Stage>))
         .add_systems(Update, (type_name, show, move_in).chain().run_if(in_state(Screen::Scores)));
@@ -433,7 +441,9 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
                 if e.ship != Seed::default() {
                     r.spawn(text(e.ship.name().to_uppercase(), 12.0, ORCHID, 1.0));
                 }
-                if e.speed != 100 {
+                if e.speed == 0 {
+                    r.spawn(text("MIXED SPEED", 12.0, DIM, 1.0));
+                } else if e.speed != 100 {
                     r.spawn(text(format!("SPEED x{}", e.speed as f32 / 100.0), 12.0, DIM, 1.0));
                 }
                 r.spawn((text(group(e.score), size + 2.0, if mine { TEAL } else { HONEY }, 1.0), shade(2.0)));
@@ -479,8 +489,9 @@ fn move_in(time: Res<Time>, scores: Res<Scores>, mut rings: Query<(&Ring, &mut N
 /// How a flight goes into the table: its points, how far it went, at what speed and in which ship.
 type Flight = (u32, u8, u8, Seed);
 
-pub fn flight(run: &Run, won: bool) -> Flight {
-    (run.score, if won { FREED } else { numbers(run.world)[run.level] }, (run.pace * 100.0).round() as u8, run.seed)
+fn flight(run: &Run, won: bool) -> Flight {
+    let (low, high) = run.speed_range();
+    (run.score, if won { FREED } else { numbers(run.world())[run.level] }, if low == high { low } else { 0 }, run.seed())
 }
 
 #[cfg(test)]
@@ -520,10 +531,11 @@ mod tests {
                     });
                     app.world_mut().resource_mut::<NextState<Screen>>().set(Screen::Playing);
                     app.update();
+                    let app_run = app.world_mut().remove_resource::<Run>().unwrap();
                     let mut scores = app.world_mut().resource_mut::<Scores>();
                     assert_eq!(scores.world, world);
                     assert_eq!(scores.place(result.0), Some(9));
-                    assert!(scores.enter(result));
+                    assert!(scores.record(&app_run, won));
                     assert_eq!(scores.table[9].name, "JAY");
                     scores.finish("BEE");
 
@@ -584,6 +596,29 @@ mod tests {
         assert_eq!(parse("rubbish"), None);
     }
 
+    #[test]
+    fn only_a_qualifying_flight_can_be_recorded_and_mixed_speed_survives_reload() {
+        let mut app = crate::play::tests::flight(0);
+        let mut scores = table(&[]);
+        for speed in [75, 200, 100] {
+            app.world_mut().resource_mut::<Settings>().speed = speed;
+            app.update();
+            app.world_mut().resource_mut::<Run>().earn(100);
+        }
+        let mut run = app.world_mut().remove_resource::<Run>().unwrap();
+        assert_eq!((run.score, run.speed_range()), (375, (75, 200)));
+        assert_eq!(scores.qualify(&run), Some(0));
+        assert!(scores.record(&run, false));
+        assert_eq!(parse(&line(&scores.table[0])).unwrap()[0].speed, 0);
+        assert_eq!(parse("20\t1\t125\tSEED").unwrap()[0].speed, 125);
+        scores.world = World::Bionic;
+        assert!(!scores.record(&run, true));
+        scores.world = World::Living;
+        run.demonstrate();
+        assert!(!scores.record(&run, true));
+        assert_eq!(scores.table.len(), 1);
+    }
+
     /// A region that comes in between must not move the flights that are in the table already.
     #[test]
     fn old_flights_stay_in_their_region() {
@@ -594,7 +629,9 @@ mod tests {
         let mut run = Run::new(crate::design::TRENCH);
         run.score = 9;
         for ship in SEEDS {
-            run.seed = ship;
+            let mut settings = Settings::default();
+            settings.ship = ship;
+            let run = Run::start(&Options { ship: Some(ship), level: run.level, ..default() }, &settings, &default(), None);
             let (score, region, speed, ship) = flight(&run, false);
             let e = Entry { name: "DEEP".into(), score, region, speed, ship, old: false };
             assert_eq!(parse(&line(&e)).unwrap(), [e]);

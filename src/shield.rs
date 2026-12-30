@@ -123,7 +123,7 @@ pub fn plugin(app: &mut App) {
 
 /// The player's switch. The shield cools for as long as it is off.
 pub(crate) fn switch(clock: Res<Clock>, input: Res<Controls>, mut run: ResMut<Run>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
-    if run.respawn.is_some() {
+    if !run.flying() {
         return;
     }
     if input.shield {

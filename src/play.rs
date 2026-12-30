@@ -1,6 +1,13 @@
 //! The run itself: scrolling map, waves, the ship, shots, damage and pickups.
 
-use std::collections::HashMap;
+pub mod economy;
+mod eligibility;
+mod lifecycle;
+
+use eligibility::{Eligibility, Speeds};
+
+use lifecycle::{Destination, Encounter, Ship};
+use std::collections::{HashMap, HashSet};
 
 use bevy::{light::NotShadowCaster, prelude::*};
 
@@ -48,8 +55,8 @@ pub struct LevelThing;
 
 #[derive(Resource)]
 pub struct Run {
-    pub world: World,
-    pub seed: Seed,
+    world: World,
+    seed: Seed,
     /// The ship that has grown during this flight.
     pub sprouted: Option<Seed>,
     pub level: usize,
@@ -58,13 +65,13 @@ pub struct Run {
     /// Distance until the next map row enters.
     until_row: f32,
     pub scroll_speed: f32,
-    /// A guardian or boss is holding the map still.
-    pub hold: bool,
+    ship: Ship,
+    encounter: Encounter,
     pub score: u32,
-    /// Game speed, and what a point is multiplied by.
-    pub pace: f32,
-    pub cash: u32,
-    pub lives: u8,
+    speeds: Speeds,
+    cash: u32,
+    paid: HashSet<(Item, u8)>,
+    lives: u8,
     pub loadout: Loadout,
     pub shield: Shield,
     /// What healed land has given, and what the ship has become through it.
@@ -80,30 +87,21 @@ pub struct Run {
     pub kills: u32,
     waves: HashMap<u32, (u32, u32)>,
     wave_id: u32,
-    /// Counts down after the final boss of a level.
-    pub outro: Option<f32>,
-    pub respawn: Option<f32>,
     /// Nothing hurts the ship now.
     pub god: bool,
-    /// It was so at some time during this flight.
-    blessed: bool,
-    /// The computer flies this one, for whoever watches. Nothing hurts it, so that it gets to the end.
-    pub demo: bool,
+    eligibility: Eligibility,
     /// Chosen in the overview of the regions, which is where the player goes back to afterwards.
-    pub chosen: bool,
+    chosen: bool,
     /// The overview has just said its name, so nobody needs to hear it again.
     pub introduced: bool,
-    /// A test flight may neither enter the table nor open regions.
-    practice: bool,
-    /// Where it began.
-    pub began: usize,
+    began: usize,
 }
 
 impl Run {
     /// A flight in the living world.
     #[cfg(test)]
     pub fn new(level: usize) -> Self {
-        Run::in_world(World::Living, level)
+        Run { eligibility: Eligibility::Full, ..Run::in_world(World::Living, level) }
     }
 
     pub fn in_world(world: World, level: usize) -> Self {
@@ -118,10 +116,12 @@ impl Run {
             next_row: 0,
             until_row: 0.0,
             scroll_speed: 0.0,
-            hold: false,
+            ship: Ship::Ready,
+            encounter: Encounter::Scrolling,
             score: 0,
-            pace: 1.0,
+            speeds: Speeds::new(100),
             cash: 0,
+            paid: HashSet::new(),
             lives: 3,
             loadout,
             shield: Shield::default(),
@@ -136,14 +136,10 @@ impl Run {
             kills: 0,
             waves: HashMap::new(),
             wave_id: 0,
-            outro: None,
-            respawn: None,
             god: false,
-            blessed: false,
-            demo: false,
+            eligibility: Eligibility::Test,
             chosen: false,
             introduced: false,
-            practice: false,
             began: 0,
         }
     }
@@ -153,10 +149,9 @@ impl Run {
         let seed = settings.flies(progress, o);
         let region = chosen.unwrap_or(o.level);
         let kit = o.kit.max(chosen.map_or(0, head_start));
-        let practice = o.unattended() || o.bold || o.over.is_some() || o.at.is_some() || o.kit > 0 || o.nectar > 0
-            || !o.gifts.is_empty() || (o.warp > 0.0 && o.warp != 1.0) || !progress.grown(seed) || (chosen.is_none() && o.level > 0);
         let mut run = Run {
-            seed, nature: seed.nature(), began: region, chosen: chosen.is_some(), practice, blessed: settings.god || o.god,
+            seed, nature: seed.nature(), began: region, chosen: chosen.is_some(),
+            eligibility: Eligibility::starting(o, settings, progress, chosen, seed), speeds: Speeds::new(settings.speed),
             ..Run::in_world(settings.world, region)
         };
         run.loadout = Loadout::at_level(kit);
@@ -174,11 +169,6 @@ impl Run {
         run
     }
 
-    /// Points count as much as the game is fast and the player is bold.
-    pub fn earn(&mut self, points: u32) {
-        self.score += (points as f32 * self.pace * self.nerve.worth * self.nature.points).round() as u32;
-    }
-
     /// A shot has just missed.
     pub fn dare(&mut self) {
         self.nerve.near_miss(self.shield.on, self.nature.thrill);
@@ -187,7 +177,7 @@ impl Run {
 
     /// Whether the computer flies: in the demo, or for a test run.
     pub fn watching(&self, opts: &crate::Options) -> bool {
-        self.demo || opts.demo
+        self.demo() || opts.demo
     }
 
     pub fn take(&mut self, gift: Gift) {
@@ -214,23 +204,6 @@ impl Run {
         self.hull = (self.hull + life).min(HULL);
     }
 
-    /// Whether this flight may enter the high scores.
-    pub fn counts(&self) -> bool {
-        self.no_score().is_none()
-    }
-
-    /// Why it may not.
-    pub fn no_score(&self) -> Option<&'static str> {
-        match self {
-            Run { demo: true, .. } => Some("THE COMPUTER FLEW"),
-            Run { blessed: true, .. } => Some("FLOWN IN GOD MODE"),
-            Run { practice: true, .. } => Some("TEST FLIGHT"),
-            // The table says how far a flight got, and this one did not come all the way.
-            _ if self.began > 0 => Some("BEGUN IN A LATER REGION"),
-            _ => None,
-        }
-    }
-
     /// A fight is over, and daring is counted anew.
     fn settle(&mut self) {
         (self.dared_before, self.dared) = (self.daring(), (1.0, 0));
@@ -239,11 +212,6 @@ impl Run {
     /// The most daring was worth in the whole flight, and how many shots just missed.
     pub fn daring(&self) -> (f32, u32) {
         (self.dared_before.0.max(self.dared.0), self.dared_before.1 + self.dared.1)
-    }
-
-    /// Whether somebody flies it who can also lose. Only then is a region finished and a ship earned, wherever the flight began.
-    pub fn earnest(&self) -> bool {
-        !self.blessed && !self.demo && !self.practice
     }
 
     pub fn here(&self) -> &Level {
@@ -264,16 +232,6 @@ impl Run {
         1.0 + 0.2 * self.level as f32
     }
 
-    pub fn advance(&mut self) {
-        self.level += 1;
-        self.next_row = 0;
-        self.until_row = 0.0;
-        self.hold = false;
-        self.outro = None;
-        self.waves.clear();
-        self.hull = HULL;
-        self.shield = Shield::default();
-    }
 }
 
 #[derive(Component, Default)]
@@ -460,7 +418,7 @@ pub fn plugin(app: &mut App) {
                 .run_if(in_state(Screen::Playing)),
         )
         // Bosses fall after PlaySet. Settle the fight before a pause can age the message out.
-        .add_systems(PostUpdate, defeat.run_if(in_state(Screen::Playing)))
+        .add_systems(PostUpdate, (defeat, route).chain().run_if(in_state(Screen::Playing)))
         .add_systems(PostUpdate, remember_god_mode.run_if(in_state(Screen::Settings)))
         .add_systems(PostUpdate, flash);
 }
@@ -473,10 +431,12 @@ fn ensure_player(
     art: Res<Art>,
     mut run: ResMut<Run>,
     mut theme: ResMut<Theme>,
-    q: Query<(), With<Player>>,
     mut toast: MessageWriter<Toast>,
     mut say: MessageWriter<Say>,
 ) {
+    if !run.launch() {
+        return;
+    }
     theme.set_if_neq(Theme(run.world, run.level));
     if run.next_row == 0 {
         if !std::mem::take(&mut run.introduced) {
@@ -484,10 +444,7 @@ fn ensure_player(
         }
         toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(REGIONS - 1)], run.here().title.to_uppercase())));
     }
-    // Returning from pause also enters Playing. Only the timer may replace a lost ship.
-    if q.is_empty() && run.respawn.is_none() && run.lives > 0 {
-        spawn_player(&mut commands, &art, &run, 1.5);
-    }
+    spawn_player(&mut commands, &art, &run, 1.5);
 }
 
 fn spawn_player(commands: &mut Commands, art: &Art, run: &Run, invuln: f32) {
@@ -534,14 +491,16 @@ pub fn fitted(seed: Seed, item: Item) -> Transform {
 // Equip can give away grafts between two visits to Settings in a single pause.
 fn remember_god_mode(settings: Res<Settings>, run: Option<ResMut<Run>>) {
     if settings.god && let Some(mut run) = run {
-        run.blessed = true;
+        run.assisted();
     }
 }
 
 fn keep_pace(settings: Res<Settings>, opts: Res<crate::Options>, mut run: ResMut<Run>) {
-    run.pace = settings.pace();
-    run.god = settings.god || opts.god || run.demo;
-    run.blessed |= run.god;
+    run.speeds.observe(settings.speed);
+    run.god = settings.god || opts.god || run.demo();
+    if run.god {
+        run.assisted();
+    }
 }
 
 fn fly(
@@ -586,7 +545,7 @@ fn fly(
     let (to, stuck) = squeeze(pos, if launching { -HALF_H - 4.0 } else { floor }, &boxes);
     pos = to;
     p.caught = if stuck && !launching { p.caught + dt } else { 0.0 };
-    if p.caught > 0.0 && (p.grace > 0.0 || run.god || run.outro.is_some()) {
+    if p.caught > 0.0 && (p.grace > 0.0 || run.god || run.cleared()) {
         // The scenery makes room: over to the nearest open column.
         let open = (0..COLS).map(|c| vec2(column_x(c), pos.y)).filter(|at| !caught(*at, &boxes));
         if let Some(at) = open.min_by(|a, b| (a.x - pos.x).abs().total_cmp(&(b.x - pos.x).abs())) {
@@ -783,10 +742,9 @@ fn dress_ship(
             (l.intensity, l.range, t.translation.z) = (power, range, high);
         }
     }
-    let mut loadout = run.loadout;
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     for (m, mut v) in &mut mounts {
-        v.set_if_neq(show(loadout.slot(m.0).is_some_and(|l| *l > 0)));
+        v.set_if_neq(show(run.stock(m.0) > 0));
     }
     let blink = player.single().is_ok_and(|p| p.invuln > JOLT) && (clock.t_real * 14.0).sin() < -0.2;
     hull.iter_mut().for_each(|mut v| {
@@ -803,12 +761,11 @@ fn scroll(
     art: Res<Art>,
     mut fixed: Query<(Entity, &mut Transform), With<Fixed>>,
     enemies: Query<(), With<Enemy>>,
-    mut next: ResMut<NextState<Screen>>,
     mut boss: MessageWriter<SpawnBoss>,
     mut toast: MessageWriter<Toast>,
 ) {
     // Ease to a stop for guardians and bosses, and back up again afterwards.
-    let want = if run.hold { 0.0 } else { run.here().speed };
+    let want = if run.encounter != Encounter::Scrolling { 0.0 } else { run.here().speed };
     run.scroll_speed += (want - run.scroll_speed) * (1.0 - (-2.5 * clock.dt).exp());
     let step = run.scroll_speed * clock.dt;
     for (e, mut t) in &mut fixed {
@@ -817,7 +774,7 @@ fn scroll(
             commands.entity(e).despawn();
         }
     }
-    if run.hold {
+    if run.encounter != Encounter::Scrolling {
         return;
     }
     run.until_row -= step;
@@ -826,7 +783,7 @@ fn scroll(
     }
     let row = run.here().rows[run.next_row].clone();
     // Shops wait for a quiet moment.
-    if row.cues.contains(&Cue::Shop) && !enemies.is_empty() {
+    if row.cues.contains(&Cue::Shop) && (!enemies.is_empty() || !run.flying()) {
         return;
     }
     let y = HALF_H + 5.0 + run.until_row;
@@ -860,10 +817,10 @@ fn scroll(
                 }
             }
             Cue::Guardian | Cue::Boss => {
-                run.hold = true;
+                run.encounter = if cue == Cue::Guardian { Encounter::Guardian } else { Encounter::Boss };
                 boss.write(SpawnBoss { guardian: cue == Cue::Guardian, level: run.level, grit: run.grit(), show: None });
             }
-            Cue::Shop => next.set(Screen::Shop),
+            Cue::Shop => run.encounter = Encounter::Shop,
         }
     }
 }
@@ -1383,7 +1340,7 @@ fn take_hits(
     let at = t.translation.truncate();
     for h in hits.read() {
         let crushed = h.0 == CRUSHED;
-        if (p.invuln > 0.0 && !crushed) || run.outro.is_some() {
+        if (p.invuln > 0.0 && !crushed) || run.cleared() {
             continue;
         }
         run.nerve = Nerve::default();
@@ -1414,9 +1371,8 @@ fn take_hits(
             boom.write(Boom::large(at, 3.0, What::Lost));
             shake.0 = 1.0;
             commands.entity(e).despawn();
-            run.lives = run.lives.saturating_sub(1);
+            run.lose_ship();
             info!("ship lost in region {} at row {} of {}", run.level + 1, run.next_row, run.here().rows.len());
-            run.respawn = Some(1.8);
             break;
         }
     }
@@ -1443,7 +1399,7 @@ fn bury_the_dead(
         }
         run.earn(s.score);
         run.kills += 1;
-        if run.respawn.is_none() {
+        if run.flying() {
             let feast = run.nature.feast;
             run.heal(feast);
         }
@@ -1519,7 +1475,7 @@ fn pickups(
         commands.entity(e).despawn();
         match *p {
             Pickup::Cash(v) => {
-                run.cash += (v as f32 * run.nature.nectar).round() as u32;
+                run.cash = run.cash.saturating_add((v as f32 * run.nature.nectar).round() as u32);
                 run.earn(v);
                 run.breath = (run.breath + 0.05).min(run.breath_max());
                 sfx.write(Sfx("nectar"));
@@ -1559,7 +1515,7 @@ fn pickups(
                         "CAPSULE: FULL BREATH".into()
                     }
                     _ => {
-                        run.cash += 60;
+                        run.cash = run.cash.saturating_add(60);
                         "CAPSULE: 60 NECTAR".into()
                     }
                 };
@@ -1576,22 +1532,10 @@ fn respawn(
     mut run: ResMut<Run>,
     art: Res<Art>,
     shots: Query<(Entity, &Shot)>,
-    mut next: ResMut<NextState<Screen>>,
 ) {
-    let Some(t) = &mut run.respawn else { return };
-    *t -= clock.real;
-    if *t > 0.0 {
+    if !run.replace_ship(clock.real) {
         return;
     }
-    run.respawn = None;
-    if run.lives == 0 {
-        next.set(Screen::GameOver);
-        return;
-    }
-    run.hull = HULL;
-    run.shield = Shield::default();
-    run.bombs = run.bombs.max(1);
-    run.breath = run.breath_max();
     shots.iter().filter(|(_, s)| s.foe).for_each(|(e, _)| commands.entity(e).despawn());
     spawn_player(&mut commands, &art, &run, 3.0);
 }
@@ -1608,6 +1552,9 @@ fn defeat(
     mut progress: ResMut<Progress>,
 ) {
     for d in down.read() {
+        if !run.beaten(d.guardian) {
+            continue;
+        }
         info!("{} of region {} beaten, {} points, {} near misses, at best x{:.1}", if d.guardian { "guardian" } else { "boss" }, run.level + 1, run.score, run.dared.1, run.dared.0);
         run.settle();
         for (e, t, _) in shots.iter().filter(|(.., s)| s.foe) {
@@ -1615,11 +1562,9 @@ fn defeat(
             commands.entity(e).despawn();
         }
         if d.guardian {
-            run.hold = false;
             spawn_pickup(&mut commands, &art, d.pos, Pickup::Capsule);
             spawn_pickup(&mut commands, &art, d.pos + Vec2::X, Pickup::Repair);
         } else {
-            run.outro = Some(6.0);
             if run.earnest() {
                 let had = SEEDS.map(|s| progress.grown(s));
                 if progress.finish(run.world, run.level) {
@@ -1637,15 +1582,22 @@ fn defeat(
     }
 }
 
-fn outro(clock: Res<Clock>, mut run: ResMut<Run>, mut next: ResMut<NextState<Screen>>) {
-    if let Some(t) = &mut run.outro {
-        *t -= clock.real;
-        if *t <= 0.0 {
-            run.outro = None;
-            // The land thanks the ship, then the bench opens. Leaving that starts the next level.
-            next.set(if run.is_last() { Screen::Victory } else { Screen::Gift });
-        }
+fn outro(clock: Res<Clock>, mut run: ResMut<Run>) {
+    run.tick_outro(clock.real);
+}
+
+fn route(run: Res<Run>, mut next: ResMut<NextState<Screen>>) {
+    // A pause takes precedence for this frame. The encounter still owns the destination on resume.
+    if !matches!(*next, NextState::Unchanged) {
+        return;
     }
+    next.set(match run.destination() {
+        Some(Destination::Victory) => Screen::Victory,
+        Some(Destination::GameOver) => Screen::GameOver,
+        Some(Destination::Shop) => Screen::Shop,
+        Some(Destination::Gift) => Screen::Gift,
+        None => return,
+    });
 }
 
 fn flash(
@@ -1685,9 +1637,23 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn flight(level: usize) -> App {
+        encounter(level, false)
+    }
+
+    pub(crate) fn encounter(level: usize, guardian: bool) -> App {
+        aboard(level, guardian, Seed::default())
+    }
+
+    pub(crate) fn mount(app: &mut App, item: Item) -> (Transform, Visibility) {
+        let world = app.world_mut();
+        let (_, at, seen) = world.query::<(&Mount, &Transform, &Visibility)>().iter(world).find(|(m, ..)| m.0 == item).unwrap();
+        (*at, *seen)
+    }
+
+    pub(crate) fn aboard(level: usize, guardian: bool, seed: Seed) -> App {
         let mut app = App::new();
         app.add_plugins(bevy::state::app::StatesPlugin).init_state::<Screen>()
-            .insert_resource(Run { hold: true, until_row: 100.0, ..Run::new(level) })
+            .insert_resource(Run { seed, nature: seed.nature(), encounter: if guardian { Encounter::Guardian } else { Encounter::Boss }, until_row: 100.0, ..Run::new(level) })
             .insert_resource(Art::for_tests()).insert_resource(Theme(World::Living, level))
             .insert_resource(Shake(0.0)).insert_resource(Clock { real: 0.05, dt: 0.05, ..default() })
             .init_resource::<crate::Options>().init_resource::<Settings>().init_resource::<Controls>()
@@ -1719,16 +1685,17 @@ pub(crate) mod tests {
             app.update();
             assert_eq!(count::<Player>(&mut app), 0);
             for _ in 0..3 {
-                let left = app.world().resource::<Run>().respawn;
+                let left = app.world().resource::<Run>().ship;
                 enter(&mut app, Screen::Paused);
                 enter(&mut app, Screen::Settings);
                 enter(&mut app, Screen::Paused);
-                assert_eq!(app.world().resource::<Run>().respawn, left);
+                assert_eq!(app.world().resource::<Run>().ship, left);
                 enter(&mut app, Screen::Playing);
                 assert_eq!(count::<Player>(&mut app), 0);
+                assert!(!app.world().resource::<Run>().can_equip());
             }
             for _ in 0..40 {
-                if app.world().resource::<Run>().respawn.is_none() {
+                if !matches!(app.world().resource::<Run>().ship, Ship::Waiting(_)) {
                     break;
                 }
                 assert_eq!(count::<Player>(&mut app), 0);
@@ -1750,8 +1717,95 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn boss_and_last_ship_fall_together() {
+        for (level, end) in [(REGIONS - 1, Screen::Victory), (1, Screen::GameOver)] {
+            let mut app = flight(level);
+            app.world_mut().resource_mut::<Run>().lives = 1;
+            app.world_mut().write_message(HitPlayer(CRUSHED, Vec2::ZERO));
+            for _ in 0..2 {
+                app.world_mut().write_message(BossDown { guardian: false, pos: Vec2::ZERO });
+            }
+            for _ in 0..130 {
+                app.update();
+            }
+            assert!(app.world().resource::<Progress>().open(World::Living, level, false));
+            let run = app.world().resource::<Run>();
+            assert_eq!(run.score, 1000 * (level as u32 + 1));
+            assert_eq!(run.lives, 0);
+            assert!(run.completed(end == Screen::Victory).contains(&level));
+            assert!(!run.can_equip());
+            assert_eq!(count::<Player>(&mut app), 0);
+            assert_eq!(*app.world().resource::<State<Screen>>().get(), end);
+        }
+    }
+
+    #[test]
+    fn a_shop_cannot_skip_a_region_or_replace_a_live_ship() {
+        let mut run = Run::new(0);
+        assert!(run.launch() && !run.launch());
+        run.encounter = Encounter::Shop;
+        assert!(!run.leave_shop() && run.flying());
+        assert_eq!(run.level, 0);
+        run.encounter = Encounter::Boss;
+        run.lose_ship();
+        run.lose_ship();
+        assert!(run.beaten(false));
+        assert!(!run.beaten(false));
+        assert!(run.replace_ship(2.0));
+        assert_eq!(run.lives, 2);
+        assert!(!run.leave_shop());
+        run.tick_outro(6.0);
+        assert_eq!(run.destination(), Some(Destination::Gift));
+        assert!(run.leave_shop());
+        assert!(!run.leave_shop());
+        assert_eq!(run.level, 1);
+        assert!(run.launch() && !run.launch());
+    }
+
+    #[test]
+    fn suspension_preserves_both_clocks_and_the_post_boss_slowdown() {
+        let mut app = App::new();
+        app.insert_resource(crate::Options { warp: 1.0, ..default() }).init_resource::<Settings>()
+            .init_resource::<Time>().insert_resource(Clock { scale: 0.6, hush: 1.3, ..default() }).add_systems(Update, crate::tick);
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(40));
+        for screen in [Screen::Paused, Screen::Settings, Screen::Shop, Screen::Paused, Screen::About] {
+            app.insert_resource(State::new(screen)).insert_resource(crate::shop::Halted(screen == Screen::Shop));
+            app.update();
+            let c = app.world().resource::<Clock>();
+            assert_eq!((c.dt, c.real, c.t, c.t_real, c.scale, c.hush), (0.0, 0.0, 0.0, 0.0, 0.6, 1.3));
+        }
+        app.insert_resource(State::new(Screen::Playing));
+        app.update();
+        let c = app.world().resource::<Clock>();
+        assert!(c.hush < 1.3 && c.real > c.dt && c.dt > 0.0);
+    }
+
+    #[test]
+    fn eligibility_only_changes_towards_fewer_privileges() {
+        let mut settings = Settings::default();
+        settings.speed = 175;
+        let progress = Progress::default();
+        let mut ordinary = Run::start(&crate::Options { touch: true, mute: true, ..default() }, &settings, &progress, None);
+        assert!(ordinary.counts() && ordinary.earnest());
+        assert_eq!(ordinary.speed_range(), (175, 175));
+        ordinary.assisted();
+        ordinary.assisted();
+        assert!(!ordinary.counts() && !ordinary.earnest());
+        assert_eq!(ordinary.no_score(), Some("FLOWN IN GOD MODE"));
+        let later = Run::start(&default(), &settings, &progress, Some(1));
+        assert!(later.earnest() && !later.counts());
+        assert_eq!(later.no_score(), Some("BEGUN IN A LATER REGION"));
+        let mut demo = Run::new(0);
+        demo.demonstrate();
+        demo.assisted();
+        assert_eq!(demo.no_score(), Some("THE COMPUTER FLEW"));
+        let artificial = Run::start(&crate::Options { over: Some(false), ..default() }, &settings, &progress, None);
+        assert_eq!(artificial.no_score(), Some("TEST FLIGHT"));
+    }
+
+    #[test]
     fn daring_and_speed_multiply() {
-        let mut run = Run { pace: 1.5, ..Run::new(0) };
+        let mut run = Run { speeds: Speeds::new(150), ..Run::new(0) };
         run.nerve.worth = 3.0;
         run.earn(100);
         assert_eq!(run.score, 450);
@@ -1805,10 +1859,10 @@ pub(crate) mod tests {
     #[test]
     fn only_a_flight_of_your_own_counts() {
         let opts = crate::Options::default();
-        let (own, demo) = (Run::new(0), Run { demo: true, ..Run::new(0) });
+        let (own, demo) = (Run::new(0), Run { eligibility: Eligibility::Demo, ..Run::new(0) });
         assert!(own.counts() && !own.watching(&opts));
         assert!(!demo.counts() && demo.watching(&opts));
-        assert!(!Run { blessed: true, ..Run::new(0) }.counts());
+        assert!(!Run { eligibility: Eligibility::GodMode, ..Run::new(0) }.counts());
     }
 
     #[test]
@@ -1865,10 +1919,10 @@ pub(crate) mod tests {
     #[test]
     fn faster_flight_earns_more() {
         let earned = |pace| {
-            let mut run = Run { pace, ..Run::new(0) };
+            let mut run = Run { speeds: Speeds::new(pace), ..Run::new(0) };
             run.earn(100);
             run.score
         };
-        assert_eq!([0.75, 1.0, 1.5, 2.0].map(earned), [75, 100, 150, 200]);
+        assert_eq!([75, 100, 150, 200].map(earned), [75, 100, 150, 200]);
     }
 }

@@ -42,6 +42,11 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Fixed
 
+- Defeating the final boss wins the flight even when the last ship falls at the same time. An earlier boss still
+  counts towards progress on an eligible flight, but the flight ends if no ships remain.
+- Pause and Equip preserve the slowdown after a boss falls. Equip keeps shield heat and spent breath. The bench now
+  positions grafts as they appear on the chosen ship, and only paid levels return nectar.
+- High scores show MIXED SPEED when you changed speed during a flight. Earlier points keep their original value.
 - Mac and iOS packages now use the selected build and drop obsolete assets. `./tools/release.sh --check` catches stale Mac
   versions and existing downloads before signing or upload.
 - Benchmarks exclude flights that switch graphics quality or lack enough frames. Phone reports distinguish devices of the

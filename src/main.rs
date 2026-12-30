@@ -303,14 +303,14 @@ fn main() -> AppExit {
 fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, screen: Res<State<Screen>>, halted: Res<shop::Halted>, mut c: ResMut<Clock>) {
     // Clamp long frames so nothing tunnels through a wall after a hitch.
     let dt = (time.delta_secs() * opts.warp * settings.pace()).min(0.05);
-    let playing = *screen.get() == Screen::Playing;
-    c.hush = (c.hush - dt).max(0.0);
-    let want = if playing && (c.want_slow || c.hush > 0.0) { design::SLOW } else { 1.0 };
-    c.scale += (want - c.scale) * (1.0 - (-10.0 * dt).exp());
     if matches!(screen.get(), Screen::Paused | Screen::Settings | Screen::About) || halted.0 {
         (c.dt, c.real) = (0.0, 0.0);
         return;
     }
+    let playing = *screen.get() == Screen::Playing;
+    c.hush = (c.hush - dt).max(0.0);
+    let want = if playing && (c.want_slow || c.hush > 0.0) { design::SLOW } else { 1.0 };
+    c.scale += (want - c.scale) * (1.0 - (-10.0 * dt).exp());
     c.real = dt;
     c.dt = dt * c.scale;
     c.t += c.dt;

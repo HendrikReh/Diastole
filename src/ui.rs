@@ -346,7 +346,7 @@ fn title_help(settings: Res<Settings>, pads: Query<&Gamepad>, fingers: Res<Finge
 
 fn pause_when_away(window: Single<&Window>, opts: Res<Options>, run: Option<Res<Run>>, screen: Res<State<Screen>>, mut next: ResMut<NextState<Screen>>) {
     // Whoever watches the demo may do something else meanwhile.
-    if !window.focused && *screen.get() == Screen::Playing && !opts.unattended() && !run.is_some_and(|r| r.demo) {
+    if !window.focused && *screen.get() == Screen::Playing && !opts.unattended() && !run.is_some_and(|r| r.demo()) {
         next.set(Screen::Paused);
     }
 }
@@ -379,7 +379,9 @@ fn title_input(
             *since = 0.0;
             sfx.write(Sfx("buy"));
             let mut run = Run::start(&opts, &settings, &progress, None);
-            run.demo = row == 3;
+            if row == 3 {
+                run.demonstrate();
+            }
             commands.insert_resource(run);
             next.set(match opts.over {
                 None => Screen::Playing,
@@ -693,13 +695,13 @@ fn readouts(time: Res<Time<Real>>, run: Res<Run>, settings: Res<Settings>, boss:
         }
         let s = match r {
             Readout::Score => {
-                let pace = if run.pace == 1.0 { String::new() } else { format!("   SPEED x{}", run.pace) };
+                let pace = if run.pace() == 1.0 { String::new() } else { format!("   SPEED x{}", run.pace()) };
                 // The setting, so that `--god` stays out of the project page's pictures.
-                format!("{}{pace}{}", group(run.score), if run.demo { "   DEMO" } else if settings.god { "   GOD MODE" } else { "" })
+                format!("{}{pace}{}", group(run.score), if run.demo() { "   DEMO" } else if settings.god { "   GOD MODE" } else { "" })
             }
             Readout::Nerve => if run.nerve.worth > 1.05 { format!("x{:.1}", run.nerve.worth) } else { String::new() },
-            Readout::Cash => format!("{} NECTAR", group(run.cash)),
-            Readout::Kit => format!("LIVES {}   BOMBS {}", run.lives, run.bombs),
+            Readout::Cash => format!("{} NECTAR", group(run.cash())),
+            Readout::Kit => format!("LIVES {}   BOMBS {}", run.lives(), run.bombs),
             Readout::Shield => match run.shield {
                 Shield { on: true, .. } => "SHIELD",
                 Shield { burst: true, .. } => "SHIELD BURST",
@@ -799,8 +801,8 @@ fn blink(time: Res<Time>, mut q: Query<&mut TextColor, With<Blink>>) {
 /// What the pause menu offers. There is nothing to equip while the ship is gone or a boss has just fallen, and the demo shops by itself.
 fn offers(run: Option<&Run>) -> &'static [&'static str] {
     match run {
-        Some(r) if r.demo => &["RESUME", "SETTINGS", "END THE DEMO"],
-        Some(r) if r.respawn.is_none() && r.outro.is_none() => &["RESUME", "EQUIP", "SETTINGS", "GIVE UP"],
+        Some(r) if r.demo() => &["RESUME", "SETTINGS", "END THE DEMO"],
+        Some(r) if r.can_equip() => &["RESUME", "EQUIP", "SETTINGS", "GIVE UP"],
         _ => &["RESUME", "SETTINGS", "GIVE UP"],
     }
 }
@@ -818,7 +820,8 @@ fn pause(input: Res<Controls>, screen: Res<State<Screen>>, run: Option<Res<Run>>
             }
             // A good flight gets its place even when it is given up.
             Some(_) => next.set(match run {
-                Some(r) if r.counts() && scores.place(r.score).is_some() => Screen::GameOver,
+                Some(r) if r.cleared() && r.is_last() => Screen::Victory,
+                Some(r) if scores.qualify(&r).is_some() => Screen::GameOver,
                 Some(r) => regions::home(&r),
                 None => Screen::Title,
             }),
@@ -848,10 +851,10 @@ mod tests {
 
     #[test]
     fn defeat_survives_a_pause_on_the_same_tick() {
-        use crate::{boss::BossDown, play::{Pickup, PlaySet, tests::{count, enter, flight}}};
+        use crate::{boss::BossDown, play::{Pickup, PlaySet, tests::{count, encounter, enter}}};
         for (guardian, level, end) in [(true, 0, Screen::Playing), (false, 1, Screen::Gift), (false, REGIONS - 1, Screen::Victory)] {
             for away in [false, true] {
-                let mut app = flight(level);
+                let mut app = encounter(level, guardian);
                 app.init_resource::<Menu>().init_resource::<Halted>().init_resource::<Fingers>()
                     .insert_resource(Scores::load(true, World::Living)).init_resource::<ButtonInput<MouseButton>>()
                     .add_message::<CursorMoved>().add_systems(Update, (pause_when_away, pause));
@@ -859,7 +862,9 @@ mod tests {
                 app.world_mut().resource_mut::<Controls>().pause = !away;
                 // Bosses fall after PlaySet on the same tick as a pause or loss of focus.
                 app.add_systems(Update, (move |mut down: MessageWriter<BossDown>| {
-                    down.write(BossDown { guardian, pos: Vec2::Y * 7.0 });
+                    for _ in 0..2 {
+                        down.write(BossDown { guardian, pos: Vec2::Y * 7.0 });
+                    }
                 }).after(PlaySet).run_if(run_once));
                 app.update();
                 app.world_mut().resource_mut::<Controls>().pause = false;
@@ -868,13 +873,14 @@ mod tests {
                     app.update();
                 }
                 assert_eq!(*app.world().resource::<State<Screen>>().get(), Screen::Paused);
+                assert_eq!(app.world().resource::<Run>().score, 1000 * (level as u32 + 1));
                 enter(&mut app, Screen::Playing);
                 if guardian {
-                    assert!(!app.world().resource::<Run>().hold);
+                    assert!(app.world().resource::<Run>().can_equip());
                     assert_eq!(count::<Pickup>(&mut app), 2);
                 } else {
                     assert!(app.world().resource::<Progress>().open(World::Living, level, false));
-                    assert!(app.world().resource::<Run>().outro.is_some());
+                    assert!(app.world().resource::<Run>().cleared());
                     for _ in 0..125 {
                         app.update();
                     }
@@ -886,15 +892,12 @@ mod tests {
 
     #[test]
     fn only_a_ship_in_the_air_can_be_equipped() {
-        let offered = |change: fn(&mut Run)| {
-            let mut run = Run::new(0);
-            change(&mut run);
-            offers(Some(&run)).contains(&"EQUIP")
-        };
-        assert!(offered(|_| ()));
-        assert!(!offered(|r| r.respawn = Some(1.0)), "lost a moment ago");
-        assert!(!offered(|r| r.outro = Some(1.0)), "the shop comes by itself");
-        assert!(!offered(|r| r.demo = true));
+        use crate::play::tests::flight;
+        let mut app = flight(0);
+        let mut run = app.world_mut().resource_mut::<Run>();
+        assert!(offers(Some(&run)).contains(&"EQUIP"));
+        run.demonstrate();
+        assert!(!offers(Some(&run)).contains(&"EQUIP"));
     }
 
     #[test]

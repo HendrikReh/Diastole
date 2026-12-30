@@ -511,7 +511,7 @@ fn explode(mut commands: Commands, art: Res<Art>, theme: Res<Theme>, run: Option
     let mut brush = Brush {
         commands: &mut commands, art: &art, decks: &mut decks, bits: left(MAX_BITS, bits.iter().count()), flares: left(MAX_FLARES, flares.iter().count()),
         lamps: left(MAX_LAMPS, lamps.iter().count()), own: false, place: (world, region),
-        ship: run.map_or(Seed::default(), |r| r.seed),
+        ship: run.map_or(Seed::default(), |r| r.seed()),
     };
     for b in booms.read() {
         let (at, hue) = (b.at, |g: Glow| match g {

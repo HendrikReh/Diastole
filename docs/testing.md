@@ -41,6 +41,10 @@ For a local package rehearsal, leave `SIGN_AS` unset and run `./tools/package.sh
 | `resuming_waits_for_the_next_ship` | Lose a ship and move through Pause and Settings repeatedly. Check the ship count, steering, shield, shots and final loss. |
 | `defeat_survives_a_pause_on_the_same_tick` | Emit a defeat after the flight systems, request a pause or lose focus and let several message rotations pass. Check pickups, progress and the next screen. |
 | `test_flights_never_score_or_open_regions` and `god_mode_between_pauses_stays_with_the_flight` | Check launch options and take a free graft in Equip before turning God Mode off. |
+| `boss_and_last_ship_fall_together` and `a_shop_cannot_skip_a_region_or_replace_a_live_ship` | Resolve double defeats, count a boss bonus once and distinguish a scheduled stop from a completed region. |
+| `suspension_preserves_both_clocks_and_the_post_boss_slowdown` | Freeze the two clocks, slowdown scale and remaining hush through each overlay. |
+| `only_a_qualifying_flight_can_be_recorded_and_mixed_speed_survives_reload` | Earn at three speeds, reload the designation, preserve legacy percentages and refuse the wrong table. |
+| `play::economy::tests` and `equip_preview_matches_the_same_ship_after_resuming` | Exercise all twelve cards, paid and free levels, depleted resources, the Coconut’s graft position and the original ship’s invulnerability timer. |
 | `storage::tests` and `settings_and_progress_survive_a_damaged_save` | Inject write failures at the backup and primary replacements, then reopen files. Check the prior copy and preserve damaged bytes. |
 
 The schedule tests do not compile shaders, run a native window or simulate a physical power cut. Keep the rendered campaign and device checks separate.

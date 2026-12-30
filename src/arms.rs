@@ -95,7 +95,7 @@ pub(crate) fn laser(
         }
         if glint {
             let at = vec2(nose.x, p.y - en.radius * 0.6);
-            boom.write(if en.armored { Boom::small(at, What::Glance(Vec2::Y)) } else { Boom::hit(at, Weapon::Lance, Vec2::Y, 0.5 * level as f32, Some(burst::of(en.kind, run.world, run.level))) }.over(p.z));
+            boom.write(if en.armored { Boom::small(at, What::Glance(Vec2::Y)) } else { Boom::hit(at, Weapon::Lance, Vec2::Y, 0.5 * level as f32, Some(burst::of(en.kind, run.world(), run.level))) }.over(p.z));
         }
     }
     if let Some((e, y, _)) = wall
@@ -103,7 +103,7 @@ pub(crate) fn laser(
     {
         let mut on = None;
         if let Ok((_, _, _, Some(mut scab))) = solids.get_mut(e) {
-            on = Some(burst::plug(run.world));
+            on = Some(burst::plug(run.world()));
             scab.0 -= hurt;
             commands.entity(e).insert_if_new(Flash(0.04));
         }
@@ -198,7 +198,7 @@ pub(crate) fn blasts(
                 b.hurt.push(ee);
                 en.hp -= BOMB_DAMAGE;
                 let p = et.translation;
-                boom.write(Boom::hit(p.truncate(), Weapon::Bomb, p.truncate() - at, BOMB_DAMAGE, Some(burst::of(en.kind, run.world, run.level))).over(p.z));
+                boom.write(Boom::hit(p.truncate(), Weapon::Bomb, p.truncate() - at, BOMB_DAMAGE, Some(burst::of(en.kind, run.world(), run.level))).over(p.z));
                 commands.entity(ee).insert_if_new(Flash(0.12));
             }
         }
@@ -265,7 +265,7 @@ pub(crate) fn drones(
                 // It scratches all the time, which shows a few times in a second.
                 if fastrand::f32() < 9.0 * clock.real {
                     let way = et.translation.truncate() - at;
-                    boom.write(Boom::hit(at + way.normalize_or_zero() * 0.45, Weapon::Burr, way, 0.8, Some(burst::of(en.kind, run.world, run.level))).over(et.translation.z));
+                    boom.write(Boom::hit(at + way.normalize_or_zero() * 0.45, Weapon::Burr, way, 0.8, Some(burst::of(en.kind, run.world(), run.level))).over(et.translation.z));
                 }
             }
         }

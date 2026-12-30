@@ -411,7 +411,7 @@ const BUILDS: [Build; 6] = [
 
 fn spawn(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut msgs: MessageReader<SpawnBoss>, mut sfx: MessageWriter<Sfx>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>) {
     for m in msgs.read() {
-        let (world, level) = (run.world, m.level.min(run.world.regions() - 1));
+        let (world, level) = (run.world(), m.level.min(run.world().regions() - 1));
         let build = (world == World::Bionic).then(|| &BUILDS[level]);
         if m.show.is_none() {
             say.write(if m.guardian { Say::guardian(m.level) } else { Say::boss(m.level) });
@@ -632,7 +632,7 @@ fn direct(
         if b.fury.is_none() {
             shake.0 = 1.0;
             sfx.write(Sfx("roar"));
-            toast.write(Toast::small(run.world.words().furious));
+            toast.write(Toast::small(run.world().words().furious));
             for (size, out) in [(3.0, 0.0), (1.6, 3.0), (1.6, -3.0)] {
                 boom.write(Boom::large(b.pos + Vec2::X * out, size, What::Made(burst::of(Kind::HeartCore, b.world, b.level))).over(2.0));
             }
@@ -1467,7 +1467,7 @@ fn fall(
     bosses: Query<(Entity, &Boss)>,
     pieces: Query<Entity, Or<(With<Piece>, With<Lamp>)>>,
     body: Query<(Entity, &Transform), Or<(With<Prop>, With<Link>)>>,
-    mut run: ResMut<Run>,
+    run: Res<Run>,
     mut down: MessageWriter<BossDown>,
     mut shake: ResMut<Shake>,
     mut sfx: MessageWriter<Sfx>,
@@ -1487,8 +1487,7 @@ fn fall(
         }
         commands.spawn((LevelThing, Wreck { age: 0.0, next: 0.0, at: k.pos, guardian: b.guardian(), made: burst::of(k.kind, b.world, b.level) }));
         down.write(BossDown { guardian: b.guardian(), pos: k.pos });
-        run.earn(1000 * (1 + b.level as u32));
-        let words = run.world.words();
+        let words = run.world().words();
         shake.0 = 1.0;
         sfx.write(Sfx(burst::sounds(b.world)[2]));
         if !b.guardian() {
@@ -1496,6 +1495,8 @@ fn fall(
             sfx.write(Sfx("roar"));
         }
         toast.write(Toast::big(if b.guardian() { words.path_opens } else { words.region_done }));
+        // Despawning is deferred. Only one core can end this encounter.
+        break;
     }
 }
 

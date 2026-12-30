@@ -112,7 +112,7 @@ fn open(mut paint: Painter, mut altar: ResMut<Altar>, run: Res<Run>, fired: Quer
         let picture = paint.quad(gift.key(), LinearRgba::rgb(1.25, 1.25, 1.25), Vec2::ONE, below.translation);
         paint.commands.entity(picture).insert(Kept(i));
     }
-    let hull = paint.art.model(run.seed.model(run.world));
+    let hull = paint.art.model(run.seed().model(run.world()));
     let ship = paint.prop((Guest, hull, below, Visibility::default()));
     paint.commands.entity(ship).with_child((Shine(OFFER), PointLight { color: Color::srgb(1.0, 0.86, 0.60), intensity: 0.0, range: 16.0, ..default() }, Transform::from_xyz(0.0, 0.5, 2.8)));
     for (color, intensity, at) in [(Color::srgb(1.0, 0.84, 0.62), 420_000.0, vec3(-6.0, 5.0, -5.5)), (Color::srgb(0.45, 0.80, 1.0), 260_000.0, vec3(7.0, -1.0, -7.0))] {
@@ -311,7 +311,7 @@ fn choose(
     }
     altar.at = walk(altar.at, cards, &input);
     // Whoever watches the demo wants to read them.
-    if run.watching(&opts) && altar.age > if run.demo { 4.5 } else { 2.0 } {
+    if run.watching(&opts) && altar.age > if run.demo() { 4.5 } else { 2.0 } {
         altar.at = fastrand::usize(..cards.max(1));
         accept = true;
     }
@@ -364,7 +364,7 @@ fn show(mut commands: Commands, art: Res<Art>, run: Res<Run>, mut altar: ResMut<
                     r.spawn((text(run.here().title.to_uppercase(), 16.0, HONEY, 6.0), shadow));
                     stroke(r, 0.8, 0.0);
                 });
-                h.spawn((Headline, text(run.world.words().grateful, 42.0, IVORY.with_alpha(0.0), 0.0), shadow));
+                h.spawn((Headline, text(run.world().words().grateful, 42.0, IVORY.with_alpha(0.0), 0.0), shadow));
             });
             let taken = altar.taken.is_some();
             for (i, gift) in altar.offer.iter().enumerate() {

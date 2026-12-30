@@ -77,12 +77,13 @@ The table shows the Classic layout. Settings, Controller has three more, and you
 | One Thumb | ✕ | △ | □ | ○ |
 | Left-Handed | L2 | L1 | R2 | R1 |
 
-**Upgrades.** The Grafter’s Hollow opens twice in every region, halfway and after the boss, and four
-keepers take turns behind the bench. They look worse than they are. The Hollow sells a stronger gun, a
+**Upgrades.** The Grafter’s Hollow opens halfway through each region and after every boss except the last.
+Four keepers take turns behind the bench. They look worse than they are. The Hollow sells a stronger gun, a
 spread, a rear gun, rockets, a laser, drones, bombs, a stronger shield, a faster engine, more breath, repairs and
-lives, each with a picture, and shows on your ship what you are about to buy. Give an upgrade back and you get half of
-its price. Equip in the pause menu opens the Hollow at any time in a flight, which waits for you meanwhile. Shooting down a whole
-formation leaves a capsule with a surprise, sometimes a gun level.
+lives, each with a picture, and shows on your ship what you are about to buy. Give a graft back and you get half
+of what you paid for its last level. Free levels return no nectar. Choose Equip while paused to shop during a fight.
+Your shield stays as hot as it was. Deeper Breath adds the extra capacity and preserves the breath already spent.
+Shooting down a whole formation leaves a capsule with a surprise, sometimes a gun level.
 
 **The bionic world** has six regions of its own: the Plated Skin, the Red Mains, the Cradles, the Bone Works, the Quiet Mind and
 the Engine Heart. The ships, the Hollow and the gifts are the same. What flies there does not act alone: a wave of three or more
@@ -106,7 +107,7 @@ until it is cold. Every upgrade lets it take more hits and cool faster.
 shield is off. Any hit ends it, also one that the shield takes, and after a few seconds without a near miss it begins to
 fade. The number next to your score and the violet corona around the ship show how bold you are.
 
-**Gifts of the land.** After each boss the healed land offers three mutations, and you take one or none. Each has its price and
+**Gifts of the land.** Between regions the healed land offers three mutations, and you take one or none. Each has its price and
 stays until the flight ends: thick bark makes hits hurt less but slows you down, bare nerves make near misses count double but
 your shield heats up faster. There are nine, and none comes twice.
 
@@ -119,7 +120,11 @@ branch. Left and right choose, the number keys jump, up and down lead to the oth
 back to the title screen.
 
 **High scores.** The ten best flights in each world are kept with a name, the region they reached, the game speed and the ship.
+Each point counts at the speed at which you earned it. A flight at more than one speed shows MIXED SPEED.
 Flights from before near misses counted are marked as flown under old rules.
+
+The final boss falling wins the game even if you lose your last ship at the same time. At an earlier boss, that ends
+the flight with credit for the region if you were flying without assistance.
 
 **Settings** are on the title screen and in the pause menu:
 
@@ -150,7 +155,10 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/seed.rs`, `src/nursery.rs` | The four ships and how each one flies, with tests; the screen where you choose one |
 | `src/world.rs`, `src/unison.rs` | What differs between the two worlds; the waves that hang on one keeper |
 | `assets/levels/` | The seven regions as text files, and the six of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
-| `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage and pickups; laser, bombs and drones |
+| `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage, pickups, laser, bombs and drones |
+| `src/play/lifecycle.rs` | Ship loss and replacement, boss credit and the next destination |
+| `src/play/eligibility.rs` | Score and progress eligibility, flight identity and scoring at each speed |
+| `src/play/economy.rs` | Stock, prices, purchases and refunds for individual graft levels |
 | `src/nerve.rs`, `src/nerve.wesl` | Near misses, and the corona that shows what they are worth |
 | `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |
 | `src/boss.rs` | Guardians and bosses |

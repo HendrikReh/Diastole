@@ -72,7 +72,7 @@ impl Pad {
 /// The buttons that a screen needs because nothing else on it does the same.
 fn pads(screen: Screen, run: Option<&Run>) -> &'static [Pad] {
     match screen {
-        Screen::Playing if run.is_some_and(|r| r.demo) => &[Pad::Pause],
+        Screen::Playing if run.is_some_and(|r| r.demo()) => &[Pad::Pause],
         Screen::Playing => &[Pad::Breath, Pad::Bomb, Pad::Shield, Pad::Pause],
         Screen::Ships => &[Pad::Back],
         _ => &[],

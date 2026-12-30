@@ -39,7 +39,9 @@ Name these phases in the schedule. Order conflicting operations explicitly and t
 | Defeat a guardian | Clear the hold and award its drops once, even across a pause. |
 | Defeat a regional boss | Record eligible completion and rewards once. With ships remaining, proceed through the gift, shop and next region. |
 | Defeat the final boss | Go directly to victory. The boss objective wins a simultaneous final loss. |
-| Lose the last ship on a nonfinal boss kill | Preserve eligible boss credit and rewards. The proposed tie-break ends the flight after credit without inventing a spare ship. Test this case separately. |
+| Lose the last ship on a nonfinal boss kill | Preserve eligible boss credit and rewards. End the flight after credit. Skip the gift and shop. Test this case separately. |
+
+[The lifecycle](../src/play/lifecycle.rs) tracks ship and encounter states independently. The combat schedule resolves losses and advances existing timers. After boss systems run, `defeat` accepts a matching defeat once, then `route` checks the destination. A pending pause leaves it available on resume. Only leaving the shop after a completed region resets the ship for a new launch.
 
 Ship control and encounter phase are independent. The player can be respawning during a boss fight. A menu overlays both. An invulnerable preview in Regions is a presentation context and cannot affect a real flight.
 
@@ -58,7 +60,7 @@ Bind the destination table to the flight world at launch. Carry the world throug
 
 Classify assistance when constructing the flight and permanently record any subsequent disqualification at the point of use. Keep the reason for the ending screen. A player choosing an unlocked ship differs from a test override. Normal later starts may receive the standard region equipment. Test automation uses disposable storage. Keep the CLI demo's existing guarantee of no player file reads or writes.
 
-Award points at the current speed with the existing Nerve and nature multipliers. Nectar is never multiplied. Preserve speed changes and record a mixed designation or range. Previously earned points stay fixed. Purchases and refunds validate stock, price, capacity and eligibility together. Equip may change precisely what was purchased. It cannot reset unrelated cooldowns or provide a refund for free equipment.
+Award points at the current speed with the existing Nerve and nature multipliers. Nectar is never multiplied. [Run](../src/play/eligibility.rs) tracks current, lowest and highest speed during active play. A single speed keeps its percentage in the existing score format. Zero, outside the 75–200 range, marks MIXED SPEED. An older reader may display it as ×0. The score itself is unchanged. Previously earned points stay fixed. [Purchases and refunds](../src/play/economy.rs) validate the visit, stock, price and capacity together. Each paid level has a receipt for this flight. Starting equipment, capsule levels and free purchases have none. A sale consumes just the highest level and its receipt. Equip may change precisely what was purchased. It cannot reset unrelated cooldowns or provide a refund for free equipment.
 
 ## Reproducibility and timing
 

@@ -17,7 +17,7 @@ use crate::{
     play::{Enemy, NUMERALS, Pickup, Player, Run, Shot},
     regions,
     scene::{Painter, Stage},
-    scores::{self, Scores},
+    scores::Scores,
     touch::Fingers,
     ui::{Blink, DIM, HONEY, IVORY, ORCHID, Panel, RUBY, TEAL, clear, group, text},
     world::World,
@@ -132,33 +132,33 @@ fn open(mut paint: Painter, mut end: ResMut<Epilogue>, run: Res<Run>, screen: Re
     *end = Epilogue {
         won,
         reached: run.level + 1,
-        beaten: run.began..run.level + won as usize,
+        beaten: run.completed(won),
         score: run.score,
-        place: scores.place(run.score).filter(|_| run.counts()),
+        place: scores.qualify(&run),
         ..default()
     };
     paint.shade(if won { 0.60 } else { 0.80 }, 17.0);
     let below = Transform::from_xyz(0.0, -40.0, -NEAR);
     // The heart of the machine is broken by something that grows, so there the plant comes with the victory only.
-    if run.world == World::Living {
+    if run.world() == World::Living {
         let clod = paint.art.model("clod");
         paint.prop((Mast, clod, below, Visibility::default()));
     } else {
         let mast = paint.art.model("mast");
         paint.prop((Mast, mast, below, Visibility::default()));
     }
-    if won || run.world == World::Living {
+    if won || run.world() == World::Living {
         let plant = paint.art.model("regrowth");
         paint.prop((Plant, plant, below, Visibility::default()));
     }
-    let hull = paint.art.model(run.seed.model(run.world));
+    let hull = paint.art.model(run.seed().model(run.world()));
     paint.prop((Wreck, hull, below, Visibility::default()));
     paint.prop((Spark, PointLight { color: if won { Color::srgb(1.0, 0.72, 0.42) } else { Color::srgb(0.55, 1.0, 0.80) }, intensity: 0.0, range: 9.0, ..default() }, below));
     let warm = if won { 1.5 } else { 1.0 };
     for (color, intensity, at) in [(Color::srgb(1.0, 0.82, 0.58), 480_000.0 * warm, vec3(-9.0, 5.5, -6.0)), (Color::srgb(0.42, 0.72, 1.0), 380_000.0, vec3(2.5, 3.0, -8.0)), (Color::srgb(1.0, 0.45, 0.35), 120_000.0, vec3(-3.0, -4.0, -8.5))] {
         paint.prop((PointLight { color, intensity, range: 26.0, ..default() }, Transform::from_translation(at)));
     }
-    let bits: [&str; 6] = match (won, run.world) {
+    let bits: [&str; 6] = match (won, run.world()) {
         (true, _) => ["sunpetal", "petal", "leaf", "petal", "bluepetal", "sunpetal"],
         (false, World::Living) => ["tuft", "leaf", "samara", "tuft", "leaf", "tuft"],
         (false, World::Bionic) => ["tuft", "chip", "vane", "washer", "chip", "samara"],
@@ -187,8 +187,7 @@ fn go_on(time: Res<Time>, input: Res<Controls>, clicks: Res<ButtonInput<MouseBut
     if (input.accept || clicks.just_pressed(MouseButton::Left)) && end.age > 0.8 && end.age < end.done() {
         end.age = end.done();
     } else if (input.accept || clicks.just_pressed(MouseButton::Left)) && end.age > end.done() + 0.25 || run.watching(&opts) && end.age > end.done() + 4.0 {
-        let flight = scores::flight(&run, end.won);
-        next.set(if run.counts() && scores.enter(flight) { Screen::Scores } else { regions::home(&run) });
+        next.set(if scores.record(&run, end.won) { Screen::Scores } else { regions::home(&run) });
     }
 }
 
@@ -250,7 +249,7 @@ fn grow(
     mut spark: Query<(&mut PointLight, &mut Transform), With<Spark>>,
 ) {
     let (t, view) = (time.elapsed_secs(), paint.view(NEAR));
-    let (living, bloom) = (run.world == World::Living, end.bloom());
+    let (living, bloom) = (run.world() == World::Living, end.bloom());
     // The plant is made with a knot for each of seven regions.
     let knots = shoots.iter().filter(|(s, _)| matches!(s.0, Limb::Stem(_))).count();
     let grown = if end.won { end.grown / end.reached as f32 * knots as f32 } else { end.grown };
@@ -359,7 +358,7 @@ fn ordinal(n: usize) -> &'static str {
 }
 
 fn write(commands: &mut Commands, art: &Art, run: &Run, end: &Epilogue, view: Vec2, touch: bool) {
-    let words = run.world.words();
+    let words = run.world().words();
     let (head, line) = if end.won { words.won } else { words.lost };
     let column = |gap: f32| Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(gap), ..default() };
     let shadow = |by: f32| TextShadow { offset: Vec2::splat(by), color: Color::BLACK.with_alpha(0.8) };
@@ -374,7 +373,7 @@ fn write(commands: &mut Commands, art: &Art, run: &Run, end: &Epilogue, view: Ve
         .with_children(|root| {
             // Beside the end of the plant: how far that was.
             if !end.won {
-                let high = if run.world == World::Living { 0.42 + 0.735 * end.reached as f32 } else { FLOOR + STOREY * (end.reached as f32 - 1.0) };
+                let high = if run.world() == World::Living { 0.42 + 0.735 * end.reached as f32 } else { FLOOR + STOREY * (end.reached as f32 - 1.0) };
                 let y = PLACE.y * view.y + SIZE * high;
                 root.spawn((
                     After(counted + 0.1),

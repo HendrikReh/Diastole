@@ -158,7 +158,7 @@ pub fn plugin(app: &mut App) {
 
 /// Where a flight leads back to: whoever has chosen a region wants to try it again, or the next one.
 pub fn home(run: &Run) -> Screen {
-    if run.chosen { Screen::Regions } else { Screen::Title }
+    if run.chosen() { Screen::Regions } else { Screen::Title }
 }
 
 pub fn about(world: World, region: usize) -> &'static str {
@@ -224,7 +224,7 @@ fn sunk(go: Option<f32>) -> f32 {
 fn open(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, gate: Gate, run: Option<Res<Run>>, mut chart: ResMut<Chart>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let world = settings.world;
     // Back from a flight, it may have ended further on than it began.
-    let at = settle(run.filter(|r| r.chosen).map_or(chart.at, |r| r.level), world.regions(), |i| gate.open(world, i));
+    let at = settle(run.filter(|r| r.chosen()).map_or(chart.at, |r| r.level), world.regions(), |i| gate.open(world, i));
     *chart = Chart { at, titles: titles(world), rest: REST, dirty: true, ..default() };
     // The bosses ask it where they are.
     commands.insert_resource(Run::in_world(world, at));

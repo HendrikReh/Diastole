@@ -75,7 +75,7 @@ pub(crate) fn near_misses(clock: Res<Clock>, mut run: ResMut<Run>, player: Query
     let here = pt.translation.truncate();
     for (t, s, mut pass) in &mut shots {
         let at = t.translation.truncate();
-        if s.foe && pass.missed(at.distance(here) - run.heart() - s.radius) && p.invuln <= 0.0 && run.outro.is_none() {
+        if s.foe && pass.missed(at.distance(here) - run.heart() - s.radius) && p.invuln <= 0.0 && !run.cleared() {
             run.dare();
             boom.write(Boom::spark(here.lerp(at, 0.7), Glow::Violet));
             sfx.write(Sfx("dare"));

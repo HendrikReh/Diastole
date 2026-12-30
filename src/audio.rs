@@ -139,9 +139,9 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, halted: Res<Halted
         Screen::GameOver => "jingle_over",
         Screen::Victory => "jingle_win",
         Screen::Playing => match run {
-            Some(r) if r.outro.is_some() => "jingle_win",
+            Some(r) if r.cleared() => "jingle_win",
             Some(r) => {
-                let own = regions(r.world);
+                let own = regions(r.world());
                 let (calm, fight) = own[r.level.min(own.len() - 1)];
                 if boss.is_empty() { calm } else { fight }
             }
