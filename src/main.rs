@@ -30,6 +30,7 @@ mod shield;
 mod shop;
 #[cfg(target_os = "ios")]
 mod stage;
+mod storage;
 mod touch;
 mod ui;
 mod unison;
@@ -294,7 +295,7 @@ fn main() -> AppExit {
         .init_resource::<Clock>()
         .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, play::plugin, boss::plugin, fx::plugin, (nerve::plugin, sea::plugin, serum::plugin), ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
         .add_plugins((shield::plugin, voice::plugin, unison::plugin, nursery::plugin, ending::plugin, touch::plugin, handover::plugin, heat::plugin))
-        .add_systems(PreUpdate, (tick, darkroom))
+        .add_systems(PreUpdate, (tick, darkroom, storage::report))
         .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
         .run()
 }

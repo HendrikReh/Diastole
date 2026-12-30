@@ -378,7 +378,7 @@ fn title_input(
         Some(row @ (0 | 3)) => {
             *since = 0.0;
             sfx.write(Sfx("buy"));
-            let mut run = Run::with_options(&opts, settings.world, settings.flies(&progress, &opts));
+            let mut run = Run::start(&opts, &settings, &progress, None);
             run.demo = row == 3;
             commands.insert_resource(run);
             next.set(match opts.over {
@@ -845,6 +845,44 @@ fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn defeat_survives_a_pause_on_the_same_tick() {
+        use crate::{boss::BossDown, play::{Pickup, PlaySet, tests::{count, enter, flight}}};
+        for (guardian, level, end) in [(true, 0, Screen::Playing), (false, 1, Screen::Gift), (false, REGIONS - 1, Screen::Victory)] {
+            for away in [false, true] {
+                let mut app = flight(level);
+                app.init_resource::<Menu>().init_resource::<Halted>().init_resource::<Fingers>()
+                    .insert_resource(Scores::load(true, World::Living)).init_resource::<ButtonInput<MouseButton>>()
+                    .add_message::<CursorMoved>().add_systems(Update, (pause_when_away, pause));
+                let window = app.world_mut().spawn(Window { focused: !away, ..default() }).id();
+                app.world_mut().resource_mut::<Controls>().pause = !away;
+                // Bosses fall after PlaySet on the same tick as a pause or loss of focus.
+                app.add_systems(Update, (move |mut down: MessageWriter<BossDown>| {
+                    down.write(BossDown { guardian, pos: Vec2::Y * 7.0 });
+                }).after(PlaySet).run_if(run_once));
+                app.update();
+                app.world_mut().resource_mut::<Controls>().pause = false;
+                app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+                for _ in 0..5 {
+                    app.update();
+                }
+                assert_eq!(*app.world().resource::<State<Screen>>().get(), Screen::Paused);
+                enter(&mut app, Screen::Playing);
+                if guardian {
+                    assert!(!app.world().resource::<Run>().hold);
+                    assert_eq!(count::<Pickup>(&mut app), 2);
+                } else {
+                    assert!(app.world().resource::<Progress>().open(World::Living, level, false));
+                    assert!(app.world().resource::<Run>().outro.is_some());
+                    for _ in 0..125 {
+                        app.update();
+                    }
+                }
+                assert_eq!(*app.world().resource::<State<Screen>>().get(), end);
+            }
+        }
+    }
 
     #[test]
     fn only_a_ship_in_the_air_can_be_equipped() {

@@ -17,12 +17,14 @@ use crate::{
     progress::finished_by,
     scene::{Painter, Stage},
     seed::{SEEDS, Seed},
-    settings::{self, Settings},
+    settings::Settings,
+    storage::{self, Save},
     touch::Fingers,
     ui::{Blink, DIM, HONEY, IVORY, ORCHID, Panel, TEAL, clear, group, text},
     world::World,
 };
 
+const BEST: Save = Save::new("best.txt", |s| storage::quality([s.trim().parse::<u32>().is_ok()]));
 const PLACES: usize = 10;
 const LONGEST: usize = 10;
 /// What a controller can choose from, a step up or down at a time.
@@ -39,8 +41,9 @@ pub fn numbers(world: World) -> &'static [u8] {
 }
 
 /// Each world keeps its own table.
-fn file(world: World) -> &'static str {
-    if world == World::Living { "scores.txt" } else { "scores_bionic.txt" }
+fn file(world: World) -> Save {
+    let name = if world == World::Living { "scores.txt" } else { "scores_bionic.txt" };
+    Save::new(name, |text| storage::quality(text.lines().map(|row| parse(row).is_some())))
 }
 /// What stands behind the name: today's rules, and what was flown. Versions that do not know a sign leave it out of the name,
 /// so none of them may be on the [`WHEEL`].
@@ -114,12 +117,12 @@ pub struct Scores {
 
 impl Scores {
     pub fn load(demo: bool, world: World) -> Self {
-        let read = |name| settings::file(name).filter(|_| !demo).and_then(|p| std::fs::read_to_string(p).ok());
+        let read = |file: Save| if demo { None } else { file.read() };
         let mut s = Scores { world, table: read(file(world)).and_then(|t| parse(&t)).unwrap_or_default(), naming: None, fresh: None, last: String::new(), keep: !demo, age: 0.0, dirty: false };
         if s.table.is_empty() {
             s.table = if world == World::Living { ELDERS } else { MACHINES }.map(|(name, score, region)| Entry { name: name.into(), score, region, speed: 100, ship: Seed::default(), old: false }).into();
             // Before there was a table, only the best score was kept.
-            if let Some(best) = read("best.txt").filter(|_| world == World::Living).and_then(|t| t.trim().parse().ok()) {
+            if let Some(best) = read(BEST).filter(|_| world == World::Living).and_then(|t| t.trim().parse().ok()) {
                 if s.enter((best, 1, 100, Seed::default())) {
                     s.fresh.into_iter().for_each(|i| s.table[i].old = true);
                 }
@@ -173,7 +176,7 @@ impl Scores {
 
     fn save(&self) {
         if self.keep {
-            settings::keep(file(self.world), &self.table.iter().map(line).collect::<String>());
+            file(self.world).write(&self.table.iter().map(line).collect::<String>());
         }
     }
 }
@@ -241,6 +244,8 @@ pub fn plugin(app: &mut App) {
     let demo = app.world().get_resource::<Options>().is_some_and(|o| o.demo);
     let world = app.world().get_resource::<Settings>().map_or(World::default(), |s| s.world);
     app.insert_resource(Scores::load(demo, world))
+        // Regions can change worlds without passing through the title screen.
+        .add_systems(OnEnter(Screen::Playing), |run: Res<Run>, mut scores: ResMut<Scores>| scores.turn_to(run.world))
         .add_systems(OnEnter(Screen::Scores), open)
         .add_systems(OnExit(Screen::Scores), (clear::<Panel>, clear::<Stage>))
         .add_systems(Update, (type_name, show, move_in).chain().run_if(in_state(Screen::Scores)));
@@ -485,6 +490,55 @@ mod tests {
     fn table(scores: &[u32]) -> Scores {
         let table = scores.iter().map(|s| Entry { name: format!("N{s}"), score: *s, region: 1, speed: 100, ship: Seed::default(), old: false }).collect();
         Scores { world: World::Living, table, naming: None, fresh: None, last: String::new(), keep: false, age: 0.0, dirty: false }
+    }
+
+    #[test]
+    fn regions_uses_the_flight_table_for_giving_up_and_winning() {
+        for world in World::ALL {
+            for won in [false, true] {
+                storage::scratch_profile(|dir| {
+                    let mut settings = Settings::default();
+                    settings.world = world;
+                    let mut run = Run::start(&Options::default(), &settings, &crate::progress::Progress::default(), Some(0));
+                    run.score = 5000;
+                    assert!(run.counts());
+                    let result = flight(&run, won);
+                    let mut previous = table(&[10_000; PLACES]);
+                    previous.world = world.other();
+                    previous.last = "JAY".into();
+                    previous.keep = true;
+                    previous.save();
+                    let other = dir.join(if world == World::Living { "scores_bionic.txt" } else { "scores.txt" });
+                    let before = std::fs::read(&other).unwrap();
+                    assert_eq!(previous.place(run.score), None);
+
+                    let mut app = App::new();
+                    app.add_plugins(bevy::state::app::StatesPlugin).init_state::<Screen>().add_plugins(plugin)
+                        .insert_resource(previous).insert_resource(run);
+                    app.edit_schedule(OnEnter(Screen::Playing), |schedule| {
+                        schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
+                    });
+                    app.world_mut().resource_mut::<NextState<Screen>>().set(Screen::Playing);
+                    app.update();
+                    let mut scores = app.world_mut().resource_mut::<Scores>();
+                    assert_eq!(scores.world, world);
+                    assert_eq!(scores.place(result.0), Some(9));
+                    assert!(scores.enter(result));
+                    assert_eq!(scores.table[9].name, "JAY");
+                    scores.finish("BEE");
+
+                    let reloaded = Scores::load(false, world);
+                    assert_eq!(reloaded.table[9].name, "BEE");
+                    assert_eq!(reloaded.furthest(), if won { world.regions() } else { 0 });
+                    assert_eq!(std::fs::read(other).unwrap(), before);
+                    let mut restart = App::new();
+                    restart.add_plugins(crate::progress::plugin);
+                    let progress = restart.world().resource::<crate::progress::Progress>();
+                    assert_eq!(progress.open(world, 1, false), won);
+                    assert!(!progress.open(world.other(), 1, false));
+                });
+            }
+        }
     }
 
     #[test]

@@ -4,7 +4,11 @@
 
 ## Profiles
 
-Keep the settings, progress and per-world score files separate, readable and local. The current [settings writer](../src/settings.rs#L317) is the first change boundary. Ship interruption-safe writes in the current formats before introducing new schemas.
+[Local storage](../src/storage.rs) keeps the existing text formats for settings, progress and the two score tables. A save writes and verifies a temporary file beside its destination, then renames it into place. A previous readable copy goes through the same procedure first, with `.bak` added to the name. The first save has no prior copy. Each file is replaced independently.
+
+On load, a partially readable file keeps its usable records. If the file is absent or unusable, the reader tries the backup. A later write preserves damaged bytes separately in a file ending in `.damaged`. Read errors and files larger than 64 KiB stop replacement. The game reports recovery, unreadable data and failed saves on screen. Copy the whole folder before trying a manual repair, including any backup and damaged files.
+
+The current readers cannot detect every truncation that still looks like valid text. The following contract also covers the later schema migration.
 
 1. Parse into validated domain data with explicit limits on sizes, counts, identifiers and numeric ranges. Preserve tolerant handling of unknown settings and valid rows of a damaged file. Treat unsupported newer versions as read-only.
 2. Write a temporary file in the same directory. Check all writes, flush, sync as supported, read back and validate. Retain a known-good prior version before atomic replacement. Never rotate damaged contents over the last good copy.

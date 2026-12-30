@@ -598,6 +598,33 @@ mod tests {
     }
 
     #[test]
+    fn god_mode_between_pauses_stays_with_the_flight() {
+        use crate::play::tests::{enter, flight};
+        let mut app = flight(0);
+        let at = ITEMS.iter().position(|i| *i == Item::Spines).unwrap();
+        app.insert_resource(Halted(true)).insert_resource(Bench { at, ..default() })
+            .init_resource::<ButtonInput<MouseButton>>().init_resource::<Fingers>()
+            .add_message::<bevy::window::CursorMoved>().add_systems(Update, trade.run_if(in_state(Screen::Shop)));
+        app.world_mut().spawn(Window::default());
+        enter(&mut app, Screen::Paused);
+        app.world_mut().resource_mut::<Settings>().god = true;
+        enter(&mut app, Screen::Settings);
+        enter(&mut app, Screen::Paused);
+        app.world_mut().resource_mut::<Controls>().accept = true;
+        enter(&mut app, Screen::Shop);
+        let run = app.world().resource::<Run>();
+        assert_eq!((run.cash, run.loadout.spines), (0, 1));
+        app.world_mut().resource_mut::<Controls>().accept = false;
+        enter(&mut app, Screen::Paused);
+        app.world_mut().resource_mut::<Settings>().god = false;
+        enter(&mut app, Screen::Settings);
+        enter(&mut app, Screen::Paused);
+        enter(&mut app, Screen::Playing);
+        let run = app.world().resource::<Run>();
+        assert!(!run.god && !run.counts() && !run.earnest());
+    }
+
+    #[test]
     fn god_mode_pays_nothing() {
         let run = Run::new(0);
         for item in ITEMS {

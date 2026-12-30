@@ -1,7 +1,5 @@
 //! What the player has set: display, sound, difficulty and controls. Kept between starts.
 
-use std::path::PathBuf;
-
 use bevy::{
     prelude::*,
     window::{Monitor, MonitorSelection, PrimaryMonitor, WindowMode, WindowPosition, WindowResolution},
@@ -287,13 +285,13 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        let text = file("settings.txt").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        let text = SETTINGS.read().unwrap_or_default();
         Self { keep: true, ..Self::read(&text) }
     }
 
     pub fn save(&self) {
         if let Some(text) = self.kept() {
-            keep("settings.txt", &text);
+            SETTINGS.write(&text);
         }
     }
 
@@ -303,28 +301,14 @@ impl Settings {
     }
 }
 
-/// A file in the player's own folder for this game.
-pub fn file(name: &str) -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" })?);
-    Some(match std::env::consts::OS {
-        "macos" | "ios" => home.join("Library/Application Support/Diastole"),
-        "windows" => home.join("Diastole"),
-        _ => home.join(".local/share/diastole"),
-    })
-    .map(|dir| dir.join(name))
-}
-
-pub fn keep(name: &str, text: &str) {
-    // What the player has saved is no business of the tests.
-    if cfg!(test) {
-        return;
-    }
-    let Some(path) = file(name) else { return };
-    let dir = path.parent().map_or(Ok(()), std::fs::create_dir_all);
-    if let Err(e) = dir.and_then(|()| std::fs::write(&path, text)) {
-        warn!("could not save {name}: {e}");
-    }
-}
+// Keep hand-written settings usable. Only understood lines can replace a known-good backup.
+const SETTINGS: crate::storage::Save = crate::storage::Save::new("settings.txt", |text| {
+    let written = Settings::read(text).write();
+    crate::storage::quality(text.lines().filter(|l| !l.trim().is_empty()).map(|l| {
+        l.split_once('=').is_some_and(|(key, value)| written.lines().any(|row| row.split_once('=')
+            .is_some_and(|(k, v)| k.trim() == key.trim() && v.trim() == value.trim())))
+    }))
+});
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, (shape_window, scale_interface));
@@ -390,6 +374,31 @@ pub fn resolution(size: (u32, u32)) -> WindowResolution {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_and_progress_survive_a_damaged_save() {
+        crate::storage::scratch_profile(|dir| {
+            let mut settings = Settings::load();
+            settings.world = World::Bionic;
+            settings.save();
+            settings.world = World::Living;
+            settings.save();
+            let mut game = App::new();
+            game.add_plugins(crate::progress::plugin);
+            let mut progress = game.world_mut().resource_mut::<Progress>();
+            progress.finish(World::Bionic, 1);
+            progress.finish(World::Living, 2);
+            for name in ["settings.txt", "regions.txt"] {
+                std::fs::write(dir.join(name), [0xff]).unwrap();
+            }
+            assert_eq!(Settings::load().world, World::Bionic);
+            let mut restart = App::new();
+            restart.add_plugins(crate::progress::plugin);
+            let restored = restart.world().resource::<Progress>();
+            assert!(restored.open(World::Bionic, 1, false));
+            assert!(!restored.open(World::Living, 2, false));
+        });
+    }
 
     #[test]
     fn settings_survive_a_restart() {

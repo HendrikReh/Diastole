@@ -42,6 +42,11 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Fixed
 
+- A flight started in Regions now checks and saves its score in the world you chose there. Existing tables stay as they were.
+- Pausing after losing a ship keeps the wait for the next one. Resuming can no longer bring two ships into play.
+- Pausing as a guardian or boss falls no longer leaves the region stuck.
+- Test flights and flights that use God Mode, even briefly while paused, no longer earn scores, ships or regions.
+- Settings, scores and finished regions are saved by replacing a complete file. The previous good copy stays beside it.
 - **The way back from Regions.** With a controller connected, the Back button did not say which button leads back. It is Circle.
 - **Fast graphics kept some of the high ones.** On a Mac two hidden drawing steps stayed on. Without them the graphics chip needs 4 to 8
   percent less time for a frame, and in fast graphics blood, bog and sea now move in waves of their own instead of showing the shape of

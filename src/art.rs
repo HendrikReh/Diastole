@@ -131,6 +131,7 @@ impl Glow {
 }
 
 #[derive(Resource)]
+#[cfg_attr(test, derive(Default))]
 pub struct Art {
     models: HashMap<&'static str, Handle<WorldAsset>>,
     pictures: HashMap<&'static str, Handle<Image>>,
@@ -178,6 +179,16 @@ pub struct Art {
 }
 
 impl Art {
+    /// Let the flight systems use the real model names without opening a window.
+    #[cfg(test)]
+    pub(crate) fn for_tests() -> Self {
+        Self {
+            models: MODELS.iter().chain(&MACHINES).chain(&MACHINE_LANDS).map(|&name| (name, Handle::default())).collect(),
+            glows: Glow::ALL.map(|g| (g, Handle::default())).into(),
+            ..default()
+        }
+    }
+
     pub fn model(&self, name: &str) -> WorldAssetRoot {
         WorldAssetRoot(self.models.get(name).unwrap_or_else(|| panic!("unknown model {name}")).clone())
     }

@@ -93,8 +93,8 @@ pub struct Run {
     pub chosen: bool,
     /// The overview has just said its name, so nobody needs to hear it again.
     pub introduced: bool,
-    /// It did not begin in the first region.
-    late: bool,
+    /// A test flight may neither enter the table nor open regions.
+    practice: bool,
     /// Where it began.
     pub began: usize,
 }
@@ -143,22 +143,22 @@ impl Run {
             demo: false,
             chosen: false,
             introduced: false,
-            late: false,
+            practice: false,
             began: 0,
         }
     }
 
-    pub fn with_options(o: &crate::Options, world: World, seed: Seed) -> Self {
-        Run::fitted(o, world, seed, o.level, o.kit)
-    }
-
-    /// A flight that begins in a region of the player's choice, with what a ship has by then.
-    pub fn from_region(o: &crate::Options, world: World, seed: Seed, region: usize) -> Self {
-        Run { chosen: true, late: region > 0, ..Run::fitted(o, world, seed, region, o.kit.max(head_start(region))) }
-    }
-
-    fn fitted(o: &crate::Options, world: World, seed: Seed, region: usize, kit: u8) -> Self {
-        let mut run = Run { seed, nature: seed.nature(), began: region, ..Run::in_world(world, region) };
+    /// The title and Regions start the same flight. Only the latter supplies a region and its usual equipment.
+    pub fn start(o: &crate::Options, settings: &Settings, progress: &Progress, chosen: Option<usize>) -> Self {
+        let seed = settings.flies(progress, o);
+        let region = chosen.unwrap_or(o.level);
+        let kit = o.kit.max(chosen.map_or(0, head_start));
+        let practice = o.unattended() || o.bold || o.over.is_some() || o.at.is_some() || o.kit > 0 || o.nectar > 0
+            || !o.gifts.is_empty() || (o.warp > 0.0 && o.warp != 1.0) || !progress.grown(seed) || (chosen.is_none() && o.level > 0);
+        let mut run = Run {
+            seed, nature: seed.nature(), began: region, chosen: chosen.is_some(), practice, blessed: settings.god || o.god,
+            ..Run::in_world(settings.world, region)
+        };
         run.loadout = Loadout::at_level(kit);
         run.breath = run.breath_max();
         run.cash = o.nectar;
@@ -224,8 +224,9 @@ impl Run {
         match self {
             Run { demo: true, .. } => Some("THE COMPUTER FLEW"),
             Run { blessed: true, .. } => Some("FLOWN IN GOD MODE"),
+            Run { practice: true, .. } => Some("TEST FLIGHT"),
             // The table says how far a flight got, and this one did not come all the way.
-            Run { late: true, .. } => Some("BEGUN IN A LATER REGION"),
+            _ if self.began > 0 => Some("BEGUN IN A LATER REGION"),
             _ => None,
         }
     }
@@ -242,7 +243,7 @@ impl Run {
 
     /// Whether somebody flies it who can also lose. Only then is a region finished and a ship earned, wherever the flight began.
     pub fn earnest(&self) -> bool {
-        !self.blessed && !self.demo
+        !self.blessed && !self.demo && !self.practice
     }
 
     pub fn here(&self) -> &Level {
@@ -458,6 +459,9 @@ pub fn plugin(app: &mut App) {
                 .in_set(PlaySet)
                 .run_if(in_state(Screen::Playing)),
         )
+        // Bosses fall after PlaySet. Settle the fight before a pause can age the message out.
+        .add_systems(PostUpdate, defeat.run_if(in_state(Screen::Playing)))
+        .add_systems(PostUpdate, remember_god_mode.run_if(in_state(Screen::Settings)))
         .add_systems(PostUpdate, flash);
 }
 
@@ -480,7 +484,8 @@ fn ensure_player(
         }
         toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(REGIONS - 1)], run.here().title.to_uppercase())));
     }
-    if q.is_empty() {
+    // Returning from pause also enters Playing. Only the timer may replace a lost ship.
+    if q.is_empty() && run.respawn.is_none() && run.lives > 0 {
         spawn_player(&mut commands, &art, &run, 1.5);
     }
 }
@@ -525,6 +530,13 @@ pub fn fitted(seed: Seed, item: Item) -> Transform {
 }
 
 // --- the ship ----------------------------------------------------------------
+
+// Equip can give away grafts between two visits to Settings in a single pause.
+fn remember_god_mode(settings: Res<Settings>, run: Option<ResMut<Run>>) {
+    if settings.god && let Some(mut run) = run {
+        run.blessed = true;
+    }
+}
 
 fn keep_pace(settings: Res<Settings>, opts: Res<crate::Options>, mut run: ResMut<Run>) {
     run.pace = settings.pace();
@@ -1584,9 +1596,8 @@ fn respawn(
     spawn_player(&mut commands, &art, &run, 3.0);
 }
 
-fn outro(
+fn defeat(
     mut commands: Commands,
-    clock: Res<Clock>,
     mut run: ResMut<Run>,
     art: Res<Art>,
     mut down: MessageReader<BossDown>,
@@ -1594,7 +1605,6 @@ fn outro(
     mut boom: MessageWriter<Boom>,
     mut toast: MessageWriter<Toast>,
     mut say: MessageWriter<Say>,
-    mut next: ResMut<NextState<Screen>>,
     mut progress: ResMut<Progress>,
 ) {
     for d in down.read() {
@@ -1625,6 +1635,9 @@ fn outro(
             }
         }
     }
+}
+
+fn outro(clock: Res<Clock>, mut run: ResMut<Run>, mut next: ResMut<NextState<Screen>>) {
     if let Some(t) = &mut run.outro {
         *t -= clock.real;
         if *t <= 0.0 {
@@ -1668,8 +1681,73 @@ fn flash(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) fn flight(level: usize) -> App {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin).init_state::<Screen>()
+            .insert_resource(Run { hold: true, until_row: 100.0, ..Run::new(level) })
+            .insert_resource(Art::for_tests()).insert_resource(Theme(World::Living, level))
+            .insert_resource(Shake(0.0)).insert_resource(Clock { real: 0.05, dt: 0.05, ..default() })
+            .init_resource::<crate::Options>().init_resource::<Settings>().init_resource::<Controls>()
+            .init_resource::<Time>().init_resource::<Progress>()
+            .init_resource::<Assets<shield::Membrane>>().init_resource::<Assets<nerve::Corona>>()
+            .add_message::<Toast>().add_message::<Say>().add_message::<Boom>().add_message::<Sfx>()
+            .add_message::<SpawnBoss>().add_message::<BossDown>().add_message::<Cut>().add_plugins(plugin);
+        enter(&mut app, Screen::Playing);
+        app
+    }
+
+    pub(crate) fn enter(app: &mut App, screen: Screen) {
+        app.world_mut().resource_mut::<NextState<Screen>>().set(screen);
+        app.update();
+    }
+
+    pub(crate) fn count<T: Component>(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world.query::<&T>().iter(world).count()
+    }
+
+    #[test]
+    fn resuming_waits_for_the_next_ship() {
+        for lives in [1, 2] {
+            let mut app = flight(0);
+            assert_eq!(count::<Player>(&mut app), 1);
+            app.world_mut().resource_mut::<Run>().lives = lives;
+            app.world_mut().write_message(HitPlayer(CRUSHED, Vec2::ZERO));
+            app.update();
+            assert_eq!(count::<Player>(&mut app), 0);
+            for _ in 0..3 {
+                let left = app.world().resource::<Run>().respawn;
+                enter(&mut app, Screen::Paused);
+                enter(&mut app, Screen::Settings);
+                enter(&mut app, Screen::Paused);
+                assert_eq!(app.world().resource::<Run>().respawn, left);
+                enter(&mut app, Screen::Playing);
+                assert_eq!(count::<Player>(&mut app), 0);
+            }
+            for _ in 0..40 {
+                if app.world().resource::<Run>().respawn.is_none() {
+                    break;
+                }
+                assert_eq!(count::<Player>(&mut app), 0);
+                app.update();
+            }
+            app.insert_resource(Controls { dir: Vec2::X, fire: true, shield: true, ..default() });
+            app.update();
+            if lives == 1 {
+                assert_eq!(count::<Player>(&mut app), 0);
+                assert_eq!(*app.world().resource::<State<Screen>>().get(), Screen::GameOver);
+            } else {
+                let world = app.world_mut();
+                let (p, t) = world.query::<(&Player, &Transform)>().single(world).unwrap();
+                assert!(t.translation.x > 0.0 && p.invuln > 2.9);
+                assert!(!world.resource::<Run>().shield.on, "the fresh shield can be switched off");
+                assert!(count::<Shot>(&mut app) > 0);
+            }
+        }
+    }
 
     #[test]
     fn daring_and_speed_multiply() {
@@ -1733,15 +1811,47 @@ mod tests {
         assert!(!Run { blessed: true, ..Run::new(0) }.counts());
     }
 
+    #[test]
+    fn test_flights_never_score_or_open_regions() {
+        use crate::Options;
+        let mut settings = Settings::default();
+        let mut progress = Progress::default();
+        for opts in [
+            Options { over: Some(true), god: true, ..default() }, Options { over: Some(false), ..default() },
+            Options { demo: true, ..default() }, Options { bold: true, ..default() }, Options { god: true, ..default() },
+            Options { level: 1, ..default() }, Options { kit: 1, ..default() }, Options { nectar: 1, ..default() },
+            Options { gifts: vec![Gift::Bark], ..default() }, Options { at: Some(Cue::Guardian), ..default() },
+            Options { press: vec![(1.0, "accept".into())], ..default() }, Options { quit_after: Some(5.0), ..default() },
+            Options { warp: 3.0, ..default() },
+        ] {
+            let run = Run::start(&opts, &settings, &progress, None);
+            assert!(!run.counts() && !run.earnest());
+        }
+        let opts = Options { ship: Some(Seed::Burr), warp: 1.0, touch: true, ..default() };
+        settings.ship = Seed::Burr;
+        let forced = Run::start(&opts, &settings, &progress, Some(0));
+        assert!(!forced.counts() && !forced.earnest());
+        progress.finish(settings.world, Seed::Burr.needs() - 1);
+        assert!(Run::start(&opts, &settings, &progress, None).counts());
+        settings.god = true;
+        assert!(!Run::start(&opts, &settings, &progress, None).earnest());
+    }
+
     /// The first region can be chosen like any other, and is a flight like any other.
     #[test]
     fn a_later_start_has_better_grafts_and_no_place_in_the_scores() {
         let opts = crate::Options::default();
         for world in World::ALL {
-            let first = Run::from_region(&opts, world, Seed::Samara, 0);
+            let mut settings = Settings::default();
+            settings.world = world;
+            let mut progress = Progress::default();
+            let first = Run::start(&opts, &settings, &progress, Some(0));
+            settings.ship = Seed::Burr;
+            progress.finish(world, Seed::Burr.needs() - 1);
             assert!(first.counts() && first.chosen && first.loadout == Loadout::default());
             let kits: Vec<u32> = (0..world.regions()).map(|r| {
-                let run = Run::from_region(&opts, world, Seed::Burr, r);
+                let run = Run::start(&opts, &settings, &progress, Some(r));
+                assert!(run.earnest());
                 assert!(run.seed == Seed::Burr && run.nature == Seed::Burr.nature());
                 assert!(run.level == r && run.world == world && run.counts() == (r == 0), "{world:?} {r}");
                 assert_eq!(run.breath, run.breath_max(), "it begins with a full breath");

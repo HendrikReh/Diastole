@@ -14,6 +14,10 @@ This is an approved design. The current game still uses variable frame time, tex
 | Verifying a change | [Local verification](testing.md) |
 | Looking up a decision | [Ten architecture records](decisions/README.md) and [all 104 answers](decisions/index.md) |
 
+## First implementation
+
+The first changes cover flight routing, pausing, assistance and [local saves](compatibility.md#profiles). The assessment below records the starting point at `d67e4f6`. Its source line numbers refer to that revision. See [local verification](testing.md#flight-and-profile-regressions) for the corresponding checks in this checkout.
+
 ## Assessment
 
 The project already has a useful separation between rule functions and ECS systems. Text levels, procedurally generated assets, tests of content relationships, a scripted pilot and on-device measurements make incremental changes practical. Keep one Rust crate, Bevy and the existing generators. Keep hand formatting, original art, vocabulary, sound and narrative. The risky boundaries are transitions between systems that separately decide who is flying, whether a ship exists and where a score goes.
@@ -29,7 +33,7 @@ At the review baseline 148 Mac tests passed. Mac Clippy with all targets and sep
 | Xenon2-4n9.2.2 | **Source finding.** [Re-entry](../src/play.rs#L483) can spawn a ship before the [respawn timer](../src/play.rs#L1561) creates another. Single-player queries then stop working. | Pause repeatedly during the 1.8 s delay. Observe zero ships until expiry and one afterwards, or none after a final loss. |
 | Xenon2-4n9.2.3 | **Source finding.** [Boss defeat](../src/boss.rs#L1489) is emitted after the [consumer](../src/play.rs#L455). Pausing can let the message expire while the map is held. | Suspend across several message updates on the defeat tick. The map resumes or the ending begins exactly once. |
 
-Reproduce the two source findings with schedule tests before changing them. For the world regression, supply a qualifying score in the test fixture independent of the CLI shortcut. Fixing test-flight eligibility would otherwise hide the routing error.
+Schedule tests reproduced both pause failures before the fixes. The world regression supplies a qualifying score independently of the CLI shortcut. Disqualifying test flights would otherwise hide the routing error.
 
 ### Other release risks
 

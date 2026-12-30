@@ -61,7 +61,8 @@ pub fn read(
     screen: Res<State<Screen>>,
     run: Option<Res<Run>>,
     time: Res<Time<Real>>,
-    mut opts: ResMut<Options>,
+    opts: Res<Options>,
+    mut pending: Local<Option<Vec<(f32, String)>>>,
     mut out: ResMut<Controls>,
     mut tilt: Local<Vec2>,
     window: Single<Entity, With<Window>>,
@@ -139,7 +140,8 @@ pub fn read(
     c.left |= lean.x < -PUSH && tilt.x >= -PUSH;
     *tilt = lean;
     let now = time.elapsed_secs();
-    opts.bypass_change_detection().press.retain(|(at, what)| {
+    // Keep the script on Options so its last press cannot start a ranked flight.
+    pending.get_or_insert_with(|| opts.press.clone()).retain(|(at, what)| {
         // While the models still load, nobody would hear it.
         if *at > now || *screen.get() == Screen::Loading {
             return true;

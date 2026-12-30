@@ -164,6 +164,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/heat.rs` | Paints a hot iPhone’s world coarser, and draws fewer frames where nobody flies |
 | `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
+| `src/storage.rs` | Local saves, backup and recovery |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
 | `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
 | `tools/make_models.py`, `tools/make_textures.py` | Grow the models and the surfaces |
@@ -201,7 +202,9 @@ The game can also play itself. This flies over the desert for half a minute and 
 cargo run --release -- --demo --god --level 4 --kit 2 --shots shots/desert --every 3 --quit-after 30
 ```
 
-`cargo run --release -- --help` lists all options.
+`cargo run --release -- --help` lists all options. Automated flights, forced endings, skips, a changed time scale, a locked ship
+or supplies from the command line cannot earn scores or unlocks. The same goes for turning on god mode during a pause, even
+if you turn it off before flying on. Choosing a later region in the overview still lets you earn unlocks.
 
 How long the graphics chip works on a frame, and what a change does to that, shows `tools/measure.py`. This compares two window sizes
 over the High Ridge, in turns, and prints a table:

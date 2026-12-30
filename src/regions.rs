@@ -319,7 +319,7 @@ fn choose(
     if let Some(t) = &mut chart.go {
         *t += dt;
         if *t > LEAVE {
-            let mut run = Run::from_region(&opts, world, settings.flies(&progress, &opts), chart.at);
+            let mut run = Run::start(&opts, &settings, &progress, Some(chart.at));
             run.introduced = chart.shown == Some(Theme(world, chart.at));
             commands.insert_resource(run);
             next.set(Screen::Playing);
@@ -705,7 +705,6 @@ fn slide(chart: Res<Chart>, mut lines: Query<(&Slide, &mut UiTransform)>, mut no
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seed::Seed;
 
     #[test]
     fn the_branch_goes_round() {
@@ -731,8 +730,8 @@ mod tests {
     #[test]
     fn whoever_chose_a_region_comes_back_to_it() {
         let opts = Options::default();
-        assert_eq!(home(&Run::from_region(&opts, World::Bionic, Seed::Burr, 3)), Screen::Regions);
-        assert_eq!(home(&Run::with_options(&opts, World::Living, Seed::Burr)), Screen::Title);
+        assert_eq!(home(&Run::start(&opts, &Settings::default(), &Progress::default(), Some(3))), Screen::Regions);
+        assert_eq!(home(&Run::start(&opts, &Settings::default(), &Progress::default(), None)), Screen::Title);
     }
 
     /// The branches are made in Blender. If one has too few places, a region cannot be seen.

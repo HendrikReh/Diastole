@@ -6,12 +6,16 @@ use crate::{
     Options,
     scores::{self, Scores},
     seed::Seed,
-    settings,
+    storage::{self, Save},
     world::World,
 };
 
 /// A line for each world with the names of its lands, so that the order of the regions may change.
-const FILE: &str = "regions.txt";
+const FILE: Save = Save::new("regions.txt", |text| {
+    let known = parse(text).len();
+    let listed = text.lines().map(|l| l.split_once('=').map_or(1, |(_, lands)| lands.split_whitespace().count())).sum::<usize>();
+    storage::quality((0..listed).map(|i| i < known))
+});
 
 #[derive(Resource, Default)]
 pub struct Progress {
@@ -25,7 +29,7 @@ impl Progress {
         if demo {
             return Self::default();
         }
-        let mut p = Progress { finished: settings::file(FILE).and_then(|f| std::fs::read_to_string(f).ok()).map_or(vec![], |t| parse(&t)), keep: true };
+        let mut p = Progress { finished: FILE.read().map_or(vec![], |t| parse(&t)), keep: true };
         // Flights from before this file was kept have left their mark in the high scores.
         for world in World::ALL {
             for region in 0..Scores::load(false, world).furthest() {
@@ -56,7 +60,7 @@ impl Progress {
     pub fn finish(&mut self, world: World, region: usize) -> bool {
         let new = self.add(world, region);
         if new && self.keep {
-            settings::keep(FILE, &self.write());
+            FILE.write(&self.write());
         }
         new && region > 0
     }

@@ -18,6 +18,20 @@ HOME="$profile" "$CARGO_TARGET_DIR/release/diastole" --demo --god --mute --level
 
 For campaign smoke tests run the same binary without screenshots using `--demo --god --warp 3 --quit-after 700`. Repeat with `--world bionic`. Check the log for all guardians and bosses, completion, stalls and shader errors. A timeout alone does not demonstrate victory. For graphics comparisons use the [two-profile procedure](../README.md#high-and-fast-graphics) because CLI demo ignores settings.
 
+## Flight and profile regressions
+
+`cargo test --locked` includes the following checks. They use the actual flight schedule with placeholder art handles and disposable directories for tests that exercise disk I/O. Tests have no path to a player profile.
+
+| Test | What it exercises |
+| --- | --- |
+| `regions_uses_the_flight_table_for_giving_up_and_winning` | Switch in each direction, qualify against a different cutoff, enter a name, reopen the table and rebuild progress. The previous table must remain byte-for-byte unchanged. |
+| `resuming_waits_for_the_next_ship` | Lose a ship and move through Pause and Settings repeatedly. Check the ship count, steering, shield, shots and final loss. |
+| `defeat_survives_a_pause_on_the_same_tick` | Emit a defeat after the flight systems, request a pause or lose focus and let several message rotations pass. Check pickups, progress and the next screen. |
+| `test_flights_never_score_or_open_regions` and `god_mode_between_pauses_stays_with_the_flight` | Check launch options and take a free graft in Equip before turning God Mode off. |
+| `storage::tests` and `settings_and_progress_survive_a_damaged_save` | Inject write failures at the backup and primary replacements, then reopen files. Check the prior copy and preserve damaged bytes. |
+
+The schedule tests do not compile shaders, run a native window or simulate a physical power cut. Keep the rendered campaign and device checks separate.
+
 ## Proposed local tiers
 
 These `just` recipes are planned under Xenon2-4n9.12.4. They do not exist at the review baseline. Keep plain Cargo entry points and add worktree-local equivalents.
