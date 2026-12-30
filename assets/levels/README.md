@@ -28,7 +28,7 @@ Cues: `guardian`, `shop`, `boss`, or a wave `<enemy> <path> <count> <x>`.
 
 * Enemies: `spore` `moth` `dangler` `dart` `puffball` `gourd`
 * The same six in the bionic world: `mite` `wiremoth` `suture` `lancet` `node` `hauler`. Three or more in a wave hang on a keeper and
-  fire together.
+  fire together. The names come from `FLIERS` in [design.rs](../../src/design.rs). The [Glasswing example](../../docs/testing.md#content-catalogue) adds a variant and previews its model.
 * Paths: `sine` `vee` `loop` `sweep` `rise` (from behind) `fall` `stair` `swing` `dive`
 * Below a `b` or `c` the map has to be open, or no shot reaches it. Six of them within six rows is the most, and no region
   has fewer spitters than the one before.

@@ -7,7 +7,7 @@ use bevy::math::{Vec3, vec3};
 use crate::{
     design::{Kind, REGIONS, SHIELD_TINTS},
     seed::Seed,
-    world::{BIONIC_LANDS, World, accent},
+    world::{World, accent},
 };
 
 /// Flat drawings of light, each a function in `fx.wesl`, in the same order as the cases there.
@@ -101,7 +101,7 @@ pub enum Tint {
 
 /// How many colours there are besides those of the shield and the signals.
 const PLAIN: usize = 18;
-pub const TINTS: usize = PLAIN + SHIELD_TINTS.len() + BIONIC_LANDS.len();
+pub const TINTS: usize = PLAIN + SHIELD_TINTS.len() + crate::catalogue::BIONIC.len();
 
 impl Tint {
     const PLAIN: [Tint; PLAIN] = [
@@ -121,7 +121,7 @@ impl Tint {
     pub fn row(self) -> usize {
         match self {
             Tint::Shield(i) => PLAIN + (i as usize).min(SHIELD_TINTS.len() - 1),
-            Tint::Signal(r) => PLAIN + SHIELD_TINTS.len() + (r as usize).min(BIONIC_LANDS.len() - 1),
+            Tint::Signal(r) => PLAIN + SHIELD_TINTS.len() + (r as usize).min(crate::catalogue::BIONIC.len() - 1),
             t => Self::PLAIN.iter().position(|p| *p == t).unwrap_or(0),
         }
     }
@@ -260,7 +260,7 @@ macro_rules! lit {
     };
 }
 
-type Lit = [Make; BIONIC_LANDS.len()];
+type Lit = [Make; crate::catalogue::BIONIC.len()];
 
 const fn mite(own: Tint) -> Make {
     make("mite", [own, Steel, Spark], &["blade", "blade", "rivet", "glass"], 9.0, &[Look(Weld, Cells, Spray), Look(Arc, Weld, Twirl), Look(Iris, Weld, Spray), Look(Cells, Arc, Gush)])
@@ -334,7 +334,7 @@ static SPLINTER: Make = make("splinter", [Gold, Steel, Lime], &["sunpetal", "lea
 
 /// What an enemy is made of. Guardians, guns and bosses belong to their region.
 pub fn of(kind: Kind, world: World, region: usize) -> &'static Make {
-    let region = region.min(world.regions() - 1);
+    let region = world.region(region).slot;
     if world == World::Bionic {
         return match kind {
             Kind::Spore => &MITE[region],
@@ -366,7 +366,7 @@ pub fn of(kind: Kind, world: World, region: usize) -> &'static Make {
 /// What the walls and the ground are made of.
 pub fn land(world: World, region: usize) -> &'static Make {
     let lands: &[Make] = if world == World::Living { &LANDS } else { &HALLS };
-    &lands[region.min(lands.len() - 1)]
+    &lands[world.region(region).slot]
 }
 
 /// What hides nectar.
@@ -408,7 +408,7 @@ pub fn sounds(world: World) -> [&'static str; 3] {
 
 /// Whoever kept the time for a wave is gone, and its threads snap.
 pub fn beat(region: usize) -> &'static Make {
-    &BEAT[region.min(BEAT.len() - 1)]
+    &BEAT[World::Bionic.region(region).slot]
 }
 
 /// The player’s weapons, by what their hits look like.

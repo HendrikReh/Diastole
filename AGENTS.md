@@ -96,7 +96,7 @@ while the screen is locked. Take frame times from a run without it.
 
 - **Rules live in `src/design.rs`**, as plain data and functions with their tests next to them. Systems in `play.rs`, `arms.rs`
   and `boss.rs` act them out. Put a new rule where a test reaches it without starting the game.
-- **Two worlds.** `World` in `src/world.rs` says what differs: levels, lands, names of models, texts, colours, scores. The player picks
+- **Two worlds.** `World` in `src/world.rs` owns the shared queries. `src/catalogue.rs` gives each world its route. The player picks
   one on the title screen, `Settings::world` keeps it and `Run::world` holds it for a flight. Rules, ships, shop and gifts are shared.
   The regions of both are counted from 0, seven here and six there (`World::regions`), so ask for the world wherever you ask for
   the region.
@@ -123,14 +123,13 @@ while the screen is locked. Take frame times from a run without it.
   is large lies below the ship and the shots (`UNDER` in `src/fx.rs`) or fades quickly, so that nothing hides a shot. Bursts follow
   `Clock.dt`, only the bomb follows `Clock.real`. `MAX_BITS` and `MAX_FLARES` keep frame times flat. Machines burst into shapes of
   their own (from `Arc` on), in the light of their region (`Tint::Signal`), and with sounds of their own.
-- **A region is a set**: a level file, a `Look` in `src/scene.rs`, `land_`, `bg_`, `wall_` and `gun_` models, music for the flight
-  and for its fights, a guardian (`matron_`), a boss with its arms and its great attack, three spoken lines, an entry in each list
-  in `src/burst.rs` (`LANDS` and those in `of`), one in `LANDS` in `tools/make_pictures.py` for the two pictures on the music page
-  and the drop in the overview, a hook for it on the branch (`bough`), and a sentence about it in `src/regions.rs`. In the bionic
-  world the guardian is a `warden_`, the look stands in `machine_look`, the region has an accent in `src/world.rs`, and the lists
-  in `src/burst.rs` are `FITTINGS`, `ENGINES` and `HALLS`. Code asks for a region by its name in `src/design.rs`, such as
-  `TRENCH`, never by number. The order may change. The high scores keep a number of their own for each region (`PLACE` and
-  `MACHINE_PLACE` in `src/scores.rs`), and a new region takes the next free one.
+- **A region is a set.** Add a record in `src/catalogue.rs` with its level file and sentence. Use `World::region` and
+  `RegionId` for identity. Reserve a fresh land key, historical slot and score code. Keep all three when reordering.
+  Code 7 means victory and the Trench has code 8. The route controls difficulty and what comes next.
+  Add the look in `src/scene.rs`, the guardian and boss in `src/boss/cast.rs`, and the major attack in `src/boss.rs`.
+  Include the land, props, walls, gun, limbs, branch hook, music, three spoken lines, effects in `src/burst.rs`, and
+  pictures in `tools/make_pictures.py`. Bionic regions also have an accent in `src/world.rs`. Check the generated set
+  and compatibility witnesses as described in [Local verification](docs/testing.md#content-catalogue).
 - **Land casts shadows only where they show**: `relief` in its `Look`. Without them The High Ridge looks flat, and in most regions nobody can
   tell. Compare pictures of both before you choose. `NotShadowCaster` on a model does nothing, because Bevy asks the meshes inside it.
   `Propagate(NotShadowCaster)` passes it on.

@@ -22,7 +22,6 @@ fn attach(added: On<Add<Appearance>>, mut commands: Commands, appearances: Query
     let mut entity = commands.entity(added.entity);
     match appearances.get(added.entity).unwrap() {
         Appearance::Model(name) => { entity.insert(art.model(name)); }
-        Appearance::Named(name) => { entity.insert(art.model(name)); }
         Appearance::Shot(ammo) => { entity.insert((NotShadowCaster, art.foe(*ammo))); }
         Appearance::Bolt(glow) => { entity.insert((NotShadowCaster, Mesh3d(art.bolt.clone()), art.glow(*glow))); }
         Appearance::Beam(glow) => { entity.insert((NotShadowCaster, Mesh3d(art.ray.clone()), art.glow(*glow))); }
@@ -50,7 +49,7 @@ fn launch(added: On<Add<Player>>, mut commands: Commands, run: Res<Run>, art: Re
 }
 
 fn charge(added: On<Add<Spitter>>, mut commands: Commands, art: Res<Art>, run: Res<Run>) {
-    let ammo = run.world.ammo(Kind::Spitter, run.level).unwrap_or(Ammo::Thorn);
+    let ammo = run.world.region(run.level).shot;
     let at = Transform::from_xyz(0.0, -1.75, 0.95).with_rotation(Quat::from_rotation_z(std::f32::consts::PI)).with_scale(Vec3::ZERO);
     commands.entity(added.entity).with_child((Charge, NotShadowCaster, art.foe(ammo), at));
 }

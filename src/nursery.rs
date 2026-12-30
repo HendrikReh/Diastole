@@ -250,8 +250,8 @@ fn fit(paint: Painter, mut patches: Query<(&Patch, &mut Node)>) {
 }
 
 /// Which region has to be freed for it, in a sentence.
-fn awaits(seed: Seed) -> String {
-    format!("Grows when the boss\nof region {} falls.", NUMERALS[seed.needs().max(1) - 1])
+fn awaits(seed: Seed, world: World) -> String {
+    format!("Grows when the boss\nof region {} falls.", NUMERALS[seed.needs(world).max(1) - 1])
 }
 
 fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, progress: Res<Progress>, opts: Res<Options>, fingers: Res<Fingers>, mut pod: ResMut<Pod>, old: Query<Entity, With<Panel>>) {
@@ -314,7 +314,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, progress
                         w.spawn((text(line, 19.0, color, 0.0), shadow));
                     }
                 } else {
-                    w.spawn((text(awaits(seed), 21.0, HONEY, 0.0), shadow));
+                    w.spawn((text(awaits(seed, settings.world), 21.0, HONEY, 0.0), shadow));
                 }
                 w.spawn((text(if !grown { "NOT GROWN YET" } else if fingers.on { "TAP IT AGAIN" } else { "ENTER, CLICK OR CROSS" }, 12.0, IVORY.with_alpha(0.6), 3.0), shadow, Node { margin: UiRect::top(px(14)), ..default() }));
             });
@@ -342,6 +342,6 @@ mod tests {
 
     #[test]
     fn whoever_waits_for_a_ship_reads_what_for() {
-        assert_eq!(SEEDS[1..].iter().map(|s| awaits(*s)).collect::<Vec<_>>(), ["I", "III", "V"].map(|n| format!("Grows when the boss\nof region {n} falls.")));
+        assert_eq!(SEEDS[1..].iter().map(|s| awaits(*s, World::Living)).collect::<Vec<_>>(), ["I", "III", "V"].map(|n| format!("Grows when the boss\nof region {n} falls.")));
     }
 }

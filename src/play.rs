@@ -38,19 +38,6 @@ use crate::{
 
 pub const HULL: f32 = 100.0;
 
-/// How many wall blocks each region of the bionic world has.
-const BLOCKS: usize = 2;
-/// The two wall blocks of each region.
-const WALLS: [&[&str]; REGIONS] = [
-    &["wall_jungle_0", "wall_jungle_1"],
-    &["wall_swamp_0", "wall_swamp_1"],
-    &["wall_water_0", "wall_water_1"],
-    &["wall_desert_0", "wall_desert_1", "wall_desert_2", "wall_desert_3"],
-    &["wall_mountain_0", "wall_mountain_1"],
-    &["wall_trench_0", "wall_trench_1"],
-    &["wall_lava_0", "wall_lava_1"],
-];
-const GUNS: [&str; REGIONS] = ["gun_jungle", "gun_swamp", "gun_water", "gun_desert", "gun_mountain", "gun_trench", "gun_lava"];
 const EDGES: [&str; 3] = ["edge_trench_0", "edge_trench_1", "edge_trench_2"];
 pub const NUMERALS: [&str; REGIONS] = ["I", "II", "III", "IV", "V", "VI", "VII"];
 
@@ -470,7 +457,7 @@ fn ensure_player(
     hits.clear();
     if run.next_row == 0 {
         if !std::mem::take(&mut run.introduced) {
-            say.write(Say::region(run.level));
+            say.write(Say::region(run.world.region(run.level)));
         }
         toast.write(Toast::big(format!("{}  {}", NUMERALS[run.level.min(REGIONS - 1)], run.here().title.to_uppercase())));
     }
@@ -784,7 +771,7 @@ fn scroll(
     }
     for cue in row.cues {
         match cue {
-            Cue::Wave { kind, path, count, x } => {
+            Cue::Wave { flier, path, count, x } => {
                 run.wave_id += 1;
                 let id = run.wave_id;
                 run.waves.insert(id, (count, count));
@@ -793,7 +780,7 @@ fn scroll(
                     toast.write(Toast::small("BEHIND YOU"));
                 }
                 for i in 0..count {
-                    let mut flyer = spawn_flyer(&mut commands, &mut run, kind, path, x, i, id);
+                    let mut flyer = spawn_flyer(&mut commands, &mut run, flier, path, x, i, id);
                     if let Some(k) = keeper {
                         flyer.insert(Tied { wave: id, keeper: i == k, adrift: None });
                     }
@@ -815,25 +802,20 @@ fn spawn_cell(commands: &mut Commands, run: &mut Run, cell: Cell, x: f32, y: f32
     match cell {
         Cell::Open => {}
         Cell::Wall | Cell::Turret | Cell::Gun => {
-            let (model, gun) = if world == World::Living {
-                let models = WALLS[region.min(WALLS.len() - 1)];
-                (models[fastrand::usize(..models.len())].to_string(), GUNS[region.min(GUNS.len() - 1)].to_string())
-            } else {
-                let land = world.land(region);
-                (format!("wall_{land}_{}", fastrand::usize(..BLOCKS)), format!("gun_{land}"))
-            };
+            let entry = world.region(region);
+            let model = entry.walls[fastrand::usize(..entry.walls.len())];
             // Quarter turns hide the repetition between the two blocks.
             let turned = at.with_rotation(Quat::from_rotation_z(fastrand::u8(..4) as f32 * std::f32::consts::FRAC_PI_2));
-            commands.spawn((LevelThing, Fixed, block(), Appearance::Named(model), turned));
+            commands.spawn((LevelThing, Fixed, block(), Appearance::Model(model), turned));
             if cell == Cell::Turret {
                 commands.spawn((
-                    LevelThing, Fixed, run.enemy(Kind::Bloom, grit), TurretGun(1.0 + run.random.encounter.f32()), Appearance::Model(world.body(Kind::Bloom)),
+                    LevelThing, Fixed, run.enemy(Kind::Bloom, grit), TurretGun(1.0 + run.random.encounter.f32()), Appearance::Model(world.turret()),
                     Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(1.25)),
                 ));
             } else if cell == Cell::Gun {
                 commands.spawn((
                     LevelThing, Fixed, run.enemy(Kind::Spitter, grit), Spitter { cd: 1.2 + 1.6 * run.random.encounter.f32(), aim: -std::f32::consts::FRAC_PI_2, left: spit(region).shots, kick: 0.0 },
-                    Appearance::Named(gun), Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(SPITTER)),
+                    Appearance::Model(entry.gun), Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(SPITTER)),
                 ));
             }
         }
@@ -879,7 +861,7 @@ fn turrets(
         if g.0 <= 0.0 && at.y < HALF_H && at.y > -HALF_H * 0.6 && (at.x - ship).abs() < EARSHOT {
             g.0 = 2.9 - 0.14 * run.level as f32;
             let n = 8 + run.level as u32;
-            let ammo = run.world.ammo(Kind::Bloom, run.level).unwrap_or(Ammo::Petal);
+            let ammo = run.world.ammo(Kind::Bloom, run.level).expect("every turret has a shot");
             for i in 0..n {
                 let d = Vec2::from_angle(clock.t + i as f32 / n as f32 * std::f32::consts::TAU);
                 foe_shot(&mut commands, at + d * clear_of_block(d), d * 4.6, ammo);
@@ -903,7 +885,7 @@ fn spitters(
     mut sfx: MessageWriter<Sfx>,
 ) {
     let rules = spit(run.level);
-    let Some(ammo) = run.world.ammo(Kind::Spitter, run.level) else { return };
+    let ammo = run.world.region(run.level).shot;
     let ship = player.single().ok().map(|t| t.translation.truncate());
     for (mut t, mut g, children) in &mut q {
         let at = t.translation.truncate();
@@ -1001,23 +983,23 @@ fn lures(
 
 // --- waves -----------------------------------------------------------------------
 
-fn spawn_flyer<'a>(commands: &'a mut Commands, run: &mut Run, kind: Kind, path: Path, x0: f32, index: u32, wave: u32) -> EntityCommands<'a> {
+fn spawn_flyer<'a>(commands: &'a mut Commands, run: &mut Run, flier: Flier, path: Path, x0: f32, index: u32, wave: u32) -> EntityCommands<'a> {
     let x0 = path.lane(x0, index);
     commands.spawn((
         LevelThing,
-        run.enemy(kind, run.grit()),
+        run.enemy(flier.kind, run.grit()),
         Flyer { path, x0, index, age: -path.interval() * index as f32, cd: 1.0 + run.random.encounter.f32() * 1.6, wave, lunge: None },
-        Appearance::Model(run.world.body(kind)),
+        Appearance::Model(run.world.flier(flier)),
         Transform::from_xyz(0.0, 60.0, 0.0),
     ))
 }
 
 /// Divers that a boss lets out. Nothing ties them: they only want the ship.
-pub fn brood(commands: &mut Commands, run: &mut Run, kind: Kind, count: u32, x: f32) {
+pub fn brood(commands: &mut Commands, run: &mut Run, flier: Flier, count: u32, x: f32) {
     run.wave_id += 1;
     run.waves.insert(run.wave_id, (count, count));
     for i in 0..count {
-        spawn_flyer(commands, run, kind, Path::Dive, x, i, run.wave_id);
+        spawn_flyer(commands, run, flier, Path::Dive, x, i, run.wave_id);
     }
 }
 
@@ -1803,7 +1785,7 @@ pub(crate) mod tests {
         settings.ship = Seed::Burr;
         let forced = Run::start(&opts, &settings, &progress, Some(0));
         assert!(!forced.counts() && !forced.earnest());
-        progress.finish(settings.world, Seed::Burr.needs() - 1);
+        progress.finish(settings.world, Seed::Burr.needs(settings.world) - 1);
         assert!(Run::start(&opts, &settings, &progress, None).counts());
         settings.god = true;
         assert!(!Run::start(&opts, &settings, &progress, None).earnest());
@@ -1819,7 +1801,7 @@ pub(crate) mod tests {
             let mut progress = Progress::default();
             let first = Run::start(&opts, &settings, &progress, Some(0));
             settings.ship = Seed::Burr;
-            progress.finish(world, Seed::Burr.needs() - 1);
+            progress.finish(world, Seed::Burr.needs(world) - 1);
             assert!(first.counts() && first.chosen && first.loadout == Loadout::default());
             let kits: Vec<u32> = (0..world.regions()).map(|r| {
                 let run = Run::start(&opts, &settings, &progress, Some(r));

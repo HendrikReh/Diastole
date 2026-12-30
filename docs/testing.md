@@ -53,7 +53,7 @@ done
 
 Look for Pause and resume, purchases, gifts and victory at the same updates on all three passes. Playback uses the recorded controls, timing and choices. It refuses extra options. `--seed` also works with a visible demo. Its frame durations can vary, so the seed alone cannot reproduce a rendered flight.
 
-Simulation version 2 includes arrival protection for guardian buds. Use the original build to replay earlier flights. A new `.flight` file is written only after an ending. Existing files are never replaced. The limit is 108,000 updates and 32 MiB. The first JSON line describes the setup and compatibility checks. Subsequent lines contain the commands and elapsed nanoseconds for each update. A different build, platform, content or version stops playback. A missing or mismatched checkpoint reports the tick. Compare commands from the previous matching checkpoint through that tick. A checkpoint samples gameplay state and includes the command history. It cannot restore a saved game.
+Recording format 2 stores a land key inside the selected world. A key from the other world fails validation. Simulation version 2 includes arrival protection for guardian buds. Use the original build to replay earlier flights. A new `.flight` file is written only after an ending. Existing files are never replaced. The limit is 108,000 updates and 32 MiB. The first JSON line describes the setup and compatibility checks. Subsequent lines contain the commands and elapsed nanoseconds for each update. A different build, platform, content or version stops playback. A missing or mismatched checkpoint reports the tick. Compare commands from the previous matching checkpoint through that tick. A checkpoint samples gameplay state and includes the command history. It cannot restore a saved game.
 
 Run `cargo test --locked replay` for the short checks, including a changed command at update 100 that must fail at 120. To time ordering in isolation use `cargo test --locked profile_trajectory_order -- --ignored --nocapture`. This measures copying and sorting synthetic shots in the test build. Use the usual rendered checks for frame costs.
 
@@ -70,6 +70,31 @@ cargo test --locked both_campaigns_reach_victory_without_presentation -- --ignor
 See [Phase 6 results](performance.md#phase-6-combat-checks) for the comparison with the earlier arrival rule. The [arena test](../src/boss/arenas.rs) prints 39 lines beginning with `arena`. Save those lines before a change and compare them afterwards. Each region has a guardian, boss and quiet boss preview. Each case runs for 18 seconds at 30 updates per second. The test removes the outer parts at nine seconds and lowers core health at thirteen seconds in live fights. It checks arrival protection, finite poses and quiet previews. The trace samples body and arm poses every fifth tick and records the firing tick, position and velocity of each shot. These hashes are for local comparisons and can vary across toolchains.
 
 For the visual check, capture both campaigns and inspect each fight. In a separate scratch home use `--god --press 5:down,5.5:accept,10:right,14:right` to open Regions and advance twice. Continue with Right every four seconds for the other previews. Repeat with `--world bionic`. Look for an unobstructed head, moving arms, visible warnings and gaps in the volleys.
+
+## Content catalogue
+
+Run `cargo test --locked` in the checkout. The [catalogue checks](../src/catalogue/tests.rs) reverse the routes, retitle levels, check historical identities and reject broken references. The [profile fixtures](../src/scores/fixtures.rs) run with isolated saves. The [export checks](../src/art/generated.rs) read the JSON chunk of each registered model to check material names, numeric motion rates, branch hooks and ending counts. The art, audio and voice tests check the expected files. These checks do not decode every texture or recording. Inspect the rendered results too.
+
+The [Glasswing patch](../tools/fixtures/glasswing.patch) adds a model in the bionic generator, registers it as a moth variant in `FLIERS` and changes one wave in The Plated Skin. Its behaviour, shot and shop description come from the moth. Use an archive of the revision containing the patch so a local generator run leaves the checkout untouched.
+
+```sh
+(
+    set -e
+    sample=$(mktemp -d)
+    git archive HEAD | tar -x -C "$sample"
+    cd "$sample"
+    git apply --check tools/fixtures/glasswing.patch
+    git apply tools/fixtures/glasswing.patch
+    mkdir home
+    HOME="$sample/home" /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P tools/make_bionic.py -- drones --sheet preview.png
+    export CARGO_TARGET_DIR="$sample/target"
+    cargo test --locked
+    cargo test --locked both_campaigns_reach_victory_without_presentation -- --ignored
+    printf 'Preview and disposable build in %s\n' "$sample"
+)
+```
+
+Check the four pale wing panes in `preview.png`, the extra `glasswing.glb` and both campaign victories. The first moth formation in the bionic world now uses the new model. The regular wire moth still appears in later waves. For an on-screen check run the sample build with `--demo --god --world bionic --level 1` and a temporary home.
 
 ## Timing trials
 

@@ -15,7 +15,7 @@ use crate::{
     play::{Enemy, Pickup, Player, Run, Shot}, seed::Seed, world,
 };
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 // Arrival protection changes target selection and damage before a guardian is in position.
 const SIMULATION: u32 = 2;
 pub const MAX_TICKS: u32 = 108_000;
@@ -74,7 +74,7 @@ pub struct Header {
     seed: u64,
     world: String,
     ship: String,
-    region: usize,
+    region: String,
     kit: u8,
     nectar: u32,
     gifts: Vec<String>,
@@ -86,9 +86,10 @@ pub struct Header {
 
 impl Header {
     pub fn new(o: &Options, version: Version) -> Self {
+        let world = o.world.unwrap_or_default();
         Self {
-            version, seed: o.seed.expect("flight seed"), world: o.world.unwrap_or_default().key().into(),
-            ship: o.ship.unwrap_or_default().key().into(), region: o.level + 1, kit: o.kit, nectar: o.nectar,
+            version, seed: o.seed.expect("flight seed"), world: world.key().into(),
+            ship: o.ship.unwrap_or_default().key().into(), region: world.land(o.level).into(), kit: o.kit, nectar: o.nectar,
             gifts: o.gifts.iter().map(|g| g.key().into()).collect(),
             at: o.at.map(|c| match c {
                 Cue::Guardian => "guardian", Cue::Shop => "shop", Cue::Boss => "boss",
@@ -101,7 +102,8 @@ impl Header {
     pub fn options(&self) -> Result<Options, String> {
         let world = world::World::parse(&self.world).ok_or("Unknown world.")?;
         let ship = Seed::parse(&self.ship).ok_or("Unknown ship.")?;
-        if !(1..=world.regions()).contains(&self.region) || !(0.1..=8.0).contains(&self.warp)
+        let level = world.route().iter().position(|r| r.key == self.region).ok_or("Unknown region in this world.")?;
+        if !(0.1..=8.0).contains(&self.warp)
             || self.gifts.len() > GIFTS.len() || self.nectar > u32::MAX / 2
         {
             return Err("Invalid recording setup.".into());
@@ -112,7 +114,7 @@ impl Header {
             Some("boss") => Some(Cue::Boss), _ => return Err("Unknown starting cue.".into()),
         };
         Ok(Options {
-            headless: true, demo: true, seed: Some(self.seed), world: Some(world), ship: Some(ship), level: self.region - 1,
+            headless: true, demo: true, seed: Some(self.seed), world: Some(world), ship: Some(ship), level,
             kit: self.kit, nectar: self.nectar, gifts, at, god: self.god, bold: self.bold, warp: self.warp, ..default()
         })
     }
@@ -283,7 +285,7 @@ mod tests {
         }
         for bad in [
             header, data.replace("\"tick\":1", "\"tick\":2"), data.replace("16666667", "0"),
-            data.replace("\"checkpoint\":33", "\"checkpoint\":null"), data.replace("\"region\":3", "\"region\":99"),
+            data.replace("\"checkpoint\":33", "\"checkpoint\":null"), data.replace("\"region\":\"cradle\"", "\"region\":\"trench\""),
         ] {
             assert!(decode(&bad, &version()).is_err());
         }

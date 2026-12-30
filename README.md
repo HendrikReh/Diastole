@@ -151,9 +151,11 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 
 | Path | What |
 | --- | --- |
+| [`src/catalogue.rs`](src/catalogue.rs) | Both routes, permanent region and boss IDs, score codes, recording slots and generated names |
+| [`src/art/generated.rs`](src/art/generated.rs) | Checks on exported materials, movement, hooks and endings |
 | `src/design.rs` | Enemies, flight paths, upgrades, prices and the level format, with tests |
 | `src/seed.rs`, `src/nursery.rs` | The four ships and how each one flies, with tests; the screen where you choose one |
-| `src/world.rs`, `src/unison.rs` | What differs between the two worlds; the waves that hang on one keeper |
+| `src/world.rs`, `src/unison.rs` | World-specific rules and the waves that hang on one keeper |
 | `assets/levels/` | The seven regions as text files, and the six of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
 | `src/simulation.rs`, `src/headless.rs` | Shared flight schedule, pending commands and the display-free campaign runner |
 | `src/headless/campaigns.rs`, `src/headless/timing.rs` | Test-only campaign checks and 60 Hz trials |
@@ -170,7 +172,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/nerve.rs`, `src/nerve.wesl` | Near misses, and the corona that shows what they are worth |
 | `src/shield.rs`, `src/shield.wesl` | The shield’s switch and heat; the shader of its glowing skin |
 | `src/boss.rs` | Entrances, shared volleys, great attacks, arm motion and defeat |
-| `src/boss/` | Matron, wheel, lidded, chain and striker behaviour, with arena and preview checks |
+| `src/boss/` | [Cast and model sets](src/boss/cast.rs), matron, wheel, lidded, chain and striker behaviour, with arena and preview checks |
 | `src/scene.rs` | Camera, light, water, fog and the land of each region |
 | `src/art.rs` | Models and materials |
 | `src/burst.rs` | What everything is made of, and how it looks when it is struck or bursts, with tests |

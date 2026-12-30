@@ -8,7 +8,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 
-use crate::{Clock, Options, Screen, boss::{self, Boss}, design, play::Run, scene::Theme, scores::Scores, settings::Settings, shop::Halted, voice::Speaking, world::World};
+use crate::{Clock, Options, Screen, boss::{self, Boss}, play::Run, scene::Theme, scores::Scores, settings::Settings, shop::Halted, voice::Speaking, world::World};
 
 /// Plays `assets/audio/sfx_<name>.flac`.
 #[derive(Message, Clone, Copy)]
@@ -24,17 +24,6 @@ const EFFECTS: [(&str, f32, f32); 31] = [
     ("shield_on", 0.42, 0.1), ("shield_off", 0.36, 0.1), ("dare", 0.30, 0.06),
     ("cut", 0.60, 0.1), ("turn", 0.55, 0.1), ("wreck_small", 0.55, 0.05), ("wreck_big", 0.80, 0.09), ("wreck_boss", 0.85, 0.5),
     ("hook", 0.34, 0.09),
-];
-/// What each region sounds like while it scrolls, and while its guardian or its boss is there.
-const REGIONS: [(&str, &str); design::REGIONS] = [
-    ("music_jungle", "music_boss_jungle"), ("music_swamp", "music_boss_swamp"), ("music_water", "music_boss_water"),
-    ("music_desert", "music_boss_desert"), ("music_mountain", "music_boss_mountain"),
-    ("music_trench", "music_boss_trench"), ("music_lava", "music_boss_lava"),
-];
-/// The same in the bionic world.
-const BIONIC: [(&str, &str); 6] = [
-    ("music_skin", "music_boss_skin"), ("music_mains", "music_boss_mains"), ("music_cradle", "music_boss_cradle"),
-    ("music_works", "music_boss_works"), ("music_mind", "music_boss_mind"), ("music_engine", "music_boss_engine"),
 ];
 const TRACKS: [&str; 5] = ["music_title", "music_title_bionic", "music_shop", "jingle_win", "jingle_over"];
 const MUSIC: f32 = 0.55;
@@ -90,22 +79,18 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Listening>().init_resource::<Heard>().add_systems(PreStartup, load).add_systems(Update, ((choose, mix).chain(), hear.run_if(in_state(Screen::Settings)))).add_systems(PostUpdate, effects.in_set(crate::simulation::Phase::Feedback));
 }
 
-fn regions(world: World) -> &'static [(&'static str, &'static str)] {
-    if world == World::Living { &REGIONS } else { &BIONIC }
-}
-
 /// Every piece of music there is.
 fn music() -> impl Iterator<Item = &'static str> {
-    TRACKS.into_iter().chain(World::ALL.into_iter().flat_map(regions).flat_map(|(calm, fight)| [*calm, *fight]))
+    TRACKS.into_iter().chain(World::ALL.into_iter().flat_map(World::route).flat_map(|r| [r.music.0, r.music.1]))
 }
 
 /// The same for the settings, first the regions of a world and then its fights: the heading it is listed under, what it is called there, and its name.
 pub fn pieces() -> Vec<(&'static str, String, &'static str)> {
     let worlds = World::ALL.into_iter().flat_map(|world| {
         let head = world.words().name;
-        let lands = world.levels().into_iter().zip(regions(world)).map(move |(l, (calm, _))| (head, l.title.to_uppercase(), *calm));
+        let lands = world.levels().into_iter().zip(world.route()).map(move |(l, r)| (head, l.title.to_uppercase(), r.music.0));
         // A boss may be called like the region it lives in.
-        let fights = regions(world).iter().enumerate().map(move |(i, (_, tune))| (head, boss::name(world, i).into(), *tune));
+        let fights = world.route().iter().enumerate().map(move |(i, r)| (head, boss::name(world, i).into(), r.music.1));
         lands.chain(fights).collect::<Vec<_>>()
     });
     let rest = TRACKS.into_iter().zip(["TITLE SCREEN", "TITLE, BIONIC", "THE GRAFTER'S HOLLOW", "BOSS BEATEN", "FALLEN"]).map(|(name, label)| ("OTHER", label.into(), name));
@@ -132,7 +117,7 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, halted: Res<Halted
     deck.place = match screen.get() {
         Screen::Loading => return,
         Screen::Title | Screen::Scores | Screen::Ships => if settings.world == World::Living { "music_title" } else { "music_title_bionic" },
-        Screen::Regions => regions(theme.0)[theme.1].0,
+        Screen::Regions => theme.0.region(theme.1).music.0,
         Screen::Paused | Screen::Settings | Screen::About => deck.place,
         Screen::Shop if halted.0 => deck.place,
         Screen::Gift | Screen::Shop => "music_shop",
@@ -141,8 +126,7 @@ fn choose(mut commands: Commands, screen: Res<State<Screen>>, halted: Res<Halted
         Screen::Playing => match run {
             Some(r) if r.cleared() => "jingle_win",
             Some(r) => {
-                let own = regions(r.world());
-                let (calm, fight) = own[r.level.min(own.len() - 1)];
+                let (calm, fight) = r.world().region(r.level).music;
                 if boss.is_empty() { calm } else { fight }
             }
             None => return,
@@ -299,6 +283,9 @@ mod tests {
     /// A missing file would only be a warning in the log and silence in the game.
     #[test]
     fn every_region_has_music_of_its_own_for_flight_and_fight() {
+        for (effect, ..) in EFFECTS {
+            assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/audio/sfx_{effect}.flac")).is_file(), "{effect}");
+        }
         let mut all: Vec<_> = music().collect();
         for name in &all {
             assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/audio/{name}.flac")).exists(), "{name} is missing: run tools/make_audio.py");
@@ -307,7 +294,7 @@ mod tests {
         all.sort();
         all.dedup();
         assert_eq!(all.len(), n, "two places share a piece of music");
-        assert!(World::ALL.iter().all(|w| w.levels().len() == regions(*w).len()));
+        assert!(World::ALL.iter().all(|w| w.levels().len() == w.route().len()));
     }
 
     #[test]

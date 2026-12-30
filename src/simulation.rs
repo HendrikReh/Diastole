@@ -11,7 +11,6 @@ pub struct Rendered;
 #[derive(Component)]
 pub enum Appearance {
     Model(&'static str),
-    Named(String),
     Shot(crate::design::Ammo),
     Bolt(crate::art::Glow),
     Beam(crate::art::Glow),
@@ -88,7 +87,7 @@ mod tests {
     fn rules_do_not_open_devices_or_load_assets() {
         for (name, source) in [
             ("combat", include_str!("play/combat.rs")), ("play", include_str!("play.rs")), ("arms", include_str!("arms.rs")), ("boss", include_str!("boss.rs")),
-            ("matron", include_str!("boss/matron.rs")),
+            ("cast", include_str!("boss/cast.rs")), ("matron", include_str!("boss/matron.rs")),
             ("wheel", include_str!("boss/wheel.rs")),
             ("lidded", include_str!("boss/lidded.rs")),
             ("chain", include_str!("boss/chain.rs")),

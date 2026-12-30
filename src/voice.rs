@@ -17,21 +17,21 @@ use crate::{
 pub struct Say(pub String);
 
 impl Say {
-    /// Regions count from 0, as everywhere in the code, and from 1 when spoken.
-    pub fn region(level: usize) -> Self {
-        Say(format!("region_{}", level + 1))
+    /// Recording numbers are one-based and stay with the land when the route changes.
+    pub fn region(region: &crate::catalogue::Region) -> Self {
+        Say(format!("region_{}", region.slot + 1))
     }
-    pub fn guardian(level: usize) -> Self {
-        Say(format!("guardian_{}", level + 1))
+    pub fn guardian(region: &crate::catalogue::Region) -> Self {
+        Say(format!("guardian_{}", region.slot + 1))
     }
-    pub fn boss(level: usize) -> Self {
-        Say(format!("boss_{}", level + 1))
+    pub fn boss(region: &crate::catalogue::Region) -> Self {
+        Say(format!("boss_{}", region.slot + 1))
     }
 
     /// What the ship has just gained.
     pub fn upgrade(item: Item, mut now: Loadout) -> Self {
-        let name = format!("{item:?}").to_lowercase();
-        Say(now.slot(item).map_or(name.clone(), |level| format!("{name}_{level}")))
+        let name = item.key();
+        Say(now.slot(item).map_or_else(|| name.to_owned(), |level| format!("{name}_{level}")))
     }
 }
 
@@ -87,7 +87,7 @@ mod tests {
             }
         }
         let everywhere = lines.iter().cloned().flat_map(|l| World::ALL.map(|w| (l.clone(), w)));
-        let there = World::ALL.into_iter().flat_map(|w| (0..w.regions()).flat_map(move |r| [Say::region(r), Say::guardian(r), Say::boss(r)].map(|l| (l, w))));
+        let there = World::ALL.into_iter().flat_map(|w| w.route().iter().flat_map(move |r| [Say::region(r), Say::guardian(r), Say::boss(r)].map(|l| (l, w))));
         for (Say(line), world) in everywhere.chain(there) {
             let path = format!("{}/assets/{}", env!("CARGO_MANIFEST_DIR"), recording(world, &line));
             assert!(std::path::Path::new(&path).exists(), "nobody says {line} in {}: run tools/make_voice.py", world.words().name);

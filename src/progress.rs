@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     Options,
+    catalogue::{Region, RegionId},
     scores::{self, Scores},
     seed::Seed,
     storage::{self, Save},
@@ -19,7 +20,7 @@ const FILE: Save = Save::new("regions.txt", |text| {
 
 #[derive(Resource, Default)]
 pub struct Progress {
-    finished: Vec<(World, &'static str)>,
+    finished: Vec<RegionId>,
     /// The autopilot plays along, but nothing it does is kept.
     keep: bool,
 }
@@ -32,33 +33,33 @@ impl Progress {
         let mut p = Progress { finished: FILE.read().map_or(vec![], |t| parse(&t)), keep: true };
         // Flights from before this file was kept have left their mark in the high scores.
         for world in World::ALL {
-            for region in 0..Scores::load(false, world).furthest() {
-                p.add(world, region);
-            }
+            p.import(world.route(), Scores::load(false, world).furthest());
         }
         p
     }
 
-    fn add(&mut self, world: World, region: usize) -> bool {
-        let new = !self.has(world, region);
+    fn import(&mut self, route: &[Region], finished: usize) {
+        for region in route.iter().filter(|r| r.slot < finished) {
+            self.add(region.id);
+        }
+    }
+
+    fn add(&mut self, id: RegionId) -> bool {
+        let new = !self.finished.contains(&id);
         if new {
-            self.finished.push((world, world.land(region)));
+            self.finished.push(id);
         }
         new
     }
 
-    fn has(&self, world: World, region: usize) -> bool {
-        self.finished.contains(&(world, world.land(region)))
-    }
-
     /// Whether a ship has grown: the boss it waits for has fallen, no matter in which world.
     pub fn grown(&self, seed: Seed) -> bool {
-        seed.needs().checked_sub(1).is_none_or(|region| World::ALL.into_iter().any(|w| self.has(w, region)))
+        World::ALL.into_iter().any(|world| seed.unlock(world).is_none_or(|id| self.finished.contains(&id)))
     }
 
     /// The boss of a region is beaten. Says whether that opens something, which the first region always was.
     pub fn finish(&mut self, world: World, region: usize) -> bool {
-        let new = self.add(world, region);
+        let new = self.add(world.region(region).id);
         if new && self.keep {
             FILE.write(&self.write());
         }
@@ -67,20 +68,20 @@ impl Progress {
 
     /// Whether a flight can begin there. Every flight can begin in the first region.
     pub fn open(&self, world: World, region: usize, god: bool) -> bool {
-        god || region == 0 || self.has(world, region)
+        god || region == 0 || self.finished.contains(&world.region(region).id)
     }
 
     fn write(&self) -> String {
-        World::ALL.map(|w| format!("{} ={}\n", w.key(), self.finished.iter().filter(|(of, _)| *of == w).map(|(_, land)| format!(" {land}")).collect::<String>())).concat()
+        World::ALL.map(|w| format!("{} ={}\n", w.key(), self.finished.iter().filter_map(|id| w.route().iter().find(|r| r.id == *id)).map(|r| format!(" {}", r.key)).collect::<String>())).concat()
     }
 }
 
 /// What it does not understand is left out.
-fn parse(text: &str) -> Vec<(World, &'static str)> {
+fn parse(text: &str) -> Vec<RegionId> {
     text.lines()
         .filter_map(|l| l.split_once('='))
         .filter_map(|(w, lands)| World::parse(w.trim()).map(|w| (w, lands)))
-        .flat_map(|(w, lands)| lands.split_whitespace().filter_map(move |l| (0..w.regions()).map(|r| w.land(r)).find(|k| *k == l)).map(move |l| (w, l)))
+        .flat_map(|(w, lands)| lands.split_whitespace().filter_map(move |l| w.route().iter().find(|r| r.key == l).map(|r| r.id)))
         .collect()
 }
 
@@ -91,7 +92,11 @@ pub fn plugin(app: &mut App) {
 
 /// How many regions a flight has finished that ended with this number in the table.
 pub fn finished_by(world: World, place: u8) -> usize {
-    scores::numbers(world).iter().position(|p| *p == place).unwrap_or(if place == scores::FREED { world.regions() } else { 0 })
+    if place == scores::FREED {
+        // Old victories predate any future additions to either campaign.
+        return match world { World::Living => 7, World::Bionic => 6 };
+    }
+    world.by_place(place).map_or(0, |r| r.slot)
 }
 
 #[cfg(test)]
@@ -130,13 +135,44 @@ mod tests {
         [(World::Living, 0), (World::Living, TRENCH), (World::Bionic, 4)].into_iter().for_each(|(w, r)| _ = p.finish(w, r));
         assert_eq!(p.write(), "living = jungle trench\nbionic = mind\n");
         assert_eq!(parse(&p.write()), p.finished);
-        assert_eq!(parse("living = moon swamp\nsky = jungle\nrubbish\nbionic =\n"), [(World::Living, "swamp")]);
+        assert_eq!(parse("living = moon swamp\nsky = jungle\nrubbish\nbionic =\n"), [RegionId::Wood]);
+    }
+
+    #[test]
+    fn v03_history_opens_regions_without_a_qualifying_score() {
+        storage::scratch_profile(|dir| {
+            std::fs::write(dir.join("regions.txt"), "living = lava\nbionic = cradle\n").unwrap();
+            let p = Progress::load(false);
+            assert_eq!(p.finished, [RegionId::Lava, RegionId::Cradles]);
+            assert!(p.grown(Seed::Burr) && !p.grown(Seed::Coconut));
+        });
+    }
+
+    #[test]
+    fn reordering_preserves_legacy_unlocks_and_ships() {
+        for world in World::ALL {
+            let mut reversed = world.route().to_vec();
+            reversed.reverse();
+            for place in [1, 2, 3, 4, 5, 6, scores::FREED, 8, 99] {
+                let mut original = Progress::default();
+                let mut changed = Progress::default();
+                let count = finished_by(world, place);
+                original.import(world.route(), count);
+                changed.import(&reversed, count);
+                assert_eq!(SEEDS.map(|seed| original.grown(seed)), SEEDS.map(|seed| changed.grown(seed)));
+                assert_eq!(changed.finished.len(), count);
+                for region in world.route() {
+                    assert_eq!(original.finished.contains(&region.id), changed.finished.contains(&region.id));
+                }
+                assert_eq!(parse(&changed.write()), changed.finished);
+            }
+        }
     }
 
     /// The number in the table is where a flight ended, so that region itself was not finished.
     #[test]
     fn old_flights_open_what_they_had_finished() {
-        let at = |region| scores::numbers(World::Living)[region];
+        let at = |region| World::Living.region(region).place;
         assert_eq!([at(0), at(RIDGE), at(TRENCH), scores::FREED].map(|p| finished_by(World::Living, p)), [0, RIDGE, TRENCH, World::Living.regions()]);
         assert_eq!((finished_by(World::Bionic, scores::FREED), finished_by(World::Bionic, 99)), (World::Bionic.regions(), 0));
     }

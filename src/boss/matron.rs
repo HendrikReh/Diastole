@@ -6,7 +6,7 @@ pub(super) fn direct(b: &mut Boss, motion: Motion, volley: Volley, pieces: &mut 
     let Motion { across, arrive, big, scale, live, ready, .. } = motion;
     let age = b.age;
     let level = b.level as f32;
-    let bud = b.world.ammo(Kind::Bud, b.level).unwrap_or(volley.ammo);
+    let bud = b.world.ammo(Kind::Bud, b.level).expect("every bud has a shot");
     let before = b.lit;
     b.lit = if b.world.dark(b.level) && live { lantern(age) } else { 1.0 };
     let c = vec2(across, 19.0 + (6.5 - 19.0) * arrive + 1.2 * (age * 0.9).sin());

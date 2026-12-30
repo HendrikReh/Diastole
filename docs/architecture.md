@@ -88,6 +88,19 @@ A hornet can strike the same living target directly and with its splash. A bomb 
 
 [Boss direction](../src/boss.rs) advances the entrance, course, exposure and fury before dispatching to [matron](../src/boss/matron.rs), [wheel](../src/boss/wheel.rs), [lidded](../src/boss/lidded.rs), [chain](../src/boss/chain.rs) or [striker](../src/boss/striker.rs). All pieces start each pose with the same arrival protection. Families add their own core protection and choose when to fire. Shared fans take explicit angles and a separate aiming point. The wheel extends one side of its fan in later regions. The chain aims from its head and fires farther forward. Rings leave regular gaps where specified.
 
-Use permanent keys for worlds, regions, ships, enemies, bosses, upgrades and gifts. Resolve the world and region pair to level text, appearance, boss identity, attack, music, voice, pictures and generator keys. Keep rules in Rust and [level syntax](../assets/levels/README.md) unchanged. Validate uniqueness and completeness, including both worlds' material and model names, motion nodes, overview hooks and ending counts. Test insertion and renaming by reordering a fixture. Current `PLACE` numbers, `FREED` and land keys are historical identities. Never recycle them as display indices.
+## Content identity
 
-A clean-checkout demonstration should extend one content set through its generator, rule tests, catalogue validation, preview and flight. Generate factual tables or verify them against definitions. Keep authored descriptions and art under human control.
+[The catalogue](../src/catalogue.rs) holds the two routes in flight order. Resolve a position through `world.region(index)`. The returned record supplies the compiled level, overview text, wall and gun models, wall shot, drop, music and covers. `RegionId` selects scenery and ship unlocks. `BossId` selects the [cast, models, health, limbs and shot](../src/boss/cast.rs) and the [major attack](../src/boss.rs). Both final bosses have explicit rotations.
+
+Keep four meanings separate when changing a route.
+
+| Value | What follows it |
+| --- | --- |
+| Route position | Next region, displayed numeral, difficulty, starting kit and branch hook |
+| Land key | Progress file, recording start and generated names |
+| Historical score code | Region where a flight ended in that world's table. The Trench uses 8 and victory uses 7 |
+| Historical slot | Original unlock order for legacy scores, spoken lines, scenery seed, projectile appearance, lights and effects |
+
+Keep existing land keys, slots and codes when moving or retitling a region. Allocate new values for additions. Preserve the [compatibility witnesses](../src/catalogue/tests.rs). Existing victory records cover seven Living and six Bionic regions. [Profile formats](compatibility.md#profiles) are unchanged.
+
+The [level grammar](../assets/levels/README.md) stays the same. A wave resolves a flier name to a behaviour and a bionic model. The same kind can carry another model without changing movement, damage, firing or scoring. Ships, upgrades, enemies and gifts have explicit keys independent of display text. Rules remain compiled Rust. The [extension exercise](testing.md#content-catalogue) adds one model and plays a wave in a disposable source copy.

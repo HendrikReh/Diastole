@@ -26,7 +26,8 @@ use bevy::{
 use crate::{
     Clock, Screen,
     art::{Art, Flap, Glow, Pulse, Spin, Sway},
-    design::{DESERT, HALF_H, HALF_W, JUNGLE, REEF, RIDGE, SWAMP, TRENCH},
+    catalogue::RegionId,
+    design::{HALF_H, HALF_W},
     play::{Player, Run},
     sea::Sea,
     serum::Serum,
@@ -88,11 +89,19 @@ struct Look {
 const GROUND: f32 = -17.0;
 
 fn look(theme: Theme) -> Look {
-    if theme.0 == World::Bionic {
-        return machine_look(theme.1);
-    }
-    match theme.1 {
-        JUNGLE => Look {
+    look_for(theme.0.region(theme.1).id)
+}
+
+#[cfg(test)]
+pub(crate) fn models(id: RegionId) -> impl Iterator<Item = &'static str> {
+    let look = look_for(id);
+    std::iter::once(look.land).chain(look.props.iter().map(|p| p.0))
+}
+
+fn look_for(id: RegionId) -> Look {
+    let mist = |r, g, b, a| Color::srgba(r, g, b, a);
+    match id {
+        RegionId::Canopy => Look {
             fog: Color::srgb(0.045, 0.085, 0.045),
             haze: Color::srgb(0.86, 1.0, 0.62),
             haze_density: 0.020,
@@ -107,7 +116,7 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(0.62, 0.80, 0.52, 0.10),
             motes: Glow::Amber,
         },
-        SWAMP => Look {
+        RegionId::Wood => Look {
             fog: Color::srgb(0.050, 0.062, 0.034),
             haze: Color::srgb(0.70, 0.88, 0.55),
             haze_density: 0.036,
@@ -122,7 +131,7 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(0.42, 0.52, 0.34, 0.34),
             motes: Glow::Teal,
         },
-        REEF => Look {
+        RegionId::Reef => Look {
             fog: Color::srgb(0.010, 0.170, 0.240),
             haze: Color::srgb(0.50, 0.95, 1.0),
             haze_density: 0.012,
@@ -137,7 +146,7 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(0.45, 0.95, 1.0, 0.10),
             motes: Glow::Moon,
         },
-        DESERT => Look {
+        RegionId::Desert => Look {
             fog: Color::srgb(0.330, 0.200, 0.120),
             haze: Color::srgb(1.0, 0.76, 0.46),
             haze_density: 0.014,
@@ -157,7 +166,7 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(1.0, 0.70, 0.40, 0.16),
             motes: Glow::Amber,
         },
-        RIDGE => Look {
+        RegionId::Ridge => Look {
             fog: Color::srgb(0.190, 0.300, 0.460),
             haze: Color::srgb(0.86, 0.93, 1.0),
             haze_density: 0.022,
@@ -173,7 +182,7 @@ fn look(theme: Theme) -> Look {
             motes: Glow::Moon,
         },
         // Hardly any light comes down here. What can be seen glows, or is close to something that does.
-        TRENCH => Look {
+        RegionId::Trench => Look {
             fog: Color::srgb(0.004, 0.014, 0.026),
             haze: Color::srgb(0.10, 0.40, 0.60),
             haze_density: 0.016,
@@ -188,7 +197,7 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(0.02, 0.10, 0.16, 0.30),
             motes: Glow::Moon,
         },
-        _ => Look {
+        RegionId::Lava => Look {
             fog: Color::srgb(0.100, 0.020, 0.010),
             haze: Color::srgb(1.0, 0.36, 0.14),
             haze_density: 0.024,
@@ -203,14 +212,7 @@ fn look(theme: Theme) -> Look {
             mist: Color::srgba(0.10, 0.055, 0.05, 0.55),
             motes: Glow::Ruby,
         },
-    }
-}
-
-/// The regions of the bionic world: little sun, and light of their own in one colour each.
-fn machine_look(region: usize) -> Look {
-    let mist = |r, g, b, a| Color::srgba(r, g, b, a);
-    match region {
-        0 => Look {
+        RegionId::Skin => Look {
             fog: Color::srgb(0.018, 0.034, 0.022),
             haze: Color::srgb(0.60, 1.0, 0.66),
             haze_density: 0.020,
@@ -225,7 +227,7 @@ fn machine_look(region: usize) -> Look {
             mist: mist(0.30, 0.52, 0.36, 0.16),
             motes: Glow::Signal,
         },
-        1 => Look {
+        RegionId::Mains => Look {
             fog: Color::srgb(0.050, 0.010, 0.012),
             haze: Color::srgb(1.0, 0.42, 0.36),
             haze_density: 0.024,
@@ -240,7 +242,7 @@ fn machine_look(region: usize) -> Look {
             mist: mist(0.55, 0.16, 0.14, 0.16),
             motes: Glow::Signal,
         },
-        2 => Look {
+        RegionId::Cradles => Look {
             fog: Color::srgb(0.010, 0.046, 0.052),
             haze: Color::srgb(0.46, 0.96, 0.96),
             haze_density: 0.022,
@@ -255,7 +257,7 @@ fn machine_look(region: usize) -> Look {
             mist: mist(0.30, 0.60, 0.62, 0.18),
             motes: Glow::Signal,
         },
-        3 => Look {
+        RegionId::Works => Look {
             fog: Color::srgb(0.066, 0.030, 0.014),
             haze: Color::srgb(1.0, 0.60, 0.30),
             haze_density: 0.026,
@@ -270,7 +272,7 @@ fn machine_look(region: usize) -> Look {
             mist: mist(0.20, 0.12, 0.09, 0.40),
             motes: Glow::Signal,
         },
-        4 => Look {
+        RegionId::Mind => Look {
             fog: Color::srgb(0.020, 0.016, 0.062),
             haze: Color::srgb(0.66, 0.60, 1.0),
             haze_density: 0.022,
@@ -285,7 +287,7 @@ fn machine_look(region: usize) -> Look {
             mist: mist(0.34, 0.30, 0.66, 0.18),
             motes: Glow::Signal,
         },
-        _ => Look {
+        RegionId::Engine => Look {
             fog: Color::srgb(0.034, 0.040, 0.050),
             haze: Color::srgb(0.82, 0.92, 1.0),
             haze_density: 0.020,
@@ -468,7 +470,7 @@ fn strip(commands: &mut Commands, look: &Look, model: WorldAssetRoot, i: usize) 
 
 fn build_backdrop(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, theme: Theme) {
     let look = look(theme);
-    let mut rng = fastrand::Rng::with_seed(40 + theme.1 as u64 + if theme.0 == World::Bionic { 50 } else { 0 });
+    let mut rng = fastrand::Rng::with_seed(40 + theme.0.region(theme.1).slot as u64 + if theme.0 == World::Bionic { 50 } else { 0 });
     for i in 0..STRIPS {
         strip(commands, &look, art.model(look.land), i);
     }
@@ -576,7 +578,7 @@ fn retheme(
         commands.entity(cam).insert(GeneratedEnvironmentMapLight { environment_map: if machine { art.hall.clone() } else { art.studio.clone() }, intensity: 1000.0, ..default() });
     }
     if machine {
-        art.tune(&mut mats, &mut serums, theme.1);
+        art.tune(&mut mats, &mut serums, theme.0.region(theme.1).slot);
     }
     clear.0 = look.fog;
     if let Some(mut m) = mats.get_mut(&art.cloud) {

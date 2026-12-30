@@ -5,6 +5,7 @@
 //! Bosses rise out of the land they have taken over, with arms that reach across the picture. Each has a great attack
 //! of its own once its guard is down, and gets furious when its core is close to giving in.
 
+mod cast;
 mod matron;
 mod wheel;
 mod lidded;
@@ -18,6 +19,7 @@ use bevy::prelude::*;
 use crate::{
     simulation::{Appearance, Pending, Phase, Rendered, Shake},
     Clock, Screen,
+    catalogue::BossId,
     art::Glow,
     audio::Sfx,
     burst::{self, BOSS_END, GUARDIAN_END, Make},
@@ -49,6 +51,18 @@ enum Form {
     Lidded,
     Striker,
     Chain,
+}
+
+impl Form {
+    fn parts(self, level: usize) -> (Kind, Kind, usize) {
+        match self {
+            Self::Matron => (Kind::Matron, Kind::Bud, buds(level)),
+            Self::Wheel => (Kind::MawCore, Kind::Sac, 6),
+            Self::Lidded => (Kind::CapCore, Kind::Puff, 4),
+            Self::Striker => (Kind::HeartCore, Kind::Club, 2),
+            Self::Chain => (Kind::ChainHead, Kind::Bell, BELLS),
+        }
+    }
 }
 
 #[derive(Component)]
@@ -96,14 +110,11 @@ impl Boss {
 
     /// What it throws when nothing else is said. The buds of a guardian have their own.
     fn ammo(&self) -> Ammo {
-        let core = match self.form {
-            Form::Matron => Kind::Matron,
-            Form::Wheel => Kind::MawCore,
-            Form::Lidded => Kind::CapCore,
-            Form::Striker => Kind::HeartCore,
-            Form::Chain => Kind::ChainHead,
-        };
-        self.world.ammo(core, self.level).unwrap_or(Ammo::Spore)
+        if self.guardian() {
+            self.world.ammo(Kind::Matron, self.level).expect("every guardian has a shot")
+        } else {
+            self.world.region(self.level).boss.shot()
+        }
     }
 
     /// Old Bones is built like no other: its core is in its crown, and its body is one long spine.
@@ -112,7 +123,7 @@ impl Boss {
     }
 
     fn style(&self) -> Style {
-        arms(self.world)[self.level].style
+        self.world.region(self.level).boss.definition().arms.style
     }
 
     fn size(&self) -> f32 {
@@ -127,7 +138,7 @@ impl Boss {
 
 /// What a boss does with the whole field.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Great {
+pub(crate) enum Great {
     /// Beams that turn like the spokes of a wheel.
     Rays,
     /// Heavy seeds that burst into rings.
@@ -155,20 +166,31 @@ enum Great {
 
 /// The heart has had all the others growing on it, and remembers what they did. The Metronome has counted for all of them.
 fn great(world: World, level: usize, n: usize) -> Great {
-    match (world, level) {
-        (World::Living, JUNGLE) => Great::Rays,
-        (World::Living, SWAMP) => Great::Seeds,
-        (World::Living, REEF) => Great::Tide,
-        (World::Living, DESERT) => Great::Lunge,
-        (World::Living, RIDGE) => Great::Cage,
-        (World::Living, TRENCH) => Great::Noose,
-        (World::Living, _) => [Great::Rays, Great::Tide, Great::Cage, Great::Noose, Great::Seeds][n % 5],
-        (World::Bionic, 0) => Great::Gaze,
-        (World::Bionic, 1) => Great::Surge,
-        (World::Bionic, 2) => Great::Brood,
-        (World::Bionic, 3) => Great::Lattice,
-        (World::Bionic, 4) => Great::Echo,
-        (World::Bionic, _) => [Great::Lattice, Great::Surge, Great::Echo, Great::Gaze, Great::Brood][n % 5],
+    world.region(level).boss.attack(n)
+}
+
+impl BossId {
+    #[cfg(test)]
+    pub(crate) fn core_kind(self) -> Kind {
+        self.definition().form.parts(0).0
+    }
+
+    pub(crate) fn attack(self, n: usize) -> Great {
+        match self {
+            Self::Sunmaw => Great::Rays,
+            Self::PaleCap => Great::Seeds,
+            Self::Lotus => Great::Tide,
+            Self::OldBones => Great::Lunge,
+            Self::FrostBloom => Great::Cage,
+            Self::LongChain => Great::Noose,
+            Self::Heart => [Great::Rays, Great::Tide, Great::Cage, Great::Noose, Great::Seeds][n % 5],
+            Self::Unblinking => Great::Gaze,
+            Self::Siphon => Great::Surge,
+            Self::Midwife => Great::Brood,
+            Self::Millwheel => Great::Lattice,
+            Self::Choir => Great::Echo,
+            Self::Metronome => [Great::Lattice, Great::Surge, Great::Echo, Great::Gaze, Great::Brood][n % 5],
+        }
     }
 }
 
@@ -321,33 +343,13 @@ pub fn plugin(app: &mut App) {
     ).chain().in_set(BossStep).in_set(Phase::Encounters));
 }
 
-/// Names of guardian and boss, and what the land says about the boss.
-const CAST: [(&str, &str, &str); REGIONS] = [
-    ("CANOPY MATRON", "THE SUNMAW", "IT ATE THE LIGHT"),
-    ("BOG MATRON", "THE PALE CAP", "IT GROWS WHERE THE WOOD GAVE UP"),
-    ("REEF MATRON", "THE DROWNED LOTUS", "THE REEF IS ITS GARDEN NOW"),
-    ("DUNE MATRON", "OLD BONES", "IT NEVER LEARNED TO STAY DEAD"),
-    ("RIDGE MATRON", "THE FROST BLOOM", "IT ONLY FLOWERS IN THE COLD"),
-    ("LANTERN JAW", "THE LONG CHAIN", "EVERY LINK OF IT IS ALIVE"),
-    ("EMBER MATRON", "THE OVERGROWN HEART", "IT IS CHOKING ON ITSELF"),
-];
-
-const MACHINES: [(&str, &str, &str); 6] = [
-    ("PLATE WARDEN", "THE UNBLINKING", "IT HAS NOT LOOKED AWAY ONCE"),
-    ("VALVE WARDEN", "THE SIPHON", "IT DRINKS FOR EVERYONE"),
-    ("CRADLE WARDEN", "THE MIDWIFE", "NOTHING BORN HERE IS NEW"),
-    ("BONE WARDEN", "THE MILLWHEEL", "IT GRINDS WHAT DOES NOT FIT"),
-    ("MIND WARDEN", "THE CHOIR", "A THOUSAND MOUTHS, ONE WORD"),
-    ("ENGINE WARDEN", "THE METRONOME", "IT DECIDES WHEN YOU BEAT"),
-];
-
-/// Guardian, boss, and what is said about the boss.
-pub fn cast(world: World) -> &'static [(&'static str, &'static str, &'static str)] {
-    if world == World::Living { &CAST } else { &MACHINES }
+/// Guardian, boss and what is said about the boss.
+pub fn cast(world: World, level: usize) -> (&'static str, &'static str, &'static str) {
+    world.region(level).boss.definition().names
 }
 
 pub fn name(world: World, level: usize) -> &'static str {
-    cast(world)[level].1
+    cast(world, level).1
 }
 
 /// The arms of each region's creatures: link, tip, number of arms and links per arm for guardian and boss.
@@ -376,78 +378,22 @@ enum Style {
     Strut,
 }
 
-const ARMS: [Arms; REGIONS] = [
-    Arms { style: Style::Vine, link: "limb_vine", tip: Some("limb_trap"), guardian: (5, 4), boss: (8, 8) },
-    Arms { style: Style::Thread, link: "limb_thread", tip: Some("limb_cap"), guardian: (7, 4), boss: (11, 8) },
-    Arms { style: Style::Tentacle, link: "limb_tentacle", tip: None, guardian: (6, 5), boss: (8, 15) },
-    Arms { style: Style::Bones, link: "limb_tail", tip: None, guardian: (3, 7), boss: (1, 46) },
-    Arms { style: Style::Petals, link: "limb_frost", tip: None, guardian: (1, 9), boss: (2, 14) },
-    Arms { style: Style::Stem, link: "limb_stem", tip: None, guardian: (6, 6), boss: (9, 19) },
-    Arms { style: Style::Vessel, link: "limb_vessel", tip: None, guardian: (5, 5), boss: (9, 12) },
-];
-
-const HARNESS: [Arms; 6] = [
-    Arms { style: Style::Vine, link: "limb_cable", tip: Some("limb_lens"), guardian: (5, 4), boss: (9, 9) },
-    Arms { style: Style::Vessel, link: "limb_hose", tip: None, guardian: (5, 5), boss: (8, 12) },
-    Arms { style: Style::Strut, link: "limb_strut", tip: Some("limb_hook"), guardian: (4, 4), boss: (6, 9) },
-    Arms { style: Style::Petals, link: "limb_tooth", tip: None, guardian: (1, 9), boss: (2, 16) },
-    Arms { style: Style::Thread, link: "limb_nerve", tip: Some("limb_plug"), guardian: (7, 4), boss: (13, 9) },
-    Arms { style: Style::Vessel, link: "limb_piston", tip: None, guardian: (5, 5), boss: (10, 12) },
-];
-
-fn arms(world: World) -> &'static [Arms] {
-    if world == World::Living { &ARMS } else { &HARNESS }
-}
-
-/// Models of a boss of the bionic world: core, outer parts, and the rest of the body as in `spawn`.
-struct Build {
-    form: Form,
-    core: &'static str,
-    outer: &'static str,
-    body: &'static [&'static str],
-}
-
-const BUILDS: [Build; 6] = [
-    Build { form: Form::Lidded, core: "eyecore", outer: "relay", body: &["unblinking", "lid_iris", "lid_iris"] },
-    Build { form: Form::Wheel, core: "siphoncore", outer: "canister", body: &["siphon", "needle"] },
-    Build { form: Form::Striker, core: "wombcore", outer: "knuckle", body: &["midwife", "forceps", "forceps"] },
-    Build { form: Form::Wheel, core: "millcore", outer: "ingot", body: &["millwheel", "hammer"] },
-    Build { form: Form::Lidded, core: "choircore", outer: "mouthpiece", body: &["choir", "lid_mask", "lid_mask"] },
-    Build { form: Form::Striker, core: "enginecore", outer: "bob", body: &["metronome", "pendulum", "pendulum"] },
-];
-
 fn spawn(mut commands: Commands, rendered: Option<Res<Rendered>>, mut run: ResMut<Run>, mut msgs: ResMut<Pending<SpawnBoss>>, mut sfx: MessageWriter<Sfx>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>) {
     for m in msgs.drain() {
-        let (world, level) = (run.world(), m.level.min(run.world().regions() - 1));
-        let build = (world == World::Bionic).then(|| &BUILDS[level]);
+        let (world, level) = (run.world(), m.level);
+        let region = world.region(level);
+        let build = region.boss.definition();
         if m.show.is_none() {
-            say.write(if m.guardian { Say::guardian(m.level) } else { Say::boss(m.level) });
+            say.write(if m.guardian { Say::guardian(region) } else { Say::boss(region) });
         }
         let mut parts = vec![];
-        let (mother, boss, about) = cast(world)[level];
-        let form = if m.guardian { Form::Matron } else { build.map_or([Form::Wheel, Form::Lidded, Form::Wheel, Form::Striker, Form::Lidded, Form::Chain, Form::Striker][level], |b| b.form) };
-        let (core, outer, count): (Kind, Kind, usize) = match form {
-            Form::Matron => (Kind::Matron, Kind::Bud, buds(level)),
-            Form::Wheel => (Kind::MawCore, Kind::Sac, 6),
-            Form::Lidded => (Kind::CapCore, Kind::Puff, 4),
-            Form::Striker => (Kind::HeartCore, Kind::Club, 2),
-            Form::Chain => (Kind::ChainHead, Kind::Bell, BELLS),
-        };
-        let props: &[&str] = match (form, level) {
-            (Form::Matron, TRENCH) if build.is_none() => &["lantern"],
-            (Form::Matron, _) => &[],
-            _ if build.is_some() => build.map_or(&[], |b| b.body),
-            (Form::Chain, _) => &["chainlight"],
-            (Form::Wheel, JUNGLE) => &["sunmaw", "stinger"],
-            (Form::Wheel, _) => &["lotus", "stinger"],
-            (Form::Lidded, SWAMP) => &["palecap", "lid", "lid"],
-            (Form::Lidded, _) => &["frostbloom", "lid_frost", "lid_frost"],
-            (Form::Striker, DESERT) => &["oldbones", "boneclaw", "boneclaw", "bonecrown", "bonearm", "bonearm"],
-            (Form::Striker, _) => &["heart", "club", "club"],
-        };
+        let (mother, boss, about) = build.names;
+        let form = if m.guardian { Form::Matron } else { build.form };
+        let (core, outer, count) = form.parts(level);
+        let props = if m.guardian { build.extra } else { build.body };
         let away = Transform::from_xyz(0.0, 40.0, 0.0);
         // Boss kinds differ in health, so each region evens out its own.
-        let grit = m.grit * if m.guardian { 1.0 } else if world == World::Living { BOSS_HP[level] } else { MACHINE_HP[level] };
+        let grit = m.grit * if m.guardian { 1.0 } else { build.hp };
         let (mut hp0, mut core_hp) = (0.0, 0.0);
         let mut piece = |kind: Kind, index: usize, is_core: bool, commands: &mut Commands| -> Entity {
             let e = run.enemy(kind, grit);
@@ -455,16 +401,11 @@ fn spawn(mut commands: Commands, rendered: Option<Res<Rendered>>, mut run: ResMu
             if is_core {
                 core_hp = e.max;
             }
-            let model = match (kind, level) {
-                (Kind::Matron, _) if build.is_some() => WARDENS[level],
-                (Kind::Matron, _) => MATRONS[level],
-                (Kind::Bud, _) => world.body(kind),
-                _ if build.is_some() => build.map_or("", |b| if is_core { b.core } else { b.outer }),
-                (Kind::MawCore, REEF) => "lotuscore",
-                (Kind::CapCore, RIDGE) => "frostcore",
-                (Kind::HeartCore, DESERT) => "bonecore",
-                (Kind::Club, DESERT) => "bonewrist",
-                _ => kind.stats().model,
+            let model = match kind {
+                Kind::Matron => build.guardian,
+                Kind::Bud => world.bud(),
+                _ if is_core => build.core,
+                _ => build.outer,
             };
             commands.spawn((LevelThing, e, Piece { index, core: is_core }, Appearance::Model(model), away)).id()
         };
@@ -476,7 +417,7 @@ fn spawn(mut commands: Commands, rendered: Option<Res<Rendered>>, mut run: ResMu
             for (i, p) in props.iter().enumerate() {
                 parts.push(commands.spawn((LevelThing, Prop(i), Appearance::Model(p), away)).id());
             }
-            let arms = &arms(world)[level];
+            let arms = &build.arms;
             let (n, links) = if m.guardian { arms.guardian } else { arms.boss };
             for arm in 0..n {
                 for k in 0..links {
@@ -509,22 +450,16 @@ fn spawn(mut commands: Commands, rendered: Option<Res<Rendered>>, mut run: ResMu
     }
 }
 
-const MATRONS: [&str; REGIONS] = ["matron_jungle", "matron_swamp", "matron_water", "matron_desert", "matron_mountain", "matron_trench", "matron_lava"];
 const LAMPS: [Color; REGIONS] = [
     Color::srgb(1.0, 0.72, 0.30), Color::srgb(0.55, 0.65, 1.0), Color::srgb(0.45, 0.80, 1.0),
     Color::srgb(1.0, 0.55, 0.30), Color::srgb(0.70, 0.88, 1.0), Color::srgb(0.62, 0.95, 0.80), Color::srgb(1.0, 0.35, 0.22),
 ];
 
-const WARDENS: [&str; 6] = ["warden_skin", "warden_mains", "warden_cradle", "warden_works", "warden_mind", "warden_engine"];
-
 /// The light it gives off.
 pub fn lamp_color(world: World, level: usize) -> Color {
+    let level = world.region(level).slot;
     if world == World::Living { LAMPS[level] } else { Color::LinearRgba(world::accent(level)) }
 }
-
-/// Evens out boss health from region to region on top of the general growth.
-const BOSS_HP: [f32; REGIONS] = [1.0, 0.72, 1.25, 0.85, 1.05, 0.95, 0.90];
-const MACHINE_HP: [f32; 6] = [0.46, 1.05, 0.73, 1.46, 1.05, 1.0];
 
 fn buds(level: usize) -> usize {
     (3 + level / 2).min(5)
@@ -802,7 +737,7 @@ fn unleash(commands: &mut Commands, run: &mut Run, g: Great, b: &mut Boss, ship:
         }
         Great::Lunge => b.lunge = Some((0.0, ship.x)),
         Great::Noose => {
-            let (ammo, lights) = (Kind::ChainHead.ammo(TRENCH).unwrap_or(Ammo::Hoop), noose(roll));
+            let (ammo, lights) = (BossId::LongChain.shot(), noose(roll));
             for (i, angle) in lights.iter().enumerate() {
                 let wait = i as f32 / lights.len() as f32 * 0.8 * NOOSE_TELL;
                 commands.spawn((
@@ -828,7 +763,7 @@ fn unleash(commands: &mut Commands, run: &mut Run, g: Great, b: &mut Boss, ship:
         Great::Surge => {
             commands.spawn((LevelThing, Surge { left: if mad { 4 } else { 3 }, next: 0.6, gap: world::next_height(ship.y.clamp(-9.0, 1.0), roll), side: if ship.x > 0.0 { -1.0 } else { 1.0 } }));
         }
-        Great::Brood => play::brood(commands, run, Kind::Dart, if mad { 7 } else { 5 }, b.pos.x),
+        Great::Brood => play::brood(commands, run, LANCET, if mad { 7 } else { 5 }, b.pos.x),
         Great::Lattice => {
             for set in 0..if mad { 3 } else { 2 } {
                 for (from, angle) in world::lattice(ship, (set % 2 == 0) == (roll < 0.5)) {
@@ -908,7 +843,7 @@ fn hazards(
     mut sfx: MessageWriter<Sfx>,
 ) {
     let dt = clock.dt;
-    let own = boss.single().map_or(Ammo::Spore, Boss::ammo);
+    let own = boss.single().map_or_else(|_| run.world().region(run.level).boss.shot(), Boss::ammo);
     for (e, mut t) in &mut tides {
         t.next -= dt;
         if t.left == 0 || boss.is_empty() {
@@ -1105,7 +1040,7 @@ fn reach(
     let deep = if guardian { 0.0 } else { -13.5 * (1.0 - arrive) };
     // Arms unfold last.
     let grown = if guardian { 1.0 } else { 0.25 + 0.75 * smooth((b.age - 1.4) / 2.6) };
-    let arms = &arms(b.world)[b.level];
+    let arms = &b.world.region(b.level).boss.definition().arms;
     let (n, count) = if guardian { arms.guardian } else { arms.boss };
     let bones = if b.bones() { spine(b.pos, big, deep, grown, count, t) } else { vec![] };
     // The stem of the Long Chain, and in between the places its threads hang from.
@@ -1272,7 +1207,7 @@ mod tests {
     #[test]
     fn arms_stay_below_the_fight() {
         // Old Bones, the rings and the body of the Long Chain have ways of their own.
-        let bent = ARMS.iter().chain(&HARNESS).filter(|a| !matches!(a.style, Style::Bones | Style::Petals));
+        let bent = World::ALL.into_iter().flat_map(World::route).map(|r| &r.boss.definition().arms).filter(|a| !matches!(a.style, Style::Bones | Style::Petals));
         for Arms { style, link, guardian, boss, .. } in bent {
             for (guardian, (arms, links)) in [(true, *guardian), (false, *boss)] {
                 if *style == Style::Stem && !guardian {

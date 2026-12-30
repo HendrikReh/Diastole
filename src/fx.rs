@@ -269,7 +269,7 @@ struct Brush<'a, 'w, 's> {
     flares: usize,
     lamps: usize,
     own: bool,
-    /// Whose land lies below, and in which region.
+    /// World and palette slot for the land below.
     place: (World, usize),
     ship: Seed,
 }
@@ -508,9 +508,10 @@ fn explode(mut commands: Commands, art: Res<Art>, theme: Res<Theme>, run: Option
     let left = |max: usize, now: usize| max.saturating_sub(now);
     let Theme(world, region) = *theme;
     let land = burst::land(world, region);
+    let slot = world.region(region).slot;
     let mut brush = Brush {
         commands: &mut commands, art: &art, decks: &mut decks, bits: left(MAX_BITS, bits.iter().count()), flares: left(MAX_FLARES, flares.iter().count()),
-        lamps: left(MAX_LAMPS, lamps.iter().count()), own: false, place: (world, region),
+        lamps: left(MAX_LAMPS, lamps.iter().count()), own: false, place: (world, slot),
         ship: run.map_or(Seed::default(), |r| r.seed()),
     };
     for b in booms.read() {
@@ -520,7 +521,7 @@ fn explode(mut commands: Commands, art: Res<Art>, theme: Res<Theme>, run: Option
             Glow::Ruby => Tint::Blood,
             Glow::Moon => Tint::Moon,
             Glow::Violet => Tint::Violet,
-            Glow::Signal => Tint::Signal(region as u8),
+            Glow::Signal => Tint::Signal(slot as u8),
         });
         match b.what {
             What::Land => brush.burst(at, b.size, land, true),

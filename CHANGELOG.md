@@ -7,6 +7,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Added
 
+- Contributors can check all thirteen regions against the [content catalogue](src/catalogue.rs), including generated models, textures, recordings and old save codes. A [worked example](docs/testing.md#content-catalogue) adds a bionic enemy variant in a disposable copy.
+- Flight recordings now identify the starting region by land key. Play older recordings with the build that made them. Player save formats are unchanged.
 - Contributors can compare the current clock with a bounded 60 Hz prototype in tests, check campaigns with several pilots and collect timing reports locally. The flight clock is unchanged.
 - Developers can choose a flight seed, record a headless campaign and replay it with the same build. A mismatch reports the first affected checkpoint.
 - `--headless` flies one campaign without a window, graphics or sound. It prints the results without reading or writing player files.

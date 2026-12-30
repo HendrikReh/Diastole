@@ -6,7 +6,7 @@ use bevy::{
     math::{Vec2, vec2},
 };
 
-use crate::design::{Ammo, HALF_H, HALF_W, Kind, Level, REGIONS, TRENCH, levels, parse_level};
+use crate::design::{Ammo, HALF_H, HALF_W, Kind, Level, parse_level};
 
 /// Where a flight takes place. The player chooses on the title screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
@@ -63,19 +63,6 @@ const BIONIC: Words = Words {
     scores: "Even here one tree still counts in rings.",
 };
 
-const LEVELS: [&str; 6] = [
-    include_str!("../assets/levels/bionic/1_skin.txt"),
-    include_str!("../assets/levels/bionic/2_mains.txt"),
-    include_str!("../assets/levels/bionic/3_cradles.txt"),
-    include_str!("../assets/levels/bionic/4_works.txt"),
-    include_str!("../assets/levels/bionic/5_mind.txt"),
-    include_str!("../assets/levels/bionic/6_engine.txt"),
-];
-
-/// Endings of the names of models that every region has its own of.
-const LIVING_LANDS: [&str; REGIONS] = ["jungle", "swamp", "water", "desert", "mountain", "trench", "lava"];
-pub const BIONIC_LANDS: [&str; 6] = ["skin", "mains", "cradle", "works", "mind", "engine"];
-
 impl World {
     pub const ALL: [World; 2] = [World::Living, World::Bionic];
 
@@ -103,31 +90,19 @@ impl World {
     }
 
     pub fn levels(self) -> Vec<Level> {
-        match self {
-            World::Living => levels(),
-            World::Bionic => LEVELS.iter().map(|s| parse_level(s).expect("built-in levels are covered by tests")).collect(),
-        }
+        self.route().iter().map(|r| parse_level(r.text).expect("built-in levels are covered by tests")).collect()
     }
 
-    /// How many regions there are to fly over.
     pub fn regions(self) -> usize {
-        match self {
-            World::Living => LIVING_LANDS.len(),
-            World::Bionic => BIONIC_LANDS.len(),
-        }
+        self.route().len()
     }
 
-    /// No daylight gets there. The ship, its shield and its shots have to light the way.
     pub fn dark(self, region: usize) -> bool {
-        self == World::Living && region == TRENCH
+        self.region(region).id == crate::catalogue::RegionId::Trench
     }
 
-    /// What a region is called in the names of its models.
     pub fn land(self, region: usize) -> &'static str {
-        match self {
-            World::Living => LIVING_LANDS[region.min(LIVING_LANDS.len() - 1)],
-            World::Bionic => BIONIC_LANDS[region.min(BIONIC_LANDS.len() - 1)],
-        }
+        self.region(region).key
     }
 
     pub fn logo(self) -> &'static str {
@@ -137,22 +112,16 @@ impl World {
         }
     }
 
-    /// The body of an enemy that comes in every region. Guns, guardians and bosses have one for each.
-    pub fn body(self, kind: Kind) -> &'static str {
-        if self == World::Living {
-            return kind.stats().model;
-        }
-        match kind {
-            Kind::Spore => "mite",
-            Kind::Moth => "wiremoth",
-            Kind::Dangler => "suture",
-            Kind::Dart => "lancet",
-            Kind::Puffball => "node",
-            Kind::Gourd => "hauler",
-            Kind::Bloom => "emitter",
-            Kind::Bud => "satellite",
-            _ => kind.stats().model,
-        }
+    pub fn flier(self, flier: crate::design::Flier) -> &'static str {
+        if self == World::Bionic { flier.machine } else { flier.kind.stats().model }
+    }
+
+    pub fn turret(self) -> &'static str {
+        if self == World::Bionic { "emitter" } else { Kind::Bloom.stats().model }
+    }
+
+    pub fn bud(self) -> &'static str {
+        if self == World::Bionic { "satellite" } else { Kind::Bud.stats().model }
     }
 
     /// What blocks the way for a while: the plug that hides nectar, and the valve that opens with the beat.
@@ -184,21 +153,19 @@ impl World {
 
     /// What it throws in a region. Every kind has its own, so that a shot tells where it came from.
     pub fn ammo(self, kind: Kind, region: usize) -> Option<Ammo> {
-        if self == World::Living {
-            return kind.ammo(region);
-        }
-        let region = region.min(5);
+        let r = self.route().get(region)?;
+        let pair = |living, bionic| if self == World::Living { living } else { bionic };
         Some(match kind {
-            Kind::Moth => Ammo::Filing,
-            Kind::Dangler => Ammo::Stitch,
-            Kind::Puffball => Ammo::Pulse,
-            Kind::Gourd => Ammo::Slug,
-            Kind::Bloom => Ammo::Arc,
-            Kind::Spitter => [Ammo::Rivet, Ammo::Coolant, Ammo::Larva, Ammo::Slag, Ammo::Glyph, Ammo::Tooth][region],
-            Kind::Matron => Ammo::Lens(region),
-            Kind::Bud => Ammo::Mote,
-            Kind::MawCore | Kind::Sac | Kind::CapCore | Kind::Puff | Kind::HeartCore | Kind::Club => [Ammo::Glance, Ammo::Dose, Ammo::Clamp, Ammo::Cog, Ammo::Word, Ammo::Tick][region],
-            Kind::Spore | Kind::Dart | Kind::Lure | Kind::Bell | Kind::ChainHead => return None,
+            Kind::Moth => pair(Ammo::Scale, Ammo::Filing),
+            Kind::Dangler => pair(Ammo::Drop, Ammo::Stitch),
+            Kind::Puffball => pair(Ammo::Spore, Ammo::Pulse),
+            Kind::Gourd => pair(Ammo::Pip, Ammo::Slug),
+            Kind::Bloom => pair(Ammo::Petal, Ammo::Arc),
+            Kind::Spitter => r.shot,
+            Kind::Matron => pair(Ammo::Stamen(r.slot), Ammo::Lens(r.slot)),
+            Kind::Bud => pair(Ammo::Bud, Ammo::Mote),
+            Kind::MawCore | Kind::Sac | Kind::CapCore | Kind::Puff | Kind::HeartCore | Kind::Club | Kind::ChainHead | Kind::Bell => r.boss.shot(),
+            Kind::Spore | Kind::Dart | Kind::Lure => return None,
         })
     }
 

@@ -123,20 +123,7 @@ pub fn plugin(app: &mut App) {
 
 /// The name of its picture.
 pub fn picture(item: Item) -> &'static str {
-    match item {
-        Item::Thorns => "thorns",
-        Item::Spines => "spines",
-        Item::Backthorn => "backthorn",
-        Item::Hornets => "hornets",
-        Item::Lance => "lance",
-        Item::Burrs => "burrs",
-        Item::Bomb => "bomb",
-        Item::Husk => "husk",
-        Item::Sap => "sap",
-        Item::Breath => "breath",
-        Item::Repair => "repair",
-        Item::Life => "life",
-    }
+    item.key()
 }
 
 /// Where the cursor goes: over the cards, and down to the way out below them.

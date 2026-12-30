@@ -19,7 +19,7 @@ use crate::{
     boss::{self, SpawnBoss},
     burst,
     controls::Controls,
-    design::{HALF_H, ITEMS, Loadout, REGIONS, TRENCH, head_start},
+    design::{HALF_H, ITEMS, Loadout, REGIONS, head_start},
     fx::{Boom, What},
     play::{NUMERALS, Run},
     progress::Progress,
@@ -55,25 +55,6 @@ const FLY: usize = 100;
 const OTHER: usize = 101;
 const BACK: usize = 102;
 const DIGITS: [KeyCode; REGIONS] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7];
-
-/// What each region is like, in a sentence.
-const LIVING: [&str; REGIONS] = [
-    "Ferns and lianas above a floor nobody has seen.",
-    "Black water, and round pads that are older than the trees.",
-    "Coral as far as you can see. The world breathes here.",
-    "Whatever lived here was large. Some of it still moves.",
-    "Snow on the walls and clouds right below you.",
-    "No daylight has ever come down here. Bring your own.",
-    "The crust is thin. The heart is close.",
-];
-const BIONIC: [&str; 6] = [
-    "Plates as far as you can see. The skin between them still feels.",
-    "Pipes as wide as rivers, and all of them carry the same red.",
-    "Rows of glass. Everything in them is asleep.",
-    "What does not fit is melted down here, day and night.",
-    "It thinks with everybody who came before you. Fly quietly.",
-    "Every beat in this world is made here. You can end that.",
-];
 
 #[derive(Resource, Default)]
 struct Chart {
@@ -163,10 +144,7 @@ pub fn home(run: &Run) -> Screen {
 }
 
 pub fn about(world: World, region: usize) -> &'static str {
-    match world {
-        World::Living => LIVING[region],
-        World::Bionic => BIONIC[region],
-    }
+    world.region(region).about
 }
 
 /// From 0 to 1, a little too far, and back.
@@ -421,11 +399,11 @@ fn behind(
             *run = Run::in_world(want.0, want.1);
             old.iter().for_each(|e| commands.entity(e).despawn());
             // The Long Chain swims a figure of eight, and all others stay where they are.
-            let size = if want == Theme(World::Living, TRENCH) { 0.58 } else { 0.84 };
+            let size = if want.0.dark(want.1) { 0.58 } else { 0.84 };
             let home = vec3(10.4, 4.2, -5.4) - Vec3::Y * 6.4 * size;
             let stand = commands.spawn((Scenery, Stand { age: 0.0, home }, Transform::from_translation(home).with_scale(Vec3::splat(size)), Visibility::default())).id();
             boss.write(SpawnBoss { guardian: false, level: want.1, grit: 1.0, show: Some(stand) });
-            say.write(Say::region(want.1));
+            say.write(Say::region(want.0.region(want.1)));
         }
     } else {
         chart.veil = (was - time.delta_secs() / DAWN).max(0.0);
@@ -448,9 +426,10 @@ fn hang(mut commands: Commands, art: Res<Art>, nodes: Query<(Entity, &Name), (Wi
     for (e, name) in &nodes {
         let Some(region) = hook(name) else { continue };
         let Some(world) = above.iter_ancestors(e).find_map(|a| branches.get(a).ok()).map(|b| b.world) else { continue };
+        let Some(entry) = world.route().get(region) else { continue };
         let soft = soft.get_or_insert_with(|| (images.add(glare()), meshes.add(Rectangle::new(2.0, 2.0)), meshes.add(Rectangle::new(2.0 * HALF * SHAPE, 2.0 * HALF)))).clone();
         let hue = boss::lamp_color(world, region);
-        let picture = Some(art.picture(&format!("drop_{}", world.land(region))));
+        let picture = Some(art.picture(entry.drop));
         let plain = StandardMaterial { unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Blend, ..default() };
         // The same picture twice: a hard one that the lens can focus on, and a soft one for its edge.
         let paint = [AlphaMode::Mask(0.9), AlphaMode::Blend].map(|alpha_mode| mats.add(StandardMaterial { base_color_texture: picture.clone(), alpha_mode, ..plain.clone() }));
@@ -581,7 +560,7 @@ fn show(mut commands: Commands, art: Res<Art>, gate: Gate, pads: Query<&Gamepad>
         return;
     }
     let (world, at) = (gate.settings.world, chart.at);
-    let (guardian, boss, _) = boss::cast(world)[at];
+    let (guardian, boss, _) = boss::cast(world, at);
     let named = |key: &'static str, button| if fingers.on && pads.is_empty() { "" } else if pads.is_empty() { key } else { bindings::button_name(button, bindings::sony(pads.iter())) };
 
     commands.spawn((Panel, Node { position_type: PositionType::Absolute, left: percent(4.2), top: percent(7.0), width: percent(46), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, ..default() })).with_children(|p| {
@@ -735,14 +714,10 @@ mod tests {
         assert_eq!(home(&Run::start(&opts, &Settings::default(), &Progress::default(), None)), Screen::Title);
     }
 
-    /// The branches are made in Blender. If one has too few places, a region cannot be seen.
     #[test]
-    fn every_region_has_a_place_to_hang() {
-        for (world, model) in [(World::Living, "bough"), (World::Bionic, "gantry")] {
-            let file = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/models/{model}.glb"))).unwrap();
-            let has = |i: usize| file.windows(7).any(|w| w == format!("\"hook_{i}").as_bytes());
-            assert!((0..world.regions()).all(has) && !has(world.regions()), "{model}");
-            assert!((0..world.regions()).all(|i| !about(world, i).is_empty() && !boss::cast(world)[i].1.is_empty()));
+    fn hooks_and_captions() {
+        for world in World::ALL {
+            assert!((0..world.regions()).all(|i| !about(world, i).is_empty() && !boss::cast(world, i).1.is_empty()));
         }
         assert_eq!((hook("hook_3"), hook("hook_x"), hook("body")), (Some(3), None, None));
     }

@@ -3,6 +3,7 @@
 use bevy::math::{Vec3, vec3};
 
 use crate::{
+    catalogue::RegionId,
     design::{Item, Nature},
     world::World,
 };
@@ -88,14 +89,20 @@ impl Seed {
         if self == Seed::Burr { 18.0 } else { 0.0 }
     }
 
-    /// The region whose boss has to fall before it grows, counted from 1. It does not matter in which world.
-    pub fn needs(self) -> usize {
-        match self {
-            Seed::Samara => 0,
-            Seed::Dandelion => 1,
-            Seed::Burr => 3,
-            Seed::Coconut => 5,
-        }
+    /// Either world's corresponding boss can grow a ship.
+    pub fn unlock(self, world: World) -> Option<RegionId> {
+        use RegionId::*;
+        let (living, bionic) = match self {
+            Seed::Samara => return None,
+            Seed::Dandelion => (Canopy, Skin),
+            Seed::Burr => (Reef, Cradles),
+            Seed::Coconut => (Ridge, Mind),
+        };
+        Some(if world == World::Living { living } else { bionic })
+    }
+
+    pub fn needs(self, world: World) -> usize {
+        self.unlock(world).map_or(0, |id| world.route().iter().position(|r| r.id == id).expect("ship unlock in catalogue") + 1)
     }
 
     /// The hull, and in the bionic world the one of which the Unison took half.
@@ -159,9 +166,9 @@ mod tests {
 
     #[test]
     fn ships_grow_one_after_the_other() {
-        assert!(Seed::default().needs() == 0 && SEEDS.windows(2).all(|s| s[0].needs() < s[1].needs()));
+        assert!(Seed::default().needs(World::Living) == 0 && SEEDS.windows(2).all(|s| s[0].needs(World::Living) < s[1].needs(World::Living)));
         // Both worlds are long enough for all of them.
-        assert!(World::ALL.iter().all(|w| SEEDS.iter().all(|s| s.needs() < w.regions())));
+        assert!(World::ALL.iter().all(|w| SEEDS.iter().all(|s| s.needs(*w) < w.regions())));
     }
 
     #[test]

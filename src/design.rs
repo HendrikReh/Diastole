@@ -19,15 +19,14 @@ pub const SLOW: f32 = 0.35;
 
 // --- regions ---------------------------------------------------------------
 
-/// The regions in the order they are flown. What belongs to one of them asks by name, so that another can be put in between.
-pub const JUNGLE: usize = 0;
+/// Historical Living slots in the projectile and effect sets.
 pub const SWAMP: usize = 1;
-pub const REEF: usize = 2;
 pub const DESERT: usize = 3;
+#[cfg(test)]
 pub const RIDGE: usize = 4;
 pub const TRENCH: usize = 5;
 pub const LAVA: usize = 6;
-pub const REGIONS: usize = LAVA + 1;
+pub const REGIONS: usize = crate::catalogue::LIVING.len();
 
 // --- enemies ---------------------------------------------------------------
 
@@ -66,6 +65,30 @@ pub struct Stats {
 }
 
 impl Kind {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Spore => "spore",
+            Self::Moth => "moth",
+            Self::Dangler => "dangler",
+            Self::Dart => "dart",
+            Self::Puffball => "puffball",
+            Self::Gourd => "gourd",
+            Self::Bloom => "bloom",
+            Self::Spitter => "spitter",
+            Self::Matron => "matron",
+            Self::Bud => "bud",
+            Self::Sac => "sac",
+            Self::MawCore => "mawcore",
+            Self::CapCore => "capcore",
+            Self::Puff => "puff",
+            Self::Club => "club",
+            Self::HeartCore => "heartcore",
+            Self::Lure => "lure",
+            Self::Bell => "bell",
+            Self::ChainHead => "chainhead",
+        }
+    }
+
     pub fn stats(self) -> Stats {
         let s = |model, hp, radius, score, cash, contact| Stats { model, hp, radius, score, cash, contact };
         match self {
@@ -107,48 +130,32 @@ impl Kind {
         }
     }
 
-    /// What it throws in a region. Every kind has its own, so that a shot tells where it came from.
-    pub fn ammo(self, region: usize) -> Option<Ammo> {
-        let region = region.min(REGIONS - 1);
-        Some(match self {
-            Kind::Moth => Ammo::Scale,
-            Kind::Dangler => Ammo::Drop,
-            Kind::Puffball => Ammo::Spore,
-            Kind::Gourd => Ammo::Pip,
-            Kind::Bloom => Ammo::Petal,
-            Kind::Spitter => [Ammo::Thorn, Ammo::Toadstool, Ammo::Jelly, Ammo::Fang, Ammo::Icicle, Ammo::Fry, Ammo::Cinder][region],
-            Kind::Matron => Ammo::Stamen(region),
-            Kind::Bud => Ammo::Bud,
-            Kind::MawCore | Kind::Sac => if region == JUNGLE { Ammo::Trap } else { Ammo::Pearl },
-            Kind::CapCore | Kind::Puff => if region == SWAMP { Ammo::Gill } else { Ammo::Frost },
-            Kind::HeartCore | Kind::Club => if region == DESERT { Ammo::Bone } else { Ammo::Clot },
-            Kind::ChainHead | Kind::Bell => Ammo::Hoop,
-            Kind::Spore | Kind::Dart | Kind::Lure => return None,
-        })
-    }
-
     /// Grows on an obstacle. Shots that strike the block hurt what grows on it.
     pub fn rooted(self) -> bool {
         matches!(self, Kind::Bloom | Kind::Spitter)
     }
+}
 
-    fn parse(s: &str) -> Option<Kind> {
-        Some(match s {
-            "spore" => Kind::Spore,
-            "moth" => Kind::Moth,
-            "dangler" => Kind::Dangler,
-            "dart" => Kind::Dart,
-            "puffball" => Kind::Puffball,
-            "gourd" => Kind::Gourd,
-            // The same behaviour in the bionic world, under the names it has there.
-            "mite" => Kind::Spore,
-            "wiremoth" => Kind::Moth,
-            "suture" => Kind::Dangler,
-            "lancet" => Kind::Dart,
-            "node" => Kind::Puffball,
-            "hauler" => Kind::Gourd,
-            _ => return None,
-        })
+/// A bionic wave can have its own model and share the behaviour of an existing enemy.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Flier {
+    pub kind: Kind,
+    pub machine: &'static str,
+}
+
+pub const LANCET: Flier = Flier { kind: Kind::Dart, machine: "lancet" };
+pub const FLIERS: &[Flier] = &[
+    Flier { kind: Kind::Spore, machine: "mite" },
+    Flier { kind: Kind::Moth, machine: "wiremoth" },
+    Flier { kind: Kind::Dangler, machine: "suture" },
+    LANCET,
+    Flier { kind: Kind::Puffball, machine: "node" },
+    Flier { kind: Kind::Gourd, machine: "hauler" },
+];
+
+impl Flier {
+    fn parse(key: &str) -> Option<Self> {
+        FLIERS.iter().copied().find(|f| f.machine == key || f.kind.key() == key)
     }
 }
 
@@ -420,7 +427,7 @@ pub fn smooth(t: f32) -> f32 {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Cue {
-    Wave { kind: Kind, path: Path, count: u32, x: f32 },
+    Wave { flier: Flier, path: Path, count: u32, x: f32 },
     /// Mid-level guardian: scrolling holds until it falls.
     Guardian,
     Shop,
@@ -514,7 +521,7 @@ pub fn parse_level(src: &str) -> Result<Level, String> {
                 ["shop"] => Cue::Shop,
                 ["boss"] => Cue::Boss,
                 [kind, path, count, x] => Cue::Wave {
-                    kind: Kind::parse(kind).ok_or_else(|| err("unknown enemy"))?,
+                    flier: Flier::parse(kind).ok_or_else(|| err("unknown enemy"))?,
                     path: Path::parse(path).ok_or_else(|| err("unknown path"))?,
                     count: count.parse().map_err(|_| err("bad count"))?,
                     x: x.parse().map_err(|_| err("bad column"))?,
@@ -527,21 +534,6 @@ pub fn parse_level(src: &str) -> Result<Level, String> {
     Ok(level)
 }
 
-pub fn levels() -> Vec<Level> {
-    [
-        include_str!("../assets/levels/1_jungle.txt"),
-        include_str!("../assets/levels/2_swamp.txt"),
-        include_str!("../assets/levels/3_water.txt"),
-        include_str!("../assets/levels/4_desert.txt"),
-        include_str!("../assets/levels/5_mountains.txt"),
-        include_str!("../assets/levels/6_trench.txt"),
-        include_str!("../assets/levels/7_lava.txt"),
-    ]
-    .iter()
-    .map(|s| parse_level(s).expect("built-in levels are covered by tests"))
-    .collect()
-}
-
 /// What the shop warns about: distinct enemies up to the next shop or boss,
 /// and whether any of them attack from behind.
 pub fn forecast(rows: &[Row]) -> (Vec<Kind>, bool) {
@@ -549,7 +541,8 @@ pub fn forecast(rows: &[Row]) -> (Vec<Kind>, bool) {
     for row in rows {
         for cue in &row.cues {
             match *cue {
-                Cue::Wave { kind, path, .. } => {
+                Cue::Wave { flier, path, .. } => {
+                    let kind = flier.kind;
                     rear |= path == Path::Rise;
                     if !kinds.contains(&kind) {
                         kinds.push(kind);
@@ -866,6 +859,23 @@ pub fn laser_dps(level: u8) -> f32 {
 }
 
 impl Item {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Thorns => "thorns",
+            Self::Spines => "spines",
+            Self::Backthorn => "backthorn",
+            Self::Hornets => "hornets",
+            Self::Lance => "lance",
+            Self::Burrs => "burrs",
+            Self::Sap => "sap",
+            Self::Breath => "breath",
+            Self::Husk => "husk",
+            Self::Bomb => "bomb",
+            Self::Repair => "repair",
+            Self::Life => "life",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Item::Thorns => "Thorns",
@@ -1478,18 +1488,14 @@ mod tests {
     fn every_enemy_throws_something_of_its_own() {
         use std::collections::HashMap;
         // Parts of one boss share what they throw. Everything else must be told apart.
-        let shooters = |big: &[Kind], region: usize| {
-            let big = big[region];
+        let shooters = |big| {
             [Kind::Moth, Kind::Dangler, Kind::Puffball, Kind::Gourd, Kind::Bloom, Kind::Spitter, Kind::Matron, Kind::Bud, big]
         };
         let mut seen: HashMap<&str, (World, Kind, usize)> = HashMap::new();
         for world in World::ALL {
-            // The Long Chain has nobody like it in the bionic world.
-            let mut big = vec![Kind::MawCore, Kind::CapCore, Kind::MawCore, Kind::HeartCore, Kind::CapCore, Kind::ChainHead, Kind::HeartCore];
-            big.retain(|k| world == World::Living || *k != Kind::ChainHead);
             let last = world.regions() - 1;
             for region in 0..=last {
-                for kind in shooters(&big, region) {
+                for kind in shooters(world.region(region).boss.core_kind()) {
                     let ammo = world.ammo(kind, region).unwrap_or_else(|| panic!("{kind:?} throws nothing"));
                     assert!(if world == World::Living { Ammo::MODELS.contains(&ammo.model()) } else { Ammo::MACHINES.contains(&ammo.model()) });
                     // The common ones come in every region, and stay the same.
@@ -1555,7 +1561,7 @@ mod tests {
         assert_eq!((lure(0.0), lure(LURE_REST)), ((0.0, 0.0), (0.0, 0.0)));
         assert!(lure(LURE_TELL * 0.99).0 > 0.99 && lure(LURE_TELL + LURE_SNAP / LURE_SPEED).1 > LURE_SNAP * 0.99);
         assert!((0..200).all(|i| (lure(i as f32 * 0.01).1 - lure((i + 1) as f32 * 0.01).1).abs() < 0.2), "it jumps");
-        for (region, level) in levels().iter().enumerate() {
+        for (region, level) in World::Living.levels().iter().enumerate() {
             let lures = level.rows.iter().flat_map(|r| r.cells).filter(|c| *c == Cell::Lure).count();
             assert!(if World::Living.dark(region) { lures >= 12 } else { lures == 0 }, "{}: {lures} lures", level.title);
             for (i, row) in level.rows.iter().enumerate().filter(|(_, r)| r.cells.contains(&Cell::Lure)) {
@@ -1715,7 +1721,7 @@ mod tests {
     #[test]
     fn three_new_gifts_after_every_boss() {
         let mut have = vec![];
-        for region in 1..levels().len() {
+        for region in 1..World::Living.regions() {
             let offer = Gift::offer(&have, |n| (region * 7) % n);
             assert_eq!(offer.len(), OFFER, "after region {region}");
             for (i, g) in offer.iter().enumerate() {

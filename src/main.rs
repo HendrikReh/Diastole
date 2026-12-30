@@ -7,6 +7,7 @@ mod audio;
 mod bindings;
 mod boss;
 mod burst;
+mod catalogue;
 mod controls;
 mod design;
 mod ending;

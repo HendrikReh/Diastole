@@ -12,7 +12,6 @@ use crate::{
     audio::Sfx,
     bindings::{self, Bind},
     controls::Controls,
-    design::REGIONS,
     play::Run,
     progress::finished_by,
     scene::{Painter, Stage},
@@ -29,16 +28,8 @@ const PLACES: usize = 10;
 const LONGEST: usize = 10;
 /// What a controller can choose from, a step up or down at a time.
 const WHEEL: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. ";
-/// How the file calls the regions, in the order they are flown. The numbers are those from when there were six of them:
-/// one that was added later gets the next free number, so that old flights stay where they ended.
-const PLACE: [u8; REGIONS] = [1, 2, 3, 4, 5, 8, 6];
-/// The same for the bionic world.
-const MACHINE_PLACE: [u8; 6] = [1, 2, 3, 4, 5, 6];
-/// The same for a flight that freed the heart.
+/// Historical score code for a completed campaign. No region may use it.
 pub const FREED: u8 = 7;
-pub fn numbers(world: World) -> &'static [u8] {
-    if world == World::Living { &PLACE } else { &MACHINE_PLACE }
-}
 
 /// Each world keeps its own table.
 fn file(world: World) -> Save {
@@ -90,7 +81,7 @@ const ONCE: [u32; PLACES] = [200_000, 150_000, 110_000, 80_000, 55_000, 38_000, 
 pub struct Entry {
     pub name: String,
     pub score: u32,
-    /// How far the flight went, as in [`PLACE`].
+    /// How far the flight went, by historical score code.
     region: u8,
     /// Game speed in percent. Zero is outside the selectable range and denotes a mixed flight.
     speed: u8,
@@ -206,7 +197,7 @@ fn parse(text: &str) -> Option<Vec<Entry>> {
         let elder = ELDERS.iter().zip(ONCE).find(|(e, once)| e.0 == name && (score == e.1 || score == *once)).map(|(e, _)| e.1);
         let old = !signs.contains(TODAY) && elder.is_none();
         let ship = SEEDS[1..].iter().find(|s| signs.contains(sign(**s))).copied().unwrap_or_default();
-        Some(Entry { name, score: elder.unwrap_or(score), region: if PLACE.contains(&region) { region } else { region.clamp(1, FREED) }, speed, ship, old })
+        Some(Entry { name, score: elder.unwrap_or(score), region: if World::ALL.into_iter().any(|world| world.by_place(region).is_some()) { region } else { region.clamp(1, FREED) }, speed, ship, old })
     };
     let mut table: Vec<Entry> = text.lines().filter_map(line).collect();
     table.sort_by_key(|e| std::cmp::Reverse(e.score));
@@ -433,7 +424,7 @@ fn show(mut commands: Commands, mut scores: ResMut<Scores>, pads: Query<&Gamepad
                         n.spawn((Blink, text("_", size, TEAL, 0.0)));
                     }
                 });
-                let far = numbers(scores.world).iter().position(|p| *p == e.region).and_then(|i| titles.get(i)).map_or(scores.world.words().freed, |t| t);
+                let far = scores.world.route().iter().position(|r| r.place == e.region).and_then(|i| titles.get(i)).map_or(scores.world.words().freed, |t| t);
                 r.spawn((text(far, 13.0, if e.region == FREED { TEAL } else { DIM }, 2.0), Node { flex_grow: 1.0, flex_basis: px(0), ..default() }));
                 if e.old {
                     r.spawn(text("OLD RULES", 12.0, DIM, 1.0));
@@ -491,8 +482,11 @@ type Flight = (u32, u8, u8, Seed);
 
 fn flight(run: &Run, won: bool) -> Flight {
     let (low, high) = run.speed_range();
-    (run.score, if won { FREED } else { numbers(run.world())[run.level] }, if low == high { low } else { 0 }, run.seed())
+    (run.score, if won { FREED } else { run.world().region(run.level).place }, if low == high { low } else { 0 }, run.seed())
 }
+
+#[cfg(test)]
+mod fixtures;
 
 #[cfg(test)]
 mod tests {
@@ -623,9 +617,9 @@ mod tests {
     #[test]
     fn old_flights_stay_in_their_region() {
         let titles = World::Living.levels();
-        let title = |place: u8| PLACE.iter().position(|p| *p == place).map(|i| titles[i].title.as_str());
+        let title = |place: u8| World::Living.route().iter().position(|r| r.place == place).map(|i| titles[i].title.as_str());
         assert_eq!([1, 5, 6, FREED].map(title), [Some("The Canopy"), Some("The High Ridge"), Some("The Lava Field"), None]);
-        assert!(PLACE.iter().enumerate().all(|(i, p)| *p != FREED && !PLACE[..i].contains(p)), "two regions with one number");
+        assert_eq!(World::Living.region(crate::design::TRENCH).place, 8);
         let mut run = Run::new(crate::design::TRENCH);
         run.score = 9;
         for ship in SEEDS {
@@ -640,7 +634,7 @@ mod tests {
         assert!(SEEDS.iter().all(|s| !WHEEL.contains(sign(*s)) || sign(*s).is_empty()) && !WHEEL.contains(TODAY), "older versions would read it as a part of the name");
         assert_eq!((title(region), flight(&run, true).1), (Some("The Midnight Trench"), FREED));
         for world in World::ALL {
-            let n = numbers(world);
+            let n: Vec<_> = world.route().iter().map(|r| r.place).collect();
             assert!(n.len() == world.regions() && !n.contains(&FREED), "{world:?}");
             assert_eq!(flight(&Run::in_world(world, 5), false).1, n[5]);
         }

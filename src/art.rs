@@ -17,7 +17,7 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, burst::Tint, design::{Ammo, REGIONS}, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, serum::Serum, shield::Membrane, touch::Fingers, world::{self, BIONIC_LANDS, World}};
+use crate::{Screen, burst::Tint, design::Ammo, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, serum::Serum, shield::Membrane, touch::Fingers, world::{self, World}};
 
 const MODELS: [&str; 141] = [
     "samara", "seed_dandelion", "seed_burr", "seed_coconut", "seed_hook", "nursery", "clod", "regrowth", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -38,8 +38,8 @@ const MODELS: [&str; 141] = [
     "cradle_0", "cradle_1", "cradle_2",
 ];
 /// The bionic world, from `tools/make_bionic.py`.
-const MACHINES: [&str; 79] = [
-    "splinter", "half_dandelion", "half_burr", "half_coconut", "half_hook", "mast", "logo_bionic", "gantry", "mite", "wiremoth", "suture", "lancet", "node", "hauler", "emitter", "satellite", "plug", "shutter",
+const MACHINES: [&str; 73] = [
+    "splinter", "half_dandelion", "half_burr", "half_coconut", "half_hook", "mast", "logo_bionic", "gantry", "emitter", "satellite", "plug", "shutter",
     "gun_skin", "gun_mains", "gun_cradle", "gun_works", "gun_mind", "gun_engine",
     "warden_skin", "warden_mains", "warden_cradle", "warden_works", "warden_mind", "warden_engine",
     "unblinking", "lid_iris", "eyecore", "relay", "siphon", "needle", "siphoncore", "canister", "midwife", "forceps", "wombcore", "knuckle",
@@ -67,22 +67,23 @@ pub const BITS: [(&str, &str); 46] = [
     ("lamp", "near_glow_signal"), ("skin", "near_hide"), ("glass", ""),
 ];
 /// Painted by `tools/make_pictures.py`: the gifts, the upgrades, the old tree's rings, the hollow with each of its keepers, and the settings.
-const PICTURES: [&str; 84] = [
+const PICTURES: [&str; 58] = [
     "sign_heart", "sign_hurt", "sign_wing", "sign_thorn", "sign_volley", "sign_lungs", "sign_again", "sign_frost", "sign_flame", "sign_comet", "sign_flower", "sign_drop", "sign_seed", "sign_spike", "sign_star",
     "sign_eye", "sign_fern", "sign_beat", "sign_note", "sign_call", "sign_record", "sign_shell", "sign_mouse", "sign_finger", "sign_keys", "sign_pad", "sign_go",
     "bark", "bitter", "lungs", "blood", "nerves", "tooth", "bones", "snail", "spores",
     "thorns", "spines", "backthorn", "hornets", "lance", "burrs", "bomb", "husk", "sap", "breath", "repair", "life", "nectar", "rings",
     "hollow_grafter", "hollow_widow", "hollow_bonesetter", "hollow_leech",
-    "hollow_roots", "cap", "bead", "way", "tune_jungle", "tune_swamp", "tune_water", "tune_desert", "tune_mountain", "tune_trench", "tune_lava",
-    "tune_boss_jungle", "tune_boss_swamp", "tune_boss_water", "tune_boss_desert", "tune_boss_mountain", "tune_boss_trench", "tune_boss_lava",
-    "tune_skin", "tune_mains", "tune_cradle", "tune_works", "tune_mind", "tune_engine",
-    "tune_boss_skin", "tune_boss_mains", "tune_boss_cradle", "tune_boss_works", "tune_boss_mind", "tune_boss_engine",
+    "hollow_roots", "cap", "bead", "way",
 ];
-/// Each region in a drop of resin or in glass, for the overview.
-const DROPS: [&str; REGIONS + BIONIC_LANDS.len()] = [
-    "drop_jungle", "drop_swamp", "drop_water", "drop_desert", "drop_mountain", "drop_trench", "drop_lava",
-    "drop_skin", "drop_mains", "drop_cradle", "drop_works", "drop_mind", "drop_engine",
-];
+
+pub(crate) fn models() -> impl Iterator<Item = &'static str> {
+    MODELS.iter().chain(&MACHINES).chain(&MACHINE_LANDS).copied().chain(crate::design::FLIERS.iter().map(|f| f.machine))
+}
+
+fn pictures() -> impl Iterator<Item = &'static str> {
+    PICTURES.into_iter().chain(WORLDS).chain(World::ALL.into_iter().flat_map(World::route).flat_map(|r| [r.drop, r.covers[0], r.covers[1]]))
+}
+
 /// One for each world, on the title screen.
 const WORLDS: [&str; 2] = ["world_living", "world_bionic"];
 /// Surface name, wetness and how much light bleeds through from behind.
@@ -97,8 +98,10 @@ const MACHINED: [(&str, f32, f32); 5] = [("plate", 0.25, 0.0), ("alloy", 0.35, 0
 const DEPTHS: [(&str, &str, &str); 5] =
     [("plate", "near_plate", "deep_plate"), ("alloy", "near_alloy", "deep_alloy"), ("hide", "near_hide", "deep_hide"), ("cable", "near_cable", "deep_cable"), ("lumen", "near_lumen", "deep_lumen")];
 
+const GLANDS: [(&str, Glow); 8] = [("glow_amber", Glow::Amber), ("glow_teal", Glow::Teal), ("glow_ruby", Glow::Ruby), ("glow_moon", Glow::Moon), ("glow_violet", Glow::Violet), ("glow_signal", Glow::Signal), ("near_glow_signal", Glow::Signal), ("deep_glow_signal", Glow::Signal)];
+
 /// The light of each region of the bionic world on what flies there and is to be dodged. It is paler than `accent`, to be seen on its own ground.
-const SPARKS: [[f32; 3]; BIONIC_LANDS.len()] = [[0.55, 1.0, 0.10], [1.0, 0.52, 0.46], [0.52, 1.0, 0.92], [1.0, 0.76, 0.32], [0.90, 0.72, 1.0], [0.78, 0.92, 1.0]];
+const SPARKS: [[f32; 3]; crate::catalogue::BIONIC.len()] = [[0.55, 1.0, 0.10], [1.0, 0.52, 0.46], [0.52, 1.0, 0.92], [1.0, 0.76, 0.32], [0.90, 0.72, 1.0], [0.78, 0.92, 1.0]];
 
 /// The sea above the reef, and the net of light on it.
 const SEA: Color = Color::srgba(0.0, 0.50, 0.66, 0.60);
@@ -183,7 +186,7 @@ impl Art {
     #[cfg(test)]
     pub(crate) fn for_tests() -> Self {
         Self {
-            models: MODELS.iter().chain(&MACHINES).chain(&MACHINE_LANDS).map(|&name| (name, Handle::default())).collect(),
+            models: models().map(|name| (name, Handle::default())).collect(),
             foes: Ammo::MODELS.iter().chain(&Ammo::MACHINES).map(|&name| (name, Handle::default())).collect(),
             glows: Glow::ALL.map(|g| (g, Handle::default())).into(),
             ..default()
@@ -328,13 +331,13 @@ fn load(
     };
     let caustic = texture("textures/caustic.png".into(), true);
     let mist = texture("textures/mist.png".into(), true);
-    let pictures = PICTURES.iter().chain(&WORLDS).chain(&DROPS).map(|p| (*p, texture(format!("pictures/{p}.png"), true))).collect();
+    let pictures = pictures().map(|p| (p, texture(format!("pictures/{p}.png"), true))).collect();
     let mut glows = HashMap::new();
     for g in Glow::ALL {
         let strength = if g == Glow::Ruby || g == Glow::Violet { 13.0 } else { 9.0 };
         glows.insert(g, mats.add(StandardMaterial { base_color: Color::BLACK, emissive: g.rgb() * strength, perceptual_roughness: 0.4, ..default() }));
     }
-    for (name, g) in [("glow_amber", Glow::Amber), ("glow_teal", Glow::Teal), ("glow_ruby", Glow::Ruby), ("glow_moon", Glow::Moon), ("glow_violet", Glow::Violet), ("glow_signal", Glow::Signal), ("near_glow_signal", Glow::Signal), ("deep_glow_signal", Glow::Signal)] {
+    for (name, g) in GLANDS {
         // Glands keep their form: lit and glossy, with an inner light rather than a flat glare.
         let c = g.rgb();
         let gland = StandardMaterial {
@@ -356,11 +359,7 @@ fn load(
     let (juices, motes) = (tinted(1.0, 0.7), tinted(0.0, 7.0));
 
     commands.insert_resource(Art {
-        models: MODELS
-            .iter()
-            .chain(&MACHINES)
-            .chain(&MACHINE_LANDS)
-            .map(|m| (*m, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{m}.glb")))))
+        models: models().map(|m| (m, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{m}.glb")))))
             .collect(),
         pictures,
         water: mats.add(liquid(Color::srgba(0.05, 0.42, 0.44, 0.55))),
@@ -445,7 +444,7 @@ fn spark(c: [f32; 4], light: [f32; 3]) -> [f32; 4] {
 
 /// Gives the shots of the machines the light of the region they are in.
 fn relight(art: Res<Art>, theme: Res<Theme>, mut meshes: ResMut<Assets<Mesh>>, mut done: Local<Option<usize>>) {
-    let region = theme.1.min(SPARKS.len() - 1);
+    let region = theme.0.region(theme.1).slot;
     if theme.0 == World::Living || *done == Some(region) {
         return;
     }
@@ -603,6 +602,9 @@ fn find_moving_parts(mut commands: Commands, q: Query<(Entity, &Name, &Transform
 }
 
 #[cfg(test)]
+mod generated;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -620,12 +622,10 @@ mod tests {
     #[test]
     fn every_file_is_there() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        let models = MODELS.iter().chain(&MACHINES).chain(&MACHINE_LANDS).map(|m| format!("models/{m}.glb"));
+        let models = models().map(|m| format!("models/{m}.glb"));
         let small = BITS.iter().map(|b| format!("models/bit_{}.glb", b.0)).chain(Ammo::MODELS.iter().chain(&Ammo::MACHINES).map(|m| format!("models/shot_{m}.glb")));
-        for file in models.chain(small).chain(PICTURES.iter().chain(&WORLDS).chain(&DROPS).map(|p| format!("pictures/{p}.png"))) {
+        for file in models.chain(small).chain(pictures().map(|p| format!("pictures/{p}.png"))) {
             assert!(assets.join(&file).exists(), "{file} is missing. The scripts in tools make it.");
         }
-        let known = |s: &str| s.is_empty() || s == "near_glow_signal" || SURFACES.iter().chain(&MACHINED).any(|m| m.0 == s) || DEPTHS.iter().any(|d| d.1 == s || d.2 == s);
-        assert!(BITS.iter().all(|b| known(b.1)), "a piece has a surface that does not exist");
     }
 }
