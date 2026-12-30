@@ -3,6 +3,7 @@
 pub mod economy;
 mod eligibility;
 mod lifecycle;
+mod random;
 pub mod presentation;
 
 use eligibility::{Eligibility, Speeds};
@@ -19,7 +20,7 @@ use crate::{
     audio::Sfx,
     boss::{BossDown, SpawnBoss},
     burst::{self, Weapon},
-    controls::Controls,
+    input::Intent,
     design::*,
     fx::{Boom, Fallen, Toast, What},
     nerve,
@@ -57,6 +58,8 @@ pub struct LevelThing;
 
 #[derive(Resource)]
 pub struct Run {
+    pub(crate) random: random::Streams,
+    enemies_spawned: u32,
     world: World,
     seed: Seed,
     /// The ship that has grown during this flight.
@@ -110,6 +113,8 @@ impl Run {
         let levels = world.levels();
         let loadout = Loadout::default();
         Run {
+            random: random::Streams::new(0),
+            enemies_spawned: 0,
             world,
             seed: Seed::default(),
             sprouted: None,
@@ -153,9 +158,11 @@ impl Run {
         let kit = o.kit.max(chosen.map_or(0, head_start));
         let mut run = Run {
             seed, nature: seed.nature(), began: region, chosen: chosen.is_some(),
+            random: random::Streams::new(o.seed.unwrap_or_else(|| fastrand::u64(..))),
             eligibility: Eligibility::starting(o, settings, progress, chosen, seed), speeds: Speeds::new(settings.speed),
             ..Run::in_world(settings.world, region)
         };
+        info!("flight seed {}", run.random.seed);
         run.loadout = Loadout::at_level(kit);
         run.breath = run.breath_max();
         run.cash = o.nectar;
@@ -182,12 +189,12 @@ impl Run {
         self.demo() || opts.demo
     }
 
-    pub fn gift_offer(&self) -> Vec<Gift> {
-        Gift::offer(&self.gifts, |n| fastrand::usize(..n))
+    pub fn gift_offer(&mut self) -> Vec<Gift> {
+        Gift::offer(&self.gifts, |n| self.random.gift.usize(..n))
     }
 
-    pub fn automatic_gift(cards: usize) -> usize {
-        fastrand::usize(..cards.max(1))
+    pub fn automatic_gift(&mut self, cards: usize) -> usize {
+        self.random.pilot.usize(..cards.max(1))
     }
 
     pub fn take(&mut self, gift: Gift) {
@@ -287,6 +294,8 @@ pub struct Unlit;
 
 #[derive(Component)]
 pub struct Enemy {
+    /// Authored spawn order within this flight, independent of graphics entities and ECS storage.
+    pub order: u32,
     pub kind: Kind,
     pub hp: f32,
     pub max: f32,
@@ -295,10 +304,11 @@ pub struct Enemy {
     pub armored: bool,
 }
 
-impl Enemy {
-    pub fn new(kind: Kind, grit: f32) -> Self {
+impl Run {
+    pub fn enemy(&mut self, kind: Kind, grit: f32) -> Enemy {
         let s = kind.stats();
-        Enemy { kind, hp: s.hp * grit, max: s.hp * grit, radius: s.radius, armored: false }
+        self.enemies_spawned += 1;
+        Enemy { order: self.enemies_spawned, kind, hp: s.hp * grit, max: s.hp * grit, radius: s.radius, armored: false }
     }
 }
 
@@ -377,7 +387,7 @@ struct Jaw(f32);
 #[derive(Component)]
 struct Lantern;
 
-#[derive(Component, Clone, Copy, PartialEq)]
+#[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Pickup {
     Cash(u32),
     Capsule,
@@ -468,8 +478,8 @@ fn spawn_player(commands: &mut Commands, run: &Run, invuln: f32) {
     // Barbs deal damage even when there is no visible hull.
     if run.seed.hooks() > 0.0 {
         let model = if run.world == World::Living { "seed_hook" } else { "half_hook" };
-        for _ in 0..HELD {
-            player.with_child((Barb { on: None, out: 0.0 }, Appearance::Model(model), Transform::from_scale(Vec3::ZERO)));
+        for slot in 0..HELD {
+            player.with_child((Barb { slot, on: None, out: 0.0 }, Appearance::Model(model), Transform::from_scale(Vec3::ZERO)));
         }
     }
 }
@@ -499,7 +509,7 @@ fn keep_pace(settings: Res<Settings>, opts: Res<crate::Options>, mut run: ResMut
 
 fn fly(
     clock: Res<Clock>,
-    input: Res<Controls>,
+    input: Res<Intent>,
     run: Res<Run>,
     mut q: Query<(&mut Transform, &mut Player)>,
     mut hull: Query<&mut Transform, (With<Hull>, Without<Player>)>,
@@ -516,9 +526,9 @@ fn fly(
     let here = t.translation.truncate();
     if input.dir != Vec2::ZERO {
         p.steer = None;
-    } else if input.mouse != Vec2::ZERO {
+    } else if input.drag != Vec2::ZERO {
         // The ship follows the mouse, but no faster than its engine allows.
-        let goal = p.steer.unwrap_or(here) + input.mouse;
+        let goal = p.steer.unwrap_or(here) + input.drag;
         let field = vec2(HALF_W - 0.9, HALF_H - 1.1);
         p.steer = Some((here + (goal - here).clamp_length_max(7.0)).clamp(-field, field));
     }
@@ -533,7 +543,9 @@ fn fly(
     if t.translation.y < -HALF_H + 1.0 && p.invuln > 0.0 {
         pos.y = (t.translation.y + 9.0 * dt).max(pos.y); // launch
     }
-    let boxes: Vec<(Vec2, Vec2)> = solids.iter().filter(|(_, s)| s.active).map(|(st, s)| (st.translation.truncate(), s.half)).collect();
+    let mut boxes: Vec<(Vec2, Vec2)> = solids.iter().filter(|(_, s)| s.active).map(|(st, s)| (st.translation.truncate(), s.half)).collect();
+    // Resolve corners in level order, including after a valve changes archetype.
+    boxes.sort_unstable_by(|a, b| position(a.0, b.0));
     let floor = -HALF_H + 1.1;
     let launching = p.invuln > 0.0 && t.translation.y < floor;
     let (to, stuck) = squeeze(pos, if launching { -HALF_H - 4.0 } else { floor }, &boxes);
@@ -559,7 +571,7 @@ fn fly(
     }
 }
 
-fn spend_breath(mut clock: ResMut<Clock>, input: Res<Controls>, mut run: ResMut<Run>, mut sfx: MessageWriter<Sfx>, mut on: Local<bool>) {
+fn spend_breath(mut clock: ResMut<Clock>, input: Res<Intent>, mut run: ResMut<Run>, mut sfx: MessageWriter<Sfx>, mut on: Local<bool>) {
     let max = run.breath_max();
     let use_it = input.slow && run.breath > if *on { 0.0 } else { 0.3 };
     if use_it != *on {
@@ -574,6 +586,8 @@ fn spend_breath(mut clock: ResMut<Clock>, input: Res<Controls>, mut run: ResMut<
 /// A hook of the burr, and what it holds on to.
 #[derive(Component)]
 struct Barb {
+    // Hooks may still be partly extended when a new target comes in range.
+    slot: usize,
     on: Option<Entity>,
     /// From 0 to 1, how far it is out.
     out: f32,
@@ -599,15 +613,15 @@ fn hooks(
     }
     let (at, bite) = (ship.translation.truncate(), run.seed.hooks() * run.nature.bite * clock.real);
     let gap = |t: &Transform, e: &Enemy| t.translation.truncate().distance(at) - e.radius;
-    let mut close: Vec<_> = enemies.iter().filter(|(_, t, e)| e.hp > 0.0 && !e.armored && gap(t, e) < HOOKS).map(|(id, t, e)| (id, gap(t, e))).collect();
-    close.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut close: Vec<_> = enemies.iter().filter(|(_, t, e)| e.hp > 0.0 && !e.armored && gap(t, e) < HOOKS).map(|(id, t, e)| (id, gap(t, e), e.order)).collect();
+    close.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
     close.truncate(HELD);
     for (mut b, ..) in &mut barbs {
         b.on = b.on.filter(|on| close.iter().any(|c| c.0 == *on));
     }
-    for (id, _) in close {
+    for (id, ..) in close {
         if !barbs.iter().any(|(b, ..)| b.on == Some(id))
-            && let Some((mut b, ..)) = barbs.iter_mut().find(|(b, ..)| b.on.is_none())
+            && let Some((mut b, ..)) = barbs.iter_mut().filter(|(b, ..)| b.on.is_none()).min_by_key(|(b, ..)| b.slot)
         {
             b.on = Some(id);
             sfx.write(Sfx("hook"));
@@ -667,7 +681,7 @@ struct LitVolley;
 fn fire(
     mut commands: Commands,
     clock: Res<Clock>,
-    input: Res<Controls>,
+    input: Res<Intent>,
     run: Res<Run>,
     mut q: Query<(&Transform, &mut Player)>,
     mut sfx: MessageWriter<Sfx>,
@@ -759,7 +773,7 @@ fn scroll(
     run.until_row += CELL;
     run.next_row += 1;
     for (c, cell) in row.cells.iter().enumerate() {
-        spawn_cell(&mut commands, *cell, run.world, run.level, column_x(c), y, run.grit());
+        spawn_cell(&mut commands, &mut run, *cell, column_x(c), y);
         // Where it is dark, polyps along the open edges show how far a block reaches.
         if run.dark() && cell.blocks() {
             for side in open_sides(&run.here().rows, run.next_row - 1, c) {
@@ -779,7 +793,7 @@ fn scroll(
                     toast.write(Toast::small("BEHIND YOU"));
                 }
                 for i in 0..count {
-                    let mut flyer = spawn_flyer(&mut commands, &run, kind, path, x, i, id);
+                    let mut flyer = spawn_flyer(&mut commands, &mut run, kind, path, x, i, id);
                     if let Some(k) = keeper {
                         flyer.insert(Tied { wave: id, keeper: i == k, adrift: None });
                     }
@@ -794,7 +808,8 @@ fn scroll(
     }
 }
 
-fn spawn_cell(commands: &mut Commands, cell: Cell, world: World, region: usize, x: f32, y: f32, grit: f32) {
+fn spawn_cell(commands: &mut Commands, run: &mut Run, cell: Cell, x: f32, y: f32) {
+    let (world, region, grit) = (run.world, run.level, run.grit());
     let at = Transform::from_xyz(x, y, 0.0);
     let block = || Solid { half: Vec2::splat(CELL / 2.0), active: true };
     match cell {
@@ -812,12 +827,12 @@ fn spawn_cell(commands: &mut Commands, cell: Cell, world: World, region: usize, 
             commands.spawn((LevelThing, Fixed, block(), Appearance::Named(model), turned));
             if cell == Cell::Turret {
                 commands.spawn((
-                    LevelThing, Fixed, Enemy::new(Kind::Bloom, grit), TurretGun(1.0 + fastrand::f32()), Appearance::Model(world.body(Kind::Bloom)),
+                    LevelThing, Fixed, run.enemy(Kind::Bloom, grit), TurretGun(1.0 + run.random.encounter.f32()), Appearance::Model(world.body(Kind::Bloom)),
                     Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(1.25)),
                 ));
             } else if cell == Cell::Gun {
                 commands.spawn((
-                    LevelThing, Fixed, Enemy::new(Kind::Spitter, grit), Spitter { cd: 1.2 + 1.6 * fastrand::f32(), aim: -std::f32::consts::FRAC_PI_2, left: spit(region).shots, kick: 0.0 },
+                    LevelThing, Fixed, run.enemy(Kind::Spitter, grit), Spitter { cd: 1.2 + 1.6 * run.random.encounter.f32(), aim: -std::f32::consts::FRAC_PI_2, left: spit(region).shots, kick: 0.0 },
                     Appearance::Named(gun), Transform::from_xyz(x, y, 1.0).with_scale(Vec3::splat(SPITTER)),
                 ));
             }
@@ -826,7 +841,7 @@ fn spawn_cell(commands: &mut Commands, cell: Cell, world: World, region: usize, 
             commands.spawn((LevelThing, Fixed, Scab(9.0 * grit), Solid { half: vec2(1.95, 0.95), active: true }, Appearance::Model(world.plug()), at));
         }
         Cell::Valve => {
-            commands.spawn((LevelThing, Fixed, Valve(fastrand::u8(..2) as f32 * 0.5), Solid { half: vec2(1.95, 0.55), active: true }, Appearance::Model(world.valve()), at));
+            commands.spawn((LevelThing, Fixed, Valve(run.random.encounter.u8(..2) as f32 * 0.5), Solid { half: vec2(1.95, 0.55), active: true }, Appearance::Model(world.valve()), at));
         }
         Cell::Stash => {
             for (dx, dy) in [(-0.9, 0.0), (0.9, 0.0), (0.0, 1.0), (0.0, -1.0)] {
@@ -834,7 +849,7 @@ fn spawn_cell(commands: &mut Commands, cell: Cell, world: World, region: usize, 
             }
         }
         Cell::Lure => {
-            commands.spawn((LevelThing, Fixed, Enemy::new(Kind::Lure, grit), Lure { awake: None, aim: Vec2::NEG_Y, out: 0.0 }, Appearance::Model(Kind::Lure.stats().model), at));
+            commands.spawn((LevelThing, Fixed, run.enemy(Kind::Lure, grit), Lure { awake: None, aim: Vec2::NEG_Y, out: 0.0 }, Appearance::Model(Kind::Lure.stats().model), at));
         }
     }
 }
@@ -986,12 +1001,12 @@ fn lures(
 
 // --- waves -----------------------------------------------------------------------
 
-fn spawn_flyer<'a>(commands: &'a mut Commands, run: &Run, kind: Kind, path: Path, x0: f32, index: u32, wave: u32) -> EntityCommands<'a> {
+fn spawn_flyer<'a>(commands: &'a mut Commands, run: &mut Run, kind: Kind, path: Path, x0: f32, index: u32, wave: u32) -> EntityCommands<'a> {
     let x0 = path.lane(x0, index);
     commands.spawn((
         LevelThing,
-        Enemy::new(kind, run.grit()),
-        Flyer { path, x0, index, age: -path.interval() * index as f32, cd: 1.0 + fastrand::f32() * 1.6, wave, lunge: None },
+        run.enemy(kind, run.grit()),
+        Flyer { path, x0, index, age: -path.interval() * index as f32, cd: 1.0 + run.random.encounter.f32() * 1.6, wave, lunge: None },
         Appearance::Model(run.world.body(kind)),
         Transform::from_xyz(0.0, 60.0, 0.0),
     ))
@@ -1136,7 +1151,7 @@ fn home(clock: Res<Clock>, mut shots: Query<(&mut Shot, &Transform)>, enemies: Q
             .iter()
             .filter(|(et, e)| !e.armored && et.translation.y.abs() < HALF_H)
             .map(|(et, _)| et.translation.truncate())
-            .min_by(|a, b| a.distance_squared(at).total_cmp(&b.distance_squared(at)));
+            .min_by(|a, b| a.distance_squared(at).total_cmp(&b.distance_squared(at)).then_with(|| position(*a, *b)));
         if let Some(target) = near {
             let speed = (s.vel.length() + 22.0 * clock.real).min(24.0);
             let dir = s.vel.normalize_or(Vec2::Y);
@@ -1161,6 +1176,18 @@ fn move_shots(mut commands: Commands, clock: Res<Clock>, run: Res<Run>, mut q: Q
     }
 }
 
+fn position(a: Vec2, b: Vec2) -> std::cmp::Ordering {
+    a.y.total_cmp(&b.y).then_with(|| a.x.total_cmp(&b.x))
+}
+
+pub(crate) fn trajectory(a: (&Transform, &Shot), b: (&Transform, &Shot)) -> std::cmp::Ordering {
+    position(a.0.translation.truncate(), b.0.translation.truncate())
+        .then_with(|| position(a.1.vel, b.1.vel))
+        .then_with(|| a.1.damage.total_cmp(&b.1.damage))
+        .then_with(|| a.1.splash.total_cmp(&b.1.splash))
+        .then_with(|| a.1.radius.total_cmp(&b.1.radius))
+}
+
 fn shots_vs_world(
     mut commands: Commands,
     run: Res<Run>,
@@ -1172,7 +1199,11 @@ fn shots_vs_world(
     mut boom: MessageWriter<Boom>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    'shots: for (e, t, s, from) in &shots {
+    // Two friendly shots can compete for the same target. Only hostile shots that hit compete for invulnerability.
+    let mut ours: Vec<_> = shots.iter().filter(|(_, _, s, _)| !s.foe).collect();
+    ours.sort_unstable_by(|a, b| trajectory((a.1, a.2), (b.1, b.2)));
+    let mut incoming = Vec::new();
+    for (e, t, s, from) in shots.iter().filter(|(_, _, s, _)| s.foe).chain(ours) {
         let at = t.translation.truncate();
         let by = from.map_or(Weapon::Thorn, |f| f.0);
         let bite = s.damage * run.nature.bite;
@@ -1180,16 +1211,15 @@ fn shots_vs_world(
             if let Ok((pt, _)) = player.single()
                 && pt.translation.truncate().distance(at) < run.heart() + s.radius
             {
-                hits.write(HitPlayer(s.damage, at));
+                incoming.push(HitPlayer(s.damage, at));
                 commands.entity(e).despawn();
                 continue;
             }
         } else {
-            let mut struck = false;
-            for (ee, et, mut en) in &mut enemies {
-                if en.hp <= 0.0 || et.translation.truncate().distance(at) > en.radius + s.radius {
-                    continue;
-                }
+            let target = enemies.iter_mut()
+                .filter(|(_, et, en)| en.hp > 0.0 && et.translation.truncate().distance(at) <= en.radius + s.radius)
+                .min_by_key(|(_, _, en)| en.order);
+            if let Some((ee, et, mut en)) = target {
                 if en.armored {
                     boom.write(Boom::small(at, What::Glance(s.vel)).over(et.translation.z));
                     sfx.write(Sfx("thud"));
@@ -1199,10 +1229,6 @@ fn shots_vs_world(
                     boom.write(Boom::hit(at, by, s.vel, bite, Some(burst::of(en.kind, run.world, run.level))).over(et.translation.z));
                     sfx.write(Sfx("hit"));
                 }
-                struck = true;
-                break;
-            }
-            if struck {
                 if s.splash > 0.0 {
                     let mut high = 0.0f32;
                     for (_, et, mut en) in &mut enemies {
@@ -1217,10 +1243,10 @@ fn shots_vs_world(
                 continue;
             }
         }
-        for (se, st, solid, scab, valve) in &mut solids {
-            if !solid.active || circle_vs_box(at, s.radius * 0.5, st.translation.truncate(), solid.half).is_none() {
-                continue;
-            }
+        let wall = solids.iter_mut()
+            .filter(|(_, st, solid, ..)| solid.active && circle_vs_box(at, s.radius * 0.5, st.translation.truncate(), solid.half).is_some())
+            .min_by(|a, b| position(a.1.translation.truncate(), b.1.translation.truncate()));
+        if let Some((se, st, _, scab, valve)) = wall {
             let on = if scab.is_some() { Some(burst::plug(run.world)) } else { valve.then(|| burst::valve(run.world)) };
             if let Some(mut p) = scab
                 && !s.foe
@@ -1231,7 +1257,7 @@ fn shots_vs_world(
             // What grows on the block feels it.
             let on_it = |t: &Transform| t.translation.truncate().distance_squared(st.translation.truncate()) < 1.0;
             if !s.foe
-                && let Some((ge, gt, mut gun)) = enemies.iter_mut().find(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt))
+                && let Some((ge, gt, mut gun)) = enemies.iter_mut().filter(|(_, gt, g)| g.kind.rooted() && g.hp > 0.0 && on_it(gt)).min_by_key(|(_, _, g)| g.order)
             {
                 gun.hp -= bite;
                 commands.entity(ge).insert_if_new(Flash(0.05));
@@ -1241,22 +1267,24 @@ fn shots_vs_world(
             }
             boom.write(if s.foe { Boom::spark(at, Glow::Ruby) } else { Boom::hit(at, by, s.vel, bite, on) });
             commands.entity(e).despawn();
-            continue 'shots;
         }
+    }
+    incoming.sort_unstable_by(|a, b| position(a.1, b.1).then_with(|| a.0.total_cmp(&b.0)));
+    for hit in incoming {
+        hits.write(hit);
     }
 }
 
 /// Resin plugs give way, whatever wore them down, and spill what they held.
-fn crumble(mut commands: Commands, run: Res<Run>, q: Query<(Entity, &Transform, &Scab)>, mut boom: MessageWriter<Boom>) {
-    for (e, t, s) in &q {
-        if s.0 > 0.0 {
-            continue;
-        }
+fn crumble(mut commands: Commands, mut run: ResMut<Run>, q: Query<(Entity, &Transform, &Scab)>, mut boom: MessageWriter<Boom>) {
+    let mut broken: Vec<_> = q.iter().filter(|(_, _, s)| s.0 <= 0.0).collect();
+    broken.sort_unstable_by(|a, b| position(a.1.translation.truncate(), b.1.translation.truncate()));
+    for (e, t, _) in broken {
         let at = t.translation.truncate();
         boom.write(Boom::large(at, 1.4, What::Made(burst::plug(run.world))).over(0.4));
         commands.entity(e).despawn();
         for _ in 0..3 {
-            spawn_pickup(&mut commands, at, Pickup::Cash(10));
+            spawn_pickup(&mut commands, &mut run.random.reward, at, Pickup::Cash(10));
         }
     }
 }
@@ -1264,15 +1292,20 @@ fn crumble(mut commands: Commands, run: Res<Run>, q: Query<(Entity, &Transform, 
 /// Ship against hulls.
 fn ram(clock: Res<Clock>, player: Query<(&Transform, &Player)>, mut enemies: Query<(&Transform, &mut Enemy), Without<Player>>, mut hits: ResMut<Pending<HitPlayer>>) {
     let Ok((t, p)) = player.single() else { return };
+    let mut contacts = Vec::new();
     for (et, mut e) in &mut enemies {
         if e.hp > 0.0 && et.translation.truncate().distance(t.translation.truncate()) < e.radius + 0.55 {
             if p.invuln <= 0.0 {
-                hits.write(HitPlayer(e.kind.stats().contact, et.translation.truncate()));
+                contacts.push((e.order, HitPlayer(e.kind.stats().contact, et.translation.truncate())));
             }
             if !e.armored {
                 e.hp -= 30.0 * clock.real;
             }
         }
+    }
+    contacts.sort_unstable_by_key(|hit| hit.0);
+    for (_, hit) in contacts {
+        hits.write(hit);
     }
 }
 
@@ -1344,10 +1377,9 @@ fn bury_the_dead(
     mut boom: MessageWriter<Boom>,
     mut shake: ResMut<Shake>,
 ) {
-    for (e, t, en, flyer, tied) in &q {
-        if en.hp > 0.0 {
-            continue;
-        }
+    let mut dead: Vec<_> = q.iter().filter(|(_, _, en, ..)| en.hp <= 0.0).collect();
+    dead.sort_unstable_by_key(|(_, _, en, ..)| en.order);
+    for (e, t, en, flyer, tied) in dead {
         let (s, at) = (en.kind.stats(), t.translation.truncate());
         if let Some(t) = tied.filter(|t| t.keeper) {
             cuts.write(Cut(t.wave, at));
@@ -1362,19 +1394,19 @@ fn bury_the_dead(
         boom.write(Boom::dead(t.translation, en.kind, run.world, run.level));
         shake.0 = (shake.0 + s.hp * 0.012).min(0.9);
         let (big, small) = (s.cash / 25, s.cash % 25 / 5);
-        (0..big).for_each(|_| spawn_pickup(&mut commands, at, Pickup::Cash(25)));
-        (0..small).for_each(|_| spawn_pickup(&mut commands, at, Pickup::Cash(5)));
+        (0..big).for_each(|_| spawn_pickup(&mut commands, &mut run.random.reward, at, Pickup::Cash(25)));
+        (0..small).for_each(|_| spawn_pickup(&mut commands, &mut run.random.reward, at, Pickup::Cash(5)));
         if let Some(f) = flyer
             && let Some((left, total)) = run.waves.get_mut(&f.wave)
         {
             *left -= 1;
             // Clearing a whole formation earns a capsule.
             if *left == 0 && *total >= 4 {
-                spawn_pickup(&mut commands, at, Pickup::Capsule);
+                spawn_pickup(&mut commands, &mut run.random.reward, at, Pickup::Capsule);
             }
         }
         // Now and then the whole body falls out of the burst and down to the ground.
-        if flyer.is_some() && fastrand::u8(..5) < 2 && rendered.is_some() {
+        if rendered.is_some() && flyer.is_some() && fastrand::u8(..5) < 2 {
             commands.entity(e).remove::<(Enemy, Flyer, Tied)>().insert(Fallen::new(Vec2::NEG_Y * 3.0));
             wicks.iter().filter(|(_, of)| of.parent() == e).for_each(|(w, _)| commands.entity(w).despawn());
         } else {
@@ -1383,14 +1415,14 @@ fn bury_the_dead(
     }
 }
 
-pub fn spawn_pickup(commands: &mut Commands, at: Vec2, p: Pickup) {
+fn spawn_pickup(commands: &mut Commands, reward: &mut fastrand::Rng, at: Vec2, p: Pickup) {
     let model = match p {
         Pickup::Cash(v) if v >= 10 => "bignectar",
         Pickup::Cash(_) => "nectar",
         Pickup::Capsule => "capsule",
         Pickup::Repair => "salve",
     };
-    let kick = if p == Pickup::Capsule { Vec2::ZERO } else { Vec2::from_angle(fastrand::f32() * std::f32::consts::TAU) * (2.0 + 4.0 * fastrand::f32()) };
+    let kick = if p == Pickup::Capsule { Vec2::ZERO } else { Vec2::from_angle(reward.f32() * std::f32::consts::TAU) * (2.0 + 4.0 * reward.f32()) };
     commands.spawn((LevelThing, p, Loose { vel: kick, age: 0.0 }, Appearance::Model(model), Transform::from_translation(at.extend(0.2))));
 }
 
@@ -1405,6 +1437,7 @@ fn pickups(
     mut say: MessageWriter<Say>,
 ) {
     let ship = player.single().ok().map(|t| t.translation.truncate());
+    let mut collected = Vec::new();
     for (e, mut t, p, loose) in &mut q {
         let at = t.translation.truncate();
         if let Some(mut l) = loose {
@@ -1428,7 +1461,11 @@ fn pickups(
             continue;
         }
         commands.entity(e).despawn();
-        match *p {
+        collected.push(*p);
+    }
+    collected.sort_unstable();
+    for pickup in collected {
+        match pickup {
             Pickup::Cash(v) => {
                 run.cash = run.cash.saturating_add((v as f32 * run.nature.nectar).round() as u32);
                 run.earn(v);
@@ -1442,7 +1479,7 @@ fn pickups(
                 toast.write(Toast::small("HEALED"));
             }
             Pickup::Capsule => {
-                let msg: String = match fastrand::u8(..10) {
+                let msg: String = match run.random.reward.u8(..10) {
                     0..=2 if run.loadout.thorns < 3 => {
                         run.loadout.thorns += 1;
                         say.write(Say::upgrade(Item::Thorns, run.loadout));
@@ -1515,8 +1552,8 @@ fn defeat(
             commands.entity(e).despawn();
         }
         if d.guardian {
-            spawn_pickup(&mut commands, d.pos, Pickup::Capsule);
-            spawn_pickup(&mut commands, d.pos + Vec2::X, Pickup::Repair);
+            spawn_pickup(&mut commands, &mut run.random.reward, d.pos, Pickup::Capsule);
+            spawn_pickup(&mut commands, &mut run.random.reward, d.pos + Vec2::X, Pickup::Repair);
         } else {
             if run.earnest() {
                 let had = SEEDS.map(|s| progress.grown(s));
@@ -1556,7 +1593,7 @@ fn route(run: Res<Run>, mut next: ResMut<NextState<Screen>>) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{art::Art, scene::Theme};
+    use crate::{art::Art, controls::Controls, scene::Theme};
 
     pub(crate) fn flight(level: usize) -> App {
         encounter(level, false)
@@ -1594,6 +1631,65 @@ pub(crate) mod tests {
     pub(crate) fn count<T: Component>(app: &mut App) -> usize {
         let world = app.world_mut();
         world.query::<&T>().iter(world).count()
+    }
+
+    #[test]
+    fn flight_actions_reach_the_first_active_update() {
+        let mut app = flight(0);
+        app.world_mut().resource_mut::<Controls>().flight = Intent { dir: Vec2::X, fire: true, bomb: true, ..default() };
+        let start = std::time::Instant::now();
+        app.update();
+        let elapsed = start.elapsed();
+        let w = app.world_mut();
+        let x = w.query_filtered::<&Transform, With<Player>>().single(w).unwrap().translation.x;
+        println!("first update elapsed {elapsed:?}, x {x}, bombs {}", w.resource::<Run>().bombs);
+        assert!(x > 0.0);
+        assert_eq!(w.resource::<Run>().bombs, 1);
+        assert!(count::<Shot>(&mut app) > 0);
+    }
+
+    #[test]
+    fn one_shot_uses_spawn_order_even_when_entities_are_inserted_backwards() {
+        let trial = |reverse| {
+            let mut app = flight(0);
+            let world = app.world_mut();
+            let mut run = world.resource_mut::<Run>();
+            let mut pair = [run.enemy(Kind::Spore, 1.0), run.enemy(Kind::Spore, 1.0)];
+            if reverse {
+                pair.reverse();
+            }
+            for enemy in pair {
+                world.spawn((enemy, Transform::default()));
+            }
+            world.spawn((Shot { vel: Vec2::ZERO, damage: 0.5, radius: 0.1, foe: false, homing: false, splash: 0.0, life: 1.0 }, Transform::default()));
+            app.update();
+            let w = app.world_mut();
+            let mut health: Vec<_> = w.query::<&Enemy>().iter(w).filter(|e| e.kind == Kind::Spore).map(|e| (e.order, e.hp)).collect();
+            health.sort_by_key(|e| e.0);
+            assert_eq!(health, [(1, 1.5), (2, 2.0)]);
+            w.resource_mut::<Run>().gift_offer()
+        };
+        assert_eq!(trial(true), trial(false));
+    }
+
+    #[test]
+    #[ignore = "local timing of projectile ordering"]
+    fn profile_trajectory_order() {
+        use std::{hint::black_box, time::Instant};
+        let shot = Shot { vel: Vec2::Y, damage: 0.5, radius: 0.1, foe: false, homing: false, splash: 0.0, life: 1.0 };
+        let mut rng = fastrand::Rng::with_seed(42);
+        for size in [32, 128, 512] {
+            let positions: Vec<_> = (0..size).map(|_| Transform::from_xyz(rng.f32(), rng.f32(), 0.0)).collect();
+            let source: Vec<_> = positions.iter().map(|t| (t, &shot)).collect();
+            let mut work = source.clone();
+            let start = Instant::now();
+            for _ in 0..10_000 {
+                work.copy_from_slice(&source);
+                work.sort_unstable_by(|a, b| trajectory(*a, *b));
+                black_box(&work);
+            }
+            println!("{size} shots, {:?} per copy and sort", start.elapsed() / 10_000);
+        }
     }
 
     #[test]
@@ -1640,7 +1736,7 @@ pub(crate) mod tests {
                 assert_eq!(count::<Player>(&mut app), 0);
                 app.update();
             }
-            app.insert_resource(Controls { dir: Vec2::X, fire: true, shield: true, ..default() });
+            app.insert_resource(Controls { flight: Intent { dir: Vec2::X, fire: true, shield: true, ..default() }, ..default() });
             app.update();
             if lives == 1 {
                 assert_eq!(count::<Player>(&mut app), 0);

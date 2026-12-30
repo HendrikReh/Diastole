@@ -10,8 +10,9 @@
 # Rust
 /target
 
-# Playtest screenshots
+# Playtest screenshots and build-specific flight recordings
 /shots
+*.flight
 
 # Blender backups
 *.blend1

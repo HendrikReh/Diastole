@@ -92,7 +92,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (choose, show, dress, grow, fly, liven).chain().run_if(in_state(Screen::Gift)));
 }
 
-fn open(mut paint: Painter, mut altar: ResMut<Altar>, run: Res<Run>, mut ship: Query<&mut Visibility, With<Player>>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
+fn open(mut paint: Painter, mut altar: ResMut<Altar>, mut run: ResMut<Run>, mut ship: Query<&mut Visibility, With<Player>>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
     *altar = Altar { offer: run.gift_offer(), dirty: true, ..default() };
     altar.at = altar.offer.len() / 2;
     // Time stands still now. What hangs in the air would only be in the way, and the ship is gone with this region anyway.
@@ -310,7 +310,7 @@ fn choose(
     altar.at = walk(altar.at, cards, &input);
     // Whoever watches the demo wants to read them.
     if run.watching(&opts) && altar.age > if run.demo() { 4.5 } else { 2.0 } {
-        altar.at = Run::automatic_gift(cards);
+        altar.at = run.automatic_gift(cards);
         accept = true;
     }
     if altar.at != was {

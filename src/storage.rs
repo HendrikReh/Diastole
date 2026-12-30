@@ -44,6 +44,13 @@ fn file(name: &str) -> Option<PathBuf> {
     .map(|dir| dir.join(name))
 }
 
+/// Developer recordings must stay outside the player's save directory, including through directory links.
+pub(crate) fn inside_profile(path: &Path) -> bool {
+    let Some(profile) = file("").and_then(|p| p.canonicalize().ok()) else { return false };
+    let resolved = path.canonicalize().or_else(|_| path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize());
+    resolved.is_ok_and(|p| p.starts_with(profile))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
     Good,

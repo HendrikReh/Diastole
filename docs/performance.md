@@ -2,6 +2,12 @@
 
 [Modernization plan](modernization.md) · [Verification](testing.md)
 
+## Phase 4 local checks
+
+In the Mac test build, the [ordering probe](testing.md#recording-a-flight) copied and sorted the same seeded set of shot references 10,000 times per size. The mean per iteration was 0.41 µs for 32 shots, 2.50 µs for 128 and 18.50 µs for 512. The probe excludes the simulation query, allocation and rendering. Repeat it with representative populations before drawing conclusions about frame time.
+
+The first active update moved the ship to x = 0.37756103, fired and spent one bomb both before and after the input buffer change. This measures the update at which the action takes effect. Physical input and display latency still require a device measurement.
+
 ## What has been measured
 
 These are historical observations from the repository and local Beads. No device or GPU benchmark was run for this plan.

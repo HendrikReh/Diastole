@@ -14,7 +14,7 @@ use crate::{
     Clock, Screen,
     art::Art,
     audio::Sfx,
-    controls::Controls,
+    input::Intent,
     design::{Item, SHIELD_TINTS, shield_tint},
     fx::Toast,
     play::Run,
@@ -122,7 +122,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// The player's switch. The shield cools for as long as it is off.
-pub(crate) fn switch(clock: Res<Clock>, input: Res<Controls>, mut run: ResMut<Run>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
+pub(crate) fn switch(clock: Res<Clock>, input: Res<Intent>, mut run: ResMut<Run>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>, mut sfx: MessageWriter<Sfx>) {
     if !run.flying() {
         return;
     }

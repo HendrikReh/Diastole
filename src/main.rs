@@ -14,12 +14,14 @@ mod fx;
 mod gift;
 mod handover;
 mod headless;
+mod input;
 mod heat;
 mod nerve;
 mod nursery;
 mod play;
 mod progress;
 mod regions;
+mod replay;
 mod scene;
 mod scores;
 mod sea;
@@ -93,6 +95,9 @@ pub struct Clock {
 #[derive(Resource, Clone, Default)]
 pub struct Options {
     pub headless: bool,
+    pub record: Option<PathBuf>,
+    pub replay: Option<PathBuf>,
+    pub seed: Option<u64>,
     /// Let the autopilot play.
     pub demo: bool,
     /// The autopilot takes risks: it flies close past shots, without the shield.
@@ -149,6 +154,9 @@ impl Options {
 }
 
 const HELP: &str = "DIASTOLE
+  --record <file>     record a headless flight to a new .flight file. Use --press 1:pause,2:pause to pause and resume
+  --replay <file>     check a .flight file with this same binary, without other options
+  --seed <number>     use a repeatable flight seed with --demo or --headless
   --headless          fly one automated campaign without a display, sound, assets or player files
   --demo              let the autopilot play
   --bold              the autopilot flies close past shots and without the shield, for points
@@ -182,7 +190,17 @@ fn options() -> Result<Options, String> {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
         let number = |v: String| v.parse::<f32>().map_err(|_| format!("not a number: {v}"));
         match a.as_str() {
+            "--record" | "--replay" => {
+                (o.headless, o.demo) = (true, true);
+                let path = Some(value()?.into());
+                if a == "--record" {
+                    o.record = path;
+                } else {
+                    o.replay = path;
+                }
+            }
             "--headless" => (o.headless, o.demo) = (true, true),
+            "--seed" => o.seed = Some(value()?.parse().map_err(|_| "expected an unsigned 64-bit seed")?),
             "--demo" => o.demo = true,
             "--bold" => (o.demo, o.bold) = (true, true),
             "--god" => o.god = true,
@@ -239,6 +257,12 @@ fn options() -> Result<Options, String> {
             }
             _ => return Err(HELP.into()),
         }
+    }
+    if o.replay.is_some() && std::env::args().len() != 3 {
+        return Err("Use --replay with a file and no other options.".into());
+    }
+    if o.seed.is_some() && !o.demo {
+        return Err("--seed needs --demo or --headless".into());
     }
     Ok(o)
 }

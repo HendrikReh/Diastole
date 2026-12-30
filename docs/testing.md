@@ -30,11 +30,32 @@ cargo test --locked both_campaigns_reach_victory_without_presentation -- --ignor
 
 `--headless` implies `--demo`. It starts in flight with default settings and in-memory progress. It skips menu delays, chooses one offered gift and buys affordable upgrades using the same policy as the visible autopilot. No window, renderer, audio device, runtime assets or player files are needed. Levels are compiled into the binary.
 
-Each line on standard output gives the update number, world, region, screen, points, ships, nectar and gift count. The last screen is `Victory` or `GameOver`. Both are completed flights and exit successfully. With `--god`, expect victory, seven guardian and boss pairs in Living and six in Bionic. Each nonfinal region gives one gift and a second shop visit.
+The first line reports the flight seed. Each subsequent status line gives the update number, world, region, screen, points, ships, nectar and gift count. The last screen is `Victory` or `GameOver`. Both are completed flights and exit successfully. With `--god`, expect victory, seven guardian and boss pairs in Living and six in Bionic. Each nonfinal region gives one gift and a second shop visit.
 
-The runner advances the input clock by one thirtieth of a second per update, using the same speed multiplier and 50 ms clamp as the game. `--quit-after` sets a limit in seconds on that input clock, before the multiplier. Reaching the limit without an ending exits with status 1. The default limit is 3,600 seconds. Display capture, forced endings and scripted presses are incompatible with this mode.
+The runner advances the input clock by one thirtieth of a second per update, using the same speed multiplier and 50 ms clamp as the game. `--quit-after` sets a limit in seconds on that input clock, before the multiplier. Reaching the limit without an ending exits with status 1. The default limit is 3,600 seconds. Display capture and forced endings are incompatible with this mode. The only supported scripted press is `pause`, which also resumes play.
 
 Compare fight order and screen transitions across whole flights. Random choices, menu delays and frame times can differ, so final scores can differ too. The snapshot test below isolates the openings of fights. Keep the rendered checks for models, shaders and screen transitions. Headless elapsed time cannot measure frame delivery.
+
+## Recording a flight
+
+Use one executable for recording and both passes. Run the following after building it as above. The recording commands imply `--headless` and `--demo`. They do not load a player profile.
+
+```sh
+profile=$(mktemp -d) || exit 1
+game="$CARGO_TARGET_DIR/release/diastole"
+for world in living bionic; do
+    file="$profile/$world.flight"
+    HOME="$profile" "$game" --record "$file" --world "$world" --seed 44 --god --warp 3 --press 1:pause,2:pause || exit 1
+    HOME="$profile" "$game" --replay "$file" || exit 1
+    HOME="$profile" "$game" --replay "$file" || exit 1
+done
+```
+
+Look for Pause and resume, purchases, gifts and victory at the same updates on all three passes. Playback uses the recorded controls, timing and choices. It refuses extra options. `--seed` also works with a visible demo. Its frame durations can vary, so the seed alone cannot reproduce a rendered flight.
+
+A new `.flight` file is written only after an ending. Existing files are never replaced. The limit is 108,000 updates and 32 MiB. The first JSON line describes the setup and compatibility checks. Subsequent lines contain the commands and elapsed nanoseconds for each update. A different build, platform, content or version stops playback. A missing or mismatched checkpoint reports the tick. Compare commands from the previous matching checkpoint through that tick. A checkpoint samples gameplay state and includes the command history. It cannot restore a saved game.
+
+Run `cargo test --locked replay` for the short checks, including a changed command at update 100 that must fail at 120. To time ordering in isolation use `cargo test --locked profile_trajectory_order -- --ignored --nocapture`. This measures copying and sorting synthetic shots in the test build. Use the usual rendered checks for frame costs.
 
 ## Packaging and measurements
 
@@ -65,6 +86,9 @@ For a local package rehearsal, leave `SIGN_AS` unset and run `./tools/package.sh
 | `play::economy::tests` and `equip_preview_matches_the_same_ship_after_resuming` | Exercise all twelve cards, paid and free levels, depleted resources, the Coconut’s graft position and the original ship’s invulnerability timer. |
 | `phases_publish_deferred_changes_before_their_consumers` and `a_late_hit_waits_through_pause_and_is_applied_once` | Check phase order, deferred spawns and a hit that spans several paused updates. |
 | `presentation_does_not_change_the_opening_of_a_fight` | Compare ship, supplies, scores, enemy health and projectile positions at updates 1, 10 and 30 of a guardian and a boss in each world, with and without art attached. |
+| `flight_actions_reach_the_first_active_update` and `input::tests` | Check immediate movement, bomb and fire, held controls, accumulated drag and clearing menu input on resume. |
+| `one_shot_uses_spawn_order_even_when_entities_are_inserted_backwards` and `play::random::tests` | Reverse enemy insertion and vary decorative and boss draws without changing the target or future gifts. |
+| `replay::tests` and `replay_applies_trades_pause_damage_and_variable_deltas_and_reports_the_first_difference` | Check file isolation, compatibility, round trips, variable timing, purchases, hull damage and the first divergent checkpoint. |
 | `a_real_shop_trades_without_a_bench_or_input_device` | Enter a scheduled stop in each world and verify a purchase and the return to flight. |
 | `storage::tests` and `settings_and_progress_survive_a_damaged_save` | Inject write failures at the backup and primary replacements, then reopen files. Check the prior copy and preserve damaged bytes. |
 

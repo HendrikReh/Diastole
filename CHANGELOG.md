@@ -7,6 +7,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Added
 
+- Developers can choose a flight seed, record a headless campaign and replay it with the same build. A mismatch reports the first affected checkpoint.
 - `--headless` flies one campaign without a window, graphics or sound. It prints the results without reading or writing player files.
 - A [modernization plan](docs/modernization.md) for contributors records the flight rules, performance evidence and compatibility decisions behind future changes.
 

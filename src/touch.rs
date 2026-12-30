@@ -138,6 +138,13 @@ impl Fingers {
         self.held.iter().any(|h| h.does == Does::Fly)
     }
 
+    pub fn flight(&self) -> crate::input::Intent {
+        crate::input::Intent {
+            drag: self.pull, fire: self.flies(), slow: self.holds(Pad::Breath),
+            bomb: self.tapped(Pad::Bomb), shield: self.tapped(Pad::Shield), ..default()
+        }
+    }
+
     fn point(&mut self, at: Vec2) {
         self.at = Some(at);
         self.moved = true;
@@ -420,6 +427,7 @@ mod tests {
         go(&mut f, TouchPhase::Started, 1, vec2(200.0, 300.0));
         go(&mut f, TouchPhase::Started, 2, breath);
         assert!(f.flies() && f.holds(Pad::Breath) && f.tapped(Pad::Breath));
+        assert_eq!(f.flight(), crate::input::Intent { fire: true, slow: true, ..default() });
         go(&mut f, TouchPhase::Moved, 1, vec2(230.0, 290.0));
         // The thumb on the button trembles, and a third finger rests on the screen. Neither moves the ship.
         go(&mut f, TouchPhase::Moved, 2, breath + 5.0);

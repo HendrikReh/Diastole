@@ -12,7 +12,7 @@ use bevy::{
 };
 
 use crate::{
-    Options, Screen,
+    Options, Screen, input::Intent,
     bindings::{BOMB, BREATH, Bind, DOWN, FIRE, LEFT, RIGHT, SHIELD, UP},
     boss::{Beam, Boss},
     design::{COLS, HALF_H, HALF_W, circle_vs_box, column_x},
@@ -23,15 +23,7 @@ use crate::{
 
 #[derive(Resource, Default, Clone, Copy, Debug)]
 pub struct Controls {
-    pub dir: Vec2,
-    /// How far the mouse or a finger asks the ship to move this frame.
-    pub mouse: Vec2,
-    pub fire: bool,
-    pub slow: bool,
-    /// True for one frame.
-    pub bomb: bool,
-    /// Switches the shield over. True for one frame.
-    pub shield: bool,
+    pub flight: Intent,
     // Menu edges, true for one frame.
     pub up: bool,
     pub down: bool,
@@ -76,12 +68,14 @@ pub fn read(
     // The arrows always fly, next to the keys the player has chosen.
     let axis = |neg: [KeyCode; 2], pos: [KeyCode; 2]| keys.any_pressed(pos) as i8 as f32 - keys.any_pressed(neg) as i8 as f32;
     let mut c = Controls {
-        dir: vec2(axis([ArrowLeft, key(LEFT)], [ArrowRight, key(RIGHT)]), axis([ArrowDown, key(DOWN)], [ArrowUp, key(UP)])),
-        mouse: Vec2::ZERO,
-        fire: keys.pressed(key(FIRE)),
-        slow: keys.pressed(key(BREATH)),
-        bomb: keys.just_pressed(key(BOMB)),
-        shield: keys.just_pressed(key(SHIELD)),
+        flight: Intent {
+            dir: vec2(axis([ArrowLeft, key(LEFT)], [ArrowRight, key(RIGHT)]), axis([ArrowDown, key(DOWN)], [ArrowUp, key(UP)])),
+            fire: keys.pressed(key(FIRE)),
+            slow: keys.pressed(key(BREATH)),
+            bomb: keys.just_pressed(key(BOMB)),
+            shield: keys.just_pressed(key(SHIELD)),
+            ..default()
+        },
         up: hit(&[ArrowUp, key(UP)]),
         down: hit(&[ArrowDown, key(DOWN)]),
         left: hit(&[ArrowLeft, key(LEFT)]),
@@ -92,18 +86,19 @@ pub fn read(
         pause: hit(&[Escape]),
     };
     if settings.mouse > 0 && !run.is_some_and(|r| r.demo()) && *screen.get() == Screen::Playing && !opts.unattended() && !fingers.on {
-        c.mouse = motion.delta * vec2(1.0, -1.0) * MOUSE_REACH * settings.mouse as f32 / 5.0;
-        c.fire |= clicks.pressed(MouseButton::Left);
-        c.slow |= clicks.pressed(MouseButton::Right);
-        c.bomb |= clicks.just_pressed(MouseButton::Middle);
-        c.shield |= clicks.any_just_pressed([MouseButton::Back, MouseButton::Forward]);
+        c.flight.drag = motion.delta * vec2(1.0, -1.0) * MOUSE_REACH * settings.mouse as f32 / 5.0;
+        c.flight.fire |= clicks.pressed(MouseButton::Left);
+        c.flight.slow |= clicks.pressed(MouseButton::Right);
+        c.flight.bomb |= clicks.just_pressed(MouseButton::Middle);
+        c.flight.shield |= clicks.any_just_pressed([MouseButton::Back, MouseButton::Forward]);
     }
     if fingers.on {
-        c.mouse = fingers.pull;
-        c.fire |= fingers.flies();
-        c.slow |= fingers.holds(Pad::Breath);
-        c.bomb |= fingers.tapped(Pad::Bomb);
-        c.shield |= fingers.tapped(Pad::Shield);
+        let touch = fingers.flight();
+        c.flight.drag = touch.drag;
+        c.flight.fire |= touch.fire;
+        c.flight.slow |= touch.slow;
+        c.flight.bomb |= touch.bomb;
+        c.flight.shield |= touch.shield;
         c.pause |= fingers.tapped(Pad::Pause);
         c.back |= fingers.tapped(Pad::Back);
     }
@@ -113,16 +108,16 @@ pub fn read(
         // Either stick flies, for the hand that has no buttons to press.
         let stick = [p.left_stick(), p.right_stick()].into_iter().find(|s| s.length() > 0.18).unwrap_or_default();
         if stick != Vec2::ZERO {
-            c.dir = stick;
+            c.flight.dir = stick;
             lean = stick;
         } else if p.dpad() != Vec2::ZERO {
-            c.dir = p.dpad();
+            c.flight.dir = p.dpad();
         }
         let [fire, bomb, breath, shield] = settings.pad;
-        c.fire |= p.pressed(fire);
-        c.bomb |= p.just_pressed(bomb);
-        c.slow |= p.pressed(breath);
-        c.shield |= p.just_pressed(shield);
+        c.flight.fire |= p.pressed(fire);
+        c.flight.bomb |= p.just_pressed(bomb);
+        c.flight.slow |= p.pressed(breath);
+        c.flight.shield |= p.just_pressed(shield);
         c.up |= p.just_pressed(DPadUp);
         c.down |= p.just_pressed(DPadDown);
         c.left |= p.just_pressed(DPadLeft);
@@ -155,8 +150,8 @@ pub fn read(
             "sell" => c.sell = true,
             "back" => c.back = true,
             "pause" => c.pause = true,
-            "bomb" => c.bomb = true,
-            "shield" => c.shield = true,
+            "bomb" => c.flight.bomb = true,
+            "shield" => c.flight.shield = true,
             finger if finger.contains('@') => match touch::script(finger, *window) {
                 Some(t) => {
                     touched.write_batch(t);
@@ -190,6 +185,8 @@ pub(crate) fn autopilot(
     beams: Query<&Beam>,
     boss: Query<&Boss>,
 ) {
+    let out = &mut out.flight;
+    *out = default();
     let Ok(t) = player.single() else { return };
     let source = boss.single().map_or(Vec2::ZERO, Boss::at);
     let me = t.translation.truncate();
@@ -207,6 +204,13 @@ pub(crate) fn autopilot(
         .map_or(0.0, column_x);
     let tight = (0..12).any(|i| blocked(vec2(me.x, me.y + 1.0 + i as f32)));
 
+    // Every candidate must add its floating-point penalties in the same order.
+    let mut threats: Vec<_> = shots.iter().filter(|(_, s)| s.foe).collect();
+    threats.sort_unstable_by(|a, b| crate::play::trajectory(*a, *b));
+    let mut bodies: Vec<_> = enemies.iter().collect();
+    bodies.sort_unstable_by_key(|(_, e)| e.order);
+    let mut rays: Vec<_> = beams.iter().collect();
+    rays.sort_unstable_by_key(|r| r.geometry(source));
     let score = |dir: Vec2| {
         let mut s = 0.0;
         for step in [0.12, 0.28, 0.5] {
@@ -217,15 +221,15 @@ pub(crate) fn autopilot(
             if blocked(p) {
                 s -= 26.0;
             }
-            for (st, sh) in shots.iter().filter(|(_, s)| s.foe) {
+            for (st, sh) in &threats {
                 let d = (st.translation.truncate() + sh.vel * step).distance(p);
                 s -= 30.0 * (if opts.bold { 1.05 } else { 1.7 } - d).max(0.0);
                 s += if opts.bold { 4.0 * (1.0 - (d - 1.4).abs() * 0.8).max(0.0) } else { 0.0 };
             }
-            for gap in beams.iter().filter_map(|b| b.gap(source, p)) {
+            for gap in rays.iter().filter_map(|b| b.gap(source, p)) {
                 s -= 24.0 * (1.9 - gap).max(0.0);
             }
-            for (et, e) in &enemies {
+            for (et, e) in &bodies {
                 let d = et.translation.truncate().distance(p) - e.radius;
                 s -= 18.0 * (2.4 - d).max(0.0);
             }
@@ -252,7 +256,7 @@ pub(crate) fn autopilot(
         .chain([Vec2::ZERO])
         .max_by(|a, b| score(*a).total_cmp(&score(*b)))
         .unwrap_or_default();
-    let near = shots.iter().filter(|(st, s)| s.foe && st.translation.truncate().distance(me) < 3.4).count();
+    let near = threats.iter().filter(|(st, _)| st.translation.truncate().distance(me) < 3.4).count();
     out.dir = best;
     out.fire = true;
     out.slow = near >= 3 && run.breath > 0.4;
@@ -260,8 +264,8 @@ pub(crate) fn autopilot(
     out.bomb = near >= 5 && run.bombs > 0;
     // The shield cools while nothing comes this way.
     let s = run.shield;
-    let calm = !shots.iter().any(|(st, sh)| sh.foe && st.translation.truncate().distance(me) < 7.0);
-    out.shield |= if opts.bold { s.on } else if s.on { calm && s.heat > 0.3 } else { !s.burst && (s.heat == 0.0 || !calm) };
+    let calm = !threats.iter().any(|(st, _)| st.translation.truncate().distance(me) < 7.0);
+    out.shield = if opts.bold { s.on } else if s.on { calm && s.heat > 0.3 } else { !s.burst && (s.heat == 0.0 || !calm) };
 }
 
 /// In flight the mouse belongs to the ship. In menus it is a pointer again.

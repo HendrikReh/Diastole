@@ -223,6 +223,11 @@ const RAY_TELL: f32 = 1.0;
 const RAY_BURN: f32 = 1.6;
 
 impl Beam {
+    pub fn geometry(&self, boss: Vec2) -> [u32; 3] {
+        let start = self.from.unwrap_or(boss);
+        [start.x, start.y, self.angle].map(f32::to_bits)
+    }
+
     /// How far this place is from being burnt, if it is worth knowing yet.
     pub fn gap(&self, boss: Vec2, at: Vec2) -> Option<f32> {
         (self.age > 0.0).then(|| off_the_ray(self.from.unwrap_or(boss), self.angle, at) - world::BAR)
@@ -255,11 +260,12 @@ struct Trail {
 
 /// A mark that bursts, and until then does no harm.
 #[derive(Component)]
-struct Mark(f32);
+struct Mark(f32, f32);
 
 /// A seed that bursts into a ring.
 #[derive(Component)]
 struct Fuse {
+    angle: f32,
     left: f32,
     into: u32,
 }
@@ -404,7 +410,7 @@ const BUILDS: [Build; 6] = [
     Build { form: Form::Striker, core: "enginecore", outer: "bob", body: &["metronome", "pendulum", "pendulum"] },
 ];
 
-fn spawn(mut commands: Commands, rendered: Option<Res<Rendered>>, run: Res<Run>, mut msgs: ResMut<Pending<SpawnBoss>>, mut sfx: MessageWriter<Sfx>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>) {
+fn spawn(mut commands: Commands, rendered: Option<Res<Rendered>>, mut run: ResMut<Run>, mut msgs: ResMut<Pending<SpawnBoss>>, mut sfx: MessageWriter<Sfx>, mut toast: MessageWriter<Toast>, mut say: MessageWriter<Say>) {
     for m in msgs.drain() {
         let (world, level) = (run.world(), m.level.min(run.world().regions() - 1));
         let build = (world == World::Bionic).then(|| &BUILDS[level]);
@@ -438,7 +444,7 @@ fn spawn(mut commands: Commands, rendered: Option<Res<Rendered>>, run: Res<Run>,
         let grit = m.grit * if m.guardian { 1.0 } else if world == World::Living { BOSS_HP[level] } else { MACHINE_HP[level] };
         let (mut hp0, mut core_hp) = (0.0, 0.0);
         let mut piece = |kind: Kind, index: usize, is_core: bool, commands: &mut Commands| -> Entity {
-            let e = Enemy::new(kind, grit);
+            let e = run.enemy(kind, grit);
             hp0 += e.max;
             if is_core {
                 core_hp = e.max;
@@ -1031,7 +1037,7 @@ fn direct(
 
 /// Starts one of the great attacks.
 fn unleash(commands: &mut Commands, run: &mut Run, g: Great, b: &mut Boss, ship: Vec2, mad: bool) {
-    let roll = fastrand::f32();
+    let roll = run.random.boss.f32();
     let beam = |commands: &mut Commands, beam: Beam, glow: Glow| {
         commands.spawn((LevelThing, beam, Appearance::Beam(glow), Transform::from_scale(Vec3::ZERO)));
     };
@@ -1054,7 +1060,7 @@ fn unleash(commands: &mut Commands, run: &mut Run, g: Great, b: &mut Boss, ship:
                 commands.spawn((
                     LevelThing,
                     Shot { vel, damage: 16.0, radius: 0.45, foe: true, homing: false, splash: 0.0, life: 9.0 },
-                    Fuse { left: 1.15 + 0.12 * i as f32, into: if mad { 11 } else { 9 } },
+                    Fuse { angle: run.random.boss.f32() * TAU, left: 1.15 + 0.12 * i as f32, into: if mad { 11 } else { 9 } },
                     Whirl(Ammo::Seed),
                     Appearance::Shot(Ammo::Seed),
                     Transform::from_translation((b.pos + Vec2::from_angle(a) * 3.0).extend(0.3)),
@@ -1162,6 +1168,7 @@ fn beams(mut commands: Commands, clock: Res<Clock>, boss: Query<&Boss>, player: 
 fn hazards(
     mut commands: Commands,
     clock: Res<Clock>,
+    mut run: ResMut<Run>,
     boss: Query<&Boss>,
     mut tides: Query<(Entity, &mut Tide)>,
     mut seeds: Query<(Entity, &mut Transform, &mut Fuse), Without<Waiting>>,
@@ -1182,7 +1189,7 @@ fn hazards(
             for x in tide(t.gap) {
                 foe_shot(&mut commands, vec2(x, HALF_H + 0.8), Vec2::NEG_Y * TIDE_SPEED, own);
             }
-            t.gap = next_gap(t.gap, fastrand::f32());
+            t.gap = next_gap(t.gap, run.random.boss.f32());
             sfx.write(Sfx("heart"));
         }
     }
@@ -1192,7 +1199,7 @@ fn hazards(
         t.scale = Vec3::splat(1.1 + 0.18 * (f.left * f.left * 30.0).sin());
         if f.left <= 0.0 {
             let at = t.translation.truncate();
-            ring(&mut commands, at, f.into, 4.4, fastrand::f32() * TAU, own);
+            ring(&mut commands, at, f.into, 4.4, f.angle, own);
             boom.write(Boom::spark(at, Glow::Violet));
             sfx.write(Sfx("spit"));
             commands.entity(e).despawn();
@@ -1224,6 +1231,7 @@ fn hazards(
 fn machinery(
     mut commands: Commands,
     clock: Res<Clock>,
+    mut run: ResMut<Run>,
     boss: Query<&Boss>,
     player: Query<&Transform, (With<Player>, Without<Mark>)>,
     mut surges: Query<(Entity, &mut Surge)>,
@@ -1244,7 +1252,7 @@ fn machinery(
             for y in world::surge(s.gap) {
                 foe_shot(&mut commands, vec2(s.side * (HALF_W + 0.8), y), Vec2::NEG_X * s.side * world::SURGE_SPEED, own);
             }
-            s.gap = world::next_height(s.gap, fastrand::f32());
+            s.gap = world::next_height(s.gap, run.random.boss.f32());
             s.side = -s.side;
             sfx.write(Sfx("heart"));
         }
@@ -1257,7 +1265,7 @@ fn machinery(
             t.next += world::ECHO_EVERY;
             t.left -= 1;
             if let Ok(ship) = player.single() {
-                commands.spawn((LevelThing, Mark(world::ECHO_LAG), Appearance::Shot(Ammo::Echo), Transform::from_translation(ship.translation.with_z(-0.4)).with_scale(Vec3::ZERO)));
+                commands.spawn((LevelThing, Mark(world::ECHO_LAG, run.random.boss.f32() * TAU), Appearance::Shot(Ammo::Echo), Transform::from_translation(ship.translation.with_z(-0.4)).with_scale(Vec3::ZERO)));
             }
         }
     }
@@ -1269,7 +1277,7 @@ fn machinery(
         if m.0 <= 0.0 {
             let at = t.translation.truncate();
             if !boss.is_empty() {
-                ring(&mut commands, at, 7, 5.0, fastrand::f32() * TAU, own);
+                ring(&mut commands, at, 7, 5.0, m.1, own);
                 boom.write(Boom::spark(at, Glow::Signal));
                 sfx.write(Sfx("spit"));
             }

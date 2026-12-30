@@ -8,7 +8,7 @@ use crate::{
     art::Glow,
     audio::Sfx,
     burst::{self, Weapon},
-    controls::Controls,
+    input::Intent,
     design::*,
     fx::{Boom, What},
     play::{Enemy, Flash, LevelThing, Player, Run, Scab, Shot, Solid, player_shot},
@@ -29,7 +29,7 @@ pub(crate) struct Ray {
 pub(crate) fn laser(
     mut commands: Commands,
     clock: Res<Clock>,
-    input: Res<Controls>,
+    input: Res<Intent>,
     run: Res<Run>,
     player: Query<&Transform, (With<Player>, Without<Ray>)>,
     mut ray: Query<(&mut Transform, Option<&mut Visibility>, &mut Ray)>,
@@ -72,7 +72,7 @@ pub(crate) fn laser(
         .iter()
         .filter(|(_, st, s, _)| s.active && (st.translation.x - nose.x).abs() < s.half.x && st.translation.y + s.half.y > nose.y)
         .map(|(e, st, s, _)| (e, st.translation.y - s.half.y, st.translation.truncate()))
-        .min_by(|a, b| a.1.total_cmp(&b.1));
+        .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.2.x.total_cmp(&b.2.x)));
     let end = wall.map_or(HALF_H + 1.0, |w| w.1).clamp(nose.y, HALF_H + 1.0);
     let hurt = laser_dps(level) * run.nature.bite * dt;
     r.spark -= dt;
@@ -135,7 +135,7 @@ pub(crate) struct Blast {
 pub(crate) fn throw_bomb(
     mut commands: Commands,
     clock: Res<Clock>,
-    input: Res<Controls>,
+    input: Res<Intent>,
     mut run: ResMut<Run>,
     mut player: Query<(&Transform, &mut Player)>,
     mut flying: Query<(Entity, &mut Transform, &mut Bomb), Without<Player>>,
@@ -224,7 +224,7 @@ pub(crate) struct Drone {
 pub(crate) fn drones(
     mut commands: Commands,
     clock: Res<Clock>,
-    input: Res<Controls>,
+    input: Res<Intent>,
     run: Res<Run>,
     player: Query<&Transform, (With<Player>, Without<Drone>)>,
     mut drones: Query<(Entity, &mut Transform, &mut Drone)>,

@@ -158,6 +158,9 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/simulation.rs`, `src/headless.rs` | Shared flight schedule, pending commands and the display-free campaign runner |
 | `src/play/presentation.rs` | Attaches models, lights, shield, grafts and hit effects to the flight |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, damage, pickups, laser, bombs and drones |
+| `src/input.rs` | Held controls, presses and accumulated pointer movement for one flight update |
+| `src/play/random.rs` | Independent random choices for encounters, rewards, gifts, bosses and the pilot |
+| `src/replay.rs` | Versioned developer recordings and gameplay checksums |
 | `src/play/lifecycle.rs` | Ship loss and replacement, boss credit and the next destination |
 | `src/play/eligibility.rs` | Score and progress eligibility, flight identity and scoring at each speed |
 | `src/play/economy.rs` | Stock, prices, purchases and refunds for individual graft levels |
@@ -222,6 +225,10 @@ cargo run --release -- --headless --god --warp 3 --world bionic
 ```
 
 Look for `Victory` at the end. Leave out `--god` to allow a loss. The [verification guide](docs/testing.md#campaigns-without-a-display) explains the output and time limit.
+
+Add `--seed 44` to repeat the random choices for a given sequence of updates. To check a whole flight, use
+`--record living.flight --god --warp 3 --seed 44`, then `--replay living.flight` with the same executable.
+Both commands run without a display. See [Recording a flight](docs/testing.md#recording-a-flight) for both worlds and pause tests.
 
 The game can also play itself on screen. This flies over the desert for half a minute and saves a picture every three seconds:
 

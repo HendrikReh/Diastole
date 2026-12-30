@@ -71,7 +71,7 @@ pub fn plugin(app: &mut App) {
         .configure_sets(Update, (Commands, Movement, Contacts, Damage, Deaths, Encounters).chain())
         .configure_sets(PostUpdate, (Progression, Feedback).chain())
         .add_systems(OnExit(Screen::Regions), |mut previews: ResMut<Pending<SpawnBoss>>| previews.clear())
-        .add_plugins((play::plugin, boss::plugin, unison::plugin));
+        .add_plugins((crate::input::plugin, play::plugin, boss::plugin, unison::plugin));
 }
 
 #[cfg(test)]

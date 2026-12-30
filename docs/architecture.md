@@ -70,9 +70,13 @@ Award points at the current speed with the existing Nerve and nature multipliers
 
 ## Reproducibility and timing
 
-Use independent encounter, reward, gift, boss and pilot random streams derived from a recorded seed. Cosmetic draws cannot affect play. Break ties with stable domain identities where a different order changes the outcome. Avoid imposing a global entity sort without evidence.
+Keyboard, pointer, gamepad, touch and autopilot adapters produce the same [flight intent](../src/input.rs). After input sampling, the buffer retains held direction, firing and breath, sums pointer travel and counts bomb and shield edges separately. Each active update consumes the accumulated travel and at most one press per action. Sampling outside flight clears the buffer. Menu actions stay in the adapters.
 
-Record build and simulation versions, content identity, seed, starting configuration, command tick and periodic gameplay state checks. During the variable-step transition record each simulation delta as well. Compare game state in stable order, excluding render entities, addresses and wall clock. Reject incompatible recordings with a reason. Locate the first divergent checkpoint before comparing detailed traces. The guarantee covers one build and platform.
+[Each flight](../src/play/random.rs) derives encounter, reward, gift, boss and pilot streams from one seed in a fixed order. Global draws vary appearances and sounds. Enemies receive their order when the flight creates them, before insertion into the world. Competing hits, homing targets, simultaneous deaths and pickups use gameplay order or spatial ties. The pilot orders nearby threats before adding penalties. Ordinary hostile shots need ordering for damage only when they hit.
+
+[Recordings](../src/replay.rs) identify the executable, platform, parsed levels, format and simulation version. The runner restores the setup, advances time by the recorded nanoseconds and supplies the recorded actions. Choices refer to offered cards and shop stock. The usual transaction rules still apply. The pilot stream advances for each gift even during playback so the next checkpoint compares like states.
+
+The first update, each screen change and every 120th update compare command history and a sample of gameplay state. This includes both clocks, ship motion and supplies, scores, gifts, random streams, enemies, shots and pickups. Entity handles, presentation, paths and device identifiers stay out. A mismatch identifies the first affected checkpoint. These checks support local debugging with one executable and platform. They provide no authentication or cross-build compatibility.
 
 Evaluate 60 simulation ticks per game second with interpolation of visual transforms only. Preserve `Clock.real` as speed-adjusted player time and `Clock.dt` as world time including breath and hush. At 200% this may cost 120 ticks per wall second. Bound catch-up, account for discarded excess delay and pause on significant interruptions. Do not spend a long suspension as one oversized collision step. Keep the current scheduler until [timing evidence](performance.md) supports adoption.
 
