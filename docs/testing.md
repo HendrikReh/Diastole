@@ -4,6 +4,8 @@
 
 ## Running today's checks
 
+The first production target is the local M4 Pro Mac with 64 GiB (Mac16,11, macOS 27.3 at Phase 8). Run the checks on this machine. No hosted runner or GitHub CLI is required. Results on this Mac do not establish support for older hardware or other OS versions.
+
 Use a target directory exclusive to the checkout. Preserve the real Cargo and rustup environment during builds. Give the executable a disposable home. [AGENTS.md](../AGENTS.md) has the current visual and device procedures.
 
 ```sh
@@ -136,13 +138,28 @@ The second command is a local Mac release gate. Expect rejection for a dirty tre
 
 For a local package rehearsal, leave `SIGN_AS` unset and run `./tools/package.sh`. With Xcode and the Rust simulator target installed, `BUILD=only ./tools/ios.sh sim` also stops before installation. Use a separate Cargo target directory for each build. Compare the packaged executable UUID with the selected build, check both licence files and compare the four runtime asset directories with their sources, excluding `.DS_Store`. Verify each app with `codesign --verify --deep --strict`. A successful local rehearsal gives no evidence about distribution signatures or device behaviour.
 
+## Profile migration
+
+Run these checks locally with a target directory exclusive to the checkout. The tests use generated data in disposable profile folders.
+
+```sh
+cargo test --locked scores::fixtures
+cargo test --locked storage::
+cargo test --locked progress::
+cargo test --locked settings_and_progress_survive_a_damaged_save
+```
+
+[Migration tests](../src/storage/migration.rs) interrupt each of 30 checkpoints across the preserved settings original, the backup, live settings, both JSON score tables and region history. Restart twice. Confirm that settings, mixed speeds, old rules, ship signs and unlocks survive, and the second restart leaves every byte unchanged. The separate replacement tests also simulate full storage and permission errors.
+
+For a visual check, create a scratch home and populate its [profile folder](compatibility.md#profiles) with synthetic legacy files. Include different names in the two worlds, a mixed-speed score at the Trench and a region unlocked without a score. Start once with `--demo` and confirm no writes. Start normally in the same scratch home, check Scores, Regions, Ships and Settings, then repeat. Verify that retained originals are unchanged, that a future version survives a settings change and that the log contains no synthetic names or private labels. Never use the player's profile for this check.
+
 ## Flight and profile regressions
 
 `cargo test --locked` includes the following checks. They use the same flight systems with and without placeholder art handles. Tests that exercise disk I/O use disposable directories. Tests have no path to a player profile.
 
 | Test | What it exercises |
 | --- | --- |
-| `regions_uses_the_flight_table_for_giving_up_and_winning` | Switch in each direction, qualify against a different cutoff, enter a name, reopen the table and rebuild progress. The previous table must remain byte-for-byte unchanged. |
+| `regions_uses_the_flight_table_for_giving_up_and_winning` | Switch in each direction, qualify against a different cutoff, enter a name and reopen the table. The other table must remain byte-for-byte unchanged and the new score must grant no progress. |
 | `resuming_waits_for_the_next_ship` | Lose a ship and move through Pause and Settings repeatedly. Check the ship count, steering, shield, shots and final loss. |
 | `defeat_survives_a_pause_on_the_same_tick` | Emit a defeat after the flight systems, request a pause or lose focus and let several message rotations pass. Check pickups, progress and the next screen. |
 | `test_flights_never_score_or_open_regions` and `god_mode_between_pauses_stays_with_the_flight` | Check launch options and take a free graft in Equip before turning God Mode off. |

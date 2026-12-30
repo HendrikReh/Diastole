@@ -4,20 +4,28 @@
 
 ## Profiles
 
-[Local storage](../src/storage.rs) keeps the existing text formats for settings, progress and the two score tables. A save writes and verifies a temporary file beside its destination, then renames it into place. A previous readable copy goes through the same procedure first, with `.bak` added to the name. The first save has no prior copy. Each file is replaced independently.
+On the Mac, quit the game and copy the whole `~/Library/Application Support/Diastole` folder before making changes. The first regular launch imports older files. The command-line demo and headless flights skip the profile entirely.
 
-On load, a partially readable file keeps its usable records. If the file is absent or unusable, the reader tries the backup. A later write preserves damaged bytes separately in a file ending in `.damaged`. Read errors and files larger than 64 KiB stop replacement. The game reports recovery, unreadable data and failed saves on screen. Copy the whole folder before trying a manual repair, including any backup and damaged files.
+| Live file | Version 1 contents | Legacy source retained |
+| --- | --- | --- |
+| `settings.txt` | A `version = 1` line and editable settings. Unknown settings keep their defaults. | The original readable file is retained as `settings.txt.legacy`. A partially readable original is preserved with a `.damaged` suffix. |
+| `scores.json` | World `living` and up to ten scores | `scores.txt`, or the single `best.txt` if the table is absent |
+| `scores_bionic.json` | World `bionic` and up to ten scores | `scores_bionic.txt` |
+| `regions.json` | A `finished` list of unique world and region pairs | `regions.txt`, including an explicitly empty history |
 
-The current readers cannot detect every truncation that still looks like valid text. The following contract also covers the later schema migration.
+[The score reader](../src/scores/profile.rs) checks the world and each entry. A score stores the name, positive point total, land key or `freed`, ship key, old-rules flag and speed. A speed is a selectable percentage or the string `"mixed"`. The text importer understands the historical ship signs, pre-Nerve scores and zero for mixed speed. Ties keep their previous order. A blank name is possible before name entry finishes.
 
-1. Parse into validated domain data with explicit limits on sizes, counts, identifiers and numeric ranges. Preserve tolerant handling of unknown settings and valid rows of a damaged file. Treat unsupported newer versions as read-only.
-2. Write a temporary file in the same directory. Check all writes, flush, sync as supported, read back and validate. Retain a known-good prior version before atomic replacement. Never rotate damaged contents over the last good copy.
-3. On failure preserve the original evidence. Try the known-good version and recover valid records. Report meaningful loss or failure to save in plain language. Avoid silently replacing unreadable data with defaults.
-4. Introduce explicit schema versions for human-readable settings and JSON scores and progress. Keep synthetic fixtures derived from every released format, including `best.txt`, pre-Nerve scores, ship signs, both worlds, partial records and mixed speeds. Migrate idempotently. Keep originals until successful conversion is verified, including after a restart.
+Living score codes 1–5, 8 and 6 follow today's route. The Trench uses 8. Bionic codes are 1–6. Code 7 means victory in either world. The [catalogue](../src/catalogue.rs) resolves codes within the recorded world. An unknown code cannot become a victory. Display names have no role in resolving regions.
 
-Existing Living codes 1–5, 8 and 6 are in flight order. Code 7 means victory. Preserve [historical numbering and land keys](../src/catalogue.rs) and the [victory code](../src/scores.rs). Limit score-derived reconstruction to appropriate legacy imports and exclude built-in scores. Preserve legitimate progress when no score qualified. Reordering a region cannot reinterpret a previous victory.
+[Progress](../src/progress.rs) is independent of qualification. If neither a current history nor a legacy history exists, the importer can reconstruct progress from named legacy flights using historical slots. Built-in names are excluded. Recording that result, even an empty list, ends reconstruction. Editing a leaderboard cannot grant a ship. A world switch or a missing score never removes an explicit unlock.
 
-[Synthetic profiles](../src/scores/fixtures.rs) exercise the earlier `best.txt` value, the four-column tables and settings in v0.1.0 and v0.2.0, and v0.3.0's ship signs and two tables. [Progress checks](../src/progress.rs) cover independent region history. An unrecognised JSON document exercises rejection by the legacy score parser. Versioned migration and read-only handling of newer profiles belong to Phase 8.
+### Recovery after an interruption
+
+[Local storage](../src/storage.rs) checks each file separately. A temporary file beside its destination is flushed, synced, read back and renamed. A sound prior file goes through the same procedure first as `.bak`. The game retries missing conversions on restart and keeps completed ones. Unsupported versions are read-only, including during backup rotation. The game reports damaged data or a failed save without printing personal paths or score names.
+
+Valid entries in a partially readable file survive. The next replacement preserves those original bytes under a unique name ending in `.damaged`. For an absent or unusable primary, a sound backup can restore the file. Structurally broken JSON requires a backup for automatic recovery. Read errors and files larger than 64 KiB prevent replacement. If recovery fails, keep the originals and restore verified files from a copy with the game closed. To read a newer version use a build that supports it.
+
+The [released profile fixtures](../src/scores/fixtures.rs) cover the four-column tables and settings in v0.1.0 and v0.2.0, v0.3.0's ship signs and two tables, and the earlier single best score. [Restart tests](testing.md#profile-migration) exercise interrupted writes and recovery.
 
 **Ambiguous scores.** Older records lack proof of the originating world. Keep them in their recorded table. To recover a known error, quit the game, copy the complete profile, then compare the affected files with a trusted earlier backup in a scratch profile. Restore only verified data with the player's agreement. Preserve the current copy and explain which later entries would be lost. Without independent evidence leave the records untouched. On iPhone avoid deleting the app as a recovery step.
 
@@ -27,7 +35,7 @@ Full unfinished-flight restoration is deferred. Developer recordings are version
 
 | Target | Policy and evidence needed |
 | --- | --- |
-| Apple silicon Mac | Keep wide and full-screen behaviour. Validate 16:9, 16:10 and ultrawide with identical playable boundaries. M4 Pro is the reference. M1 with 8 GB in fast mode is a candidate floor. |
+| Apple silicon Mac | Keep wide and full-screen behaviour. Validate 16:9, 16:10 and ultrawide with identical playable boundaries. The first production release prioritizes this M4 Pro Mac with 64 GiB. M1 with 8 GB in fast mode is a candidate floor. |
 | macOS 13 and iOS 17 | Declared packaging minima at review. Check actual deployment targets, dependencies, native startup and return from background. Advertise only verified support. |
 | iPhone landscape | First mobile distribution target. iPhone 14 is the performance reference. Exercise the smallest layout, oldest compatible physical device and recent hardware separately. |
 | iPad | Experimental until layouts, orientations, controls, performance and screenshots have separate evidence. [The current package](../tools/ios.sh#L98) still declares both families. Xenon2-8ro.5 covers the change. |

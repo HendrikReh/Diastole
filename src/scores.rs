@@ -23,7 +23,7 @@ use crate::{
     world::World,
 };
 
-const BEST: Save = Save::new("best.txt", |s| storage::quality([s.trim().parse::<u32>().is_ok()]));
+mod profile;
 const PLACES: usize = 10;
 const LONGEST: usize = 10;
 /// What a controller can choose from, a step up or down at a time.
@@ -31,11 +31,6 @@ const WHEEL: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. ";
 /// Historical score code for a completed campaign. No region may use it.
 pub const FREED: u8 = 7;
 
-/// Each world keeps its own table.
-fn file(world: World) -> Save {
-    let name = if world == World::Living { "scores.txt" } else { "scores_bionic.txt" };
-    Save::new(name, |text| storage::quality(text.lines().map(|row| parse(row).is_some())))
-}
 /// What stands behind the name: today's rules, and what was flown. Versions that do not know a sign leave it out of the name,
 /// so none of them may be on the [`WHEEL`].
 const TODAY: char = '+';
@@ -108,20 +103,8 @@ pub struct Scores {
 
 impl Scores {
     pub fn load(demo: bool, world: World) -> Self {
-        let read = |file: Save| if demo { None } else { file.read() };
-        let mut s = Scores { world, table: read(file(world)).and_then(|t| parse(&t)).unwrap_or_default(), naming: None, fresh: None, last: String::new(), keep: !demo, age: 0.0, dirty: false };
-        if s.table.is_empty() {
-            s.table = if world == World::Living { ELDERS } else { MACHINES }.map(|(name, score, region)| Entry { name: name.into(), score, region, speed: 100, ship: Seed::default(), old: false }).into();
-            // Before there was a table, only the best score was kept.
-            if let Some(best) = read(BEST).filter(|_| world == World::Living).and_then(|t| t.trim().parse().ok()) {
-                if s.enter((best, 1, 100, Seed::default())) {
-                    s.fresh.into_iter().for_each(|i| s.table[i].old = true);
-                }
-                s.finish("YOU");
-                s.fresh = None;
-            }
-        }
-        s
+        let table = if demo { None } else { profile::load(world) }.unwrap_or_else(|| defaults(world));
+        Scores { world, table, naming: None, fresh: None, last: String::new(), keep: !demo, age: 0.0, dirty: false }
     }
 
     /// Opens the table of a world. Whoever is flying keeps their name.
@@ -131,10 +114,14 @@ impl Scores {
         }
     }
 
-    /// How many regions the best flight of a player has finished. The elders do not fly.
-    pub fn furthest(&self) -> usize {
-        let elder = |e: &&Entry| ELDERS.iter().chain(&MACHINES).any(|(name, ..)| *name == e.name);
-        self.table.iter().filter(|e| !elder(e)).map(|e| finished_by(self.world, e.region)).max().unwrap_or(0)
+    /// Only unversioned scores can supply missing history.
+    pub fn legacy_progress(world: World) -> Option<usize> {
+        profile::legacy(world).map(|table| furthest(world, &table))
+    }
+
+    #[cfg(test)]
+    fn furthest(&self) -> usize {
+        furthest(self.world, &self.table)
     }
 
     /// While a name is typed, letters are letters and not commands.
@@ -175,34 +162,30 @@ impl Scores {
 
     fn save(&self) {
         if self.keep {
-            file(self.world).write(&self.table.iter().map(line).collect::<String>());
+            profile::save(self.world, &self.table);
         }
     }
 }
 
+fn defaults(world: World) -> Vec<Entry> {
+    let rows = if world == World::Living { ELDERS } else { MACHINES };
+    rows.map(|(name, score, region)| Entry { name: name.into(), score, region, speed: 100, ship: Seed::default(), old: false }).into()
+}
+
+fn furthest(world: World, rows: &[Entry]) -> usize {
+    let elder = |e: &&Entry| ELDERS.iter().chain(&MACHINES).any(|(name, ..)| *name == e.name);
+    rows.iter().filter(|e| !elder(e) && !e.name.trim().is_empty()).map(|e| finished_by(world, e.region)).max().unwrap_or(0)
+}
+
+#[cfg(test)]
 fn line(e: &Entry) -> String {
     let rules = if e.old { String::new() } else { TODAY.to_string() };
     format!("{}\t{}\t{}\t{}\t{rules}{}\n", e.score, e.region, e.speed, e.name, sign(e.ship))
 }
 
-/// Lines it does not understand are left out.
+#[cfg(test)]
 fn parse(text: &str) -> Option<Vec<Entry>> {
-    let line = |l: &str| {
-        let mut f = l.splitn(4, '\t');
-        let (score, region, speed) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?, f.next()?.parse().ok()?);
-        let (typed, signs) = f.next().map(|r| r.split_once('\t').unwrap_or((r, "")))?;
-        let mut name = String::new();
-        typed.chars().for_each(|c| write(&mut name, c));
-        // The elders do not fly, so no rule is too old for them.
-        let elder = ELDERS.iter().zip(ONCE).find(|(e, once)| e.0 == name && (score == e.1 || score == *once)).map(|(e, _)| e.1);
-        let old = !signs.contains(TODAY) && elder.is_none();
-        let ship = SEEDS[1..].iter().find(|s| signs.contains(sign(**s))).copied().unwrap_or_default();
-        Some(Entry { name, score: elder.unwrap_or(score), region: if World::ALL.into_iter().any(|world| world.by_place(region).is_some()) { region } else { region.clamp(1, FREED) }, speed, ship, old })
-    };
-    let mut table: Vec<Entry> = text.lines().filter_map(line).collect();
-    table.sort_by_key(|e| std::cmp::Reverse(e.score));
-    table.truncate(PLACES);
-    (!table.is_empty()).then_some(table)
+    profile::parse_legacy(World::Living, text)
 }
 
 /// Adds one typed character, as far as the table can show it.
@@ -242,6 +225,10 @@ fn turn(name: &mut String, by: i32) {
 pub fn plugin(app: &mut App) {
     let demo = app.world().get_resource::<Options>().is_some_and(|o| o.demo);
     let world = app.world().get_resource::<Settings>().map_or(World::default(), |s| s.world);
+    if !demo {
+        // Convert both tables at startup, even if the player never opens the other world.
+        profile::load(world.other());
+    }
     app.insert_resource(Scores::load(demo, world))
         // Regions can change worlds without passing through the title screen.
         .add_systems(OnEnter(Screen::Playing), |run: Res<Run>, mut scores: ResMut<Scores>| scores.turn_to(run.world()))
@@ -513,7 +500,7 @@ mod tests {
                     previous.last = "JAY".into();
                     previous.keep = true;
                     previous.save();
-                    let other = dir.join(if world == World::Living { "scores_bionic.txt" } else { "scores.txt" });
+                    let other = dir.join(if world == World::Living { "scores_bionic.json" } else { "scores.json" });
                     let before = std::fs::read(&other).unwrap();
                     assert_eq!(previous.place(run.score), None);
 
@@ -540,7 +527,7 @@ mod tests {
                     let mut restart = App::new();
                     restart.add_plugins(crate::progress::plugin);
                     let progress = restart.world().resource::<crate::progress::Progress>();
-                    assert_eq!(progress.open(world, 1, false), won);
+                    assert!(!progress.open(world, 1, false), "a new score never substitutes for the history of completed regions");
                     assert!(!progress.open(world.other(), 1, false));
                 });
             }
@@ -585,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_damaged_file_loses_only_the_damaged_lines() {
-        let t = parse("5\t1\t100\tLOW\nnonsense\n70\t9\t150\tHigh One\n6\t1\t100\n").unwrap();
+        let t = parse("5\t1\t100\tLOW\nnonsense\n70\t7\t150\tHigh One\n6\t1\t100\n").unwrap();
         assert_eq!(t.iter().map(|e| (e.name.as_str(), e.score, e.region)).collect::<Vec<_>>(), [("HIGH ONE", 70, FREED), ("LOW", 5, 1)]);
         assert_eq!(parse("rubbish"), None);
     }
@@ -625,7 +612,8 @@ mod tests {
         for ship in SEEDS {
             let mut settings = Settings::default();
             settings.ship = ship;
-            let run = Run::start(&Options { ship: Some(ship), level: run.level, ..default() }, &settings, &default(), None);
+            let mut run = Run::start(&Options { ship: Some(ship), level: run.level, ..default() }, &settings, &default(), None);
+            run.score = 9;
             let (score, region, speed, ship) = flight(&run, false);
             let e = Entry { name: "DEEP".into(), score, region, speed, ship, old: false };
             assert_eq!(parse(&line(&e)).unwrap(), [e]);

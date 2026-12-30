@@ -143,7 +143,10 @@ enter the high scores. Esc pauses it, and from there you can end it.
 
 **About** on the title screen has the version, what the game does with your data, and a button that copies what a bug report needs.
 
-Your high scores, your settings and the regions you have finished are in `~/Library/Application Support/Diastole`.
+Your high scores, settings and finished regions live in `~/Library/Application Support/Diastole`.
+The first launch after an upgrade converts older saves automatically. Keep the whole folder together when backing up.
+You can still edit `settings.txt` while the game is closed. Leave the version line in place.
+[Save formats and recovery](docs/compatibility.md#profiles) explains the originals and backups.
 
 ## Change things
 
@@ -189,7 +192,8 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/heat.rs` | Paints a hot iPhone’s world coarser, and draws fewer frames where nobody flies |
 | `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
-| `src/storage.rs` | Local saves, backup and recovery |
+| `src/storage.rs`, `src/storage/migration.rs` | Local saves, backup, recovery and restart tests |
+| `src/scores/profile.rs`, `src/scores/fixtures.rs` | Score formats, validation and historical profiles |
 | `src/settings.rs`, `src/bindings.rs`, `src/controls.rs` | What the player can set; keys and buttons; input and the autopilot |
 | `src/audio.rs`, `src/voice.rs` | Music and effects; the announcer |
 | `tools/make_models.py`, `tools/make_textures.py` | Grow the models and the surfaces |

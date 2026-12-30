@@ -10,6 +10,7 @@ use crate::{
     bindings::{self, ACTIONS, Bind, FIRE, Keys, LAYOUTS, Pad},
     progress::Progress,
     seed::Seed,
+    storage::{self, Quality, Save, Source},
     touch::Fingers,
     world::World,
 };
@@ -213,8 +214,8 @@ impl Settings {
 
     fn write(&self) -> String {
         let mut out = format!(
-            "world = {}\nship = {}\ndisplay = {}\ngraphics = {}\nfps = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
-            self.world.key(),
+            "version = {}\nworld = {}\nship = {}\ndisplay = {}\ngraphics = {}\nfps = {}\nmusic = {}\nsound = {}\nvoice = {}\nspeed = {}\ngod = {}\nmouse = {}\n",
+            storage::VERSION, self.world.key(),
             self.ship.key(),
             name(&Display::ALL, self.display),
             name(&Graphics::ALL, self.graphics),
@@ -285,8 +286,12 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        let text = SETTINGS.read().unwrap_or_default();
-        Self { keep: true, ..Self::read(&text) }
+        let Source::Present(text) = SETTINGS.current() else { return Self { keep: true, ..Self::default() } };
+        let settings = Self { keep: true, ..Self::read(&text) };
+        if !text.lines().any(|l| l.split_once('=').is_some_and(|(key, _)| key.trim() == "version")) {
+            settings.save();
+        }
+        settings
     }
 
     pub fn save(&self) {
@@ -302,12 +307,28 @@ impl Settings {
 }
 
 // Keep hand-written settings usable. Only understood lines can replace a known-good backup.
-const SETTINGS: crate::storage::Save = crate::storage::Save::new("settings.txt", |text| {
+const SETTINGS: Save = Save::new("settings.txt", |text| {
+    let mut version = None;
     let written = Settings::read(text).write();
-    crate::storage::quality(text.lines().filter(|l| !l.trim().is_empty()).map(|l| {
-        l.split_once('=').is_some_and(|(key, value)| written.lines().any(|row| row.split_once('=')
-            .is_some_and(|(k, v)| k.trim() == key.trim() && v.trim() == value.trim())))
-    }))
+    let mut valid = vec![];
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Some((key, value)) = line.split_once('=') else {
+            valid.push(false);
+            continue;
+        };
+        if key.trim() == "version" {
+            if version.is_some() || value.trim().parse::<u32>() != Ok(storage::VERSION) {
+                return Quality::Unsupported;
+            }
+            version = Some(storage::VERSION);
+            continue;
+        }
+        valid.push(written.lines().any(|row| row.split_once('=').is_some_and(|(k, v)| k.trim() == key.trim() && v.trim() == value.trim())));
+    }
+    match storage::quality(valid) {
+        Quality::Good if version.is_none() => Quality::Legacy,
+        q => q,
+    }
 });
 
 pub fn plugin(app: &mut App) {
@@ -388,7 +409,7 @@ mod tests {
             let mut progress = game.world_mut().resource_mut::<Progress>();
             progress.finish(World::Bionic, 1);
             progress.finish(World::Living, 2);
-            for name in ["settings.txt", "regions.txt"] {
+            for name in ["settings.txt", "regions.json"] {
                 std::fs::write(dir.join(name), [0xff]).unwrap();
             }
             assert_eq!(Settings::load().world, World::Bionic);

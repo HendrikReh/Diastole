@@ -2,12 +2,19 @@
 
 use super::*;
 
-fn profile(files: &[(&str, &str)], check: impl FnOnce(Scores, Scores, Settings)) {
+fn profile(files: &[(&str, &str)], check: impl Fn(Scores, Scores, Settings)) {
     storage::scratch_profile(|dir| {
         for (name, text) in files {
             std::fs::write(dir.join(name), text).unwrap();
         }
-        check(Scores::load(false, World::Living), Scores::load(false, World::Bionic), Settings::load());
+        for _ in 0..3 {
+            check(Scores::load(false, World::Living), Scores::load(false, World::Bionic), Settings::load());
+            for (name, original) in files {
+                if *name != "settings.txt" {
+                    assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), *original);
+                }
+            }
+        }
     });
 }
 

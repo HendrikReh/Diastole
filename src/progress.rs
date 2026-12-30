@@ -7,16 +7,26 @@ use crate::{
     catalogue::{Region, RegionId},
     scores::{self, Scores},
     seed::Seed,
-    storage::{self, Save},
+    storage::{self, Quality, Save, Source},
     world::World,
 };
 
-/// A line for each world with the names of its lands, so that the order of the regions may change.
-const FILE: Save = Save::new("regions.txt", |text| {
-    let known = parse(text).len();
-    let listed = text.lines().map(|l| l.split_once('=').map_or(1, |(_, lands)| lands.split_whitespace().count())).sum::<usize>();
-    storage::quality((0..listed).map(|i| i < known))
+const LEGACY: Save = Save::new("regions.txt", |text| {
+    let mut valid = vec![];
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Some((world, keys)) = line.split_once('=').and_then(|(w, keys)| World::parse(w.trim()).map(|w| (w, keys))) else {
+            valid.push(false);
+            continue;
+        };
+        if keys.trim().is_empty() {
+            valid.push(true);
+        }
+        valid.extend(keys.split_whitespace().map(|key| world.route().iter().any(|r| r.key == key)));
+    }
+    storage::quality(valid)
 });
+
+const FILE: Save = Save::new("regions.json", |text| decode(text).map_or_else(|q| q, |(_, q)| q));
 
 #[derive(Resource, Default)]
 pub struct Progress {
@@ -30,12 +40,34 @@ impl Progress {
         if demo {
             return Self::default();
         }
-        let mut p = Progress { finished: FILE.read().map_or(vec![], |t| parse(&t)), keep: true };
-        // Flights from before this file was kept have left their mark in the high scores.
-        for world in World::ALL {
-            p.import(world.route(), Scores::load(false, world).furthest());
+        let finished = FILE.import(Self::legacy).and_then(|text| decode(&text).ok()).map_or_else(Vec::new, |(ids, _)| ids);
+        Self { finished, keep: true }
+    }
+
+    fn legacy() -> Option<String> {
+        let mut progress = Self::default();
+        match LEGACY.legacy() {
+            Source::Present(text) => {
+                for id in parse(&text) {
+                    progress.add(id);
+                }
+            }
+            // Only a profile without a history needs reconstruction. Never consult a new leaderboard here.
+            Source::Missing => {
+                let mut found = false;
+                for world in World::ALL {
+                    if let Some(count) = Scores::legacy_progress(world) {
+                        progress.import(world.route(), count);
+                        found = true;
+                    }
+                }
+                if !found {
+                    return None;
+                }
+            }
+            Source::Unavailable => return None,
         }
-        p
+        Some(progress.write())
     }
 
     fn import(&mut self, route: &[Region], finished: usize) {
@@ -72,8 +104,28 @@ impl Progress {
     }
 
     fn write(&self) -> String {
-        World::ALL.map(|w| format!("{} ={}\n", w.key(), self.finished.iter().filter_map(|id| w.route().iter().find(|r| r.id == *id)).map(|r| format!(" {}", r.key)).collect::<String>())).concat()
+        let finished: Vec<_> = self.finished.iter().map(|id| {
+            let (world, region) = World::ALL.into_iter().find_map(|w| w.route().iter().find(|r| r.id == *id).map(|r| (w, r))).expect("registered region");
+            serde_json::json!({"world": world.key(), "region": region.key})
+        }).collect();
+        storage::pretty(serde_json::json!({"version": storage::VERSION, "finished": finished}))
     }
+}
+
+fn decode(text: &str) -> Result<(Vec<RegionId>, Quality), Quality> {
+    let doc = storage::document(text)?;
+    let rows = doc["finished"].as_array().ok_or(Quality::Broken)?;
+    let mut finished = vec![];
+    for row in rows {
+        if let Some(world) = row["world"].as_str().and_then(World::parse)
+            && let Some(region) = world.route().iter().find(|r| row["region"] == r.key)
+            && !finished.contains(&region.id)
+        {
+            finished.push(region.id);
+        }
+    }
+    let quality = if finished.len() == rows.len() { Quality::Good } else if finished.is_empty() { return Err(Quality::Broken) } else { Quality::Partial };
+    Ok((finished, quality))
 }
 
 /// What it does not understand is left out.
@@ -133,8 +185,8 @@ mod tests {
     fn the_file_survives_damage() {
         let mut p = Progress::default();
         [(World::Living, 0), (World::Living, TRENCH), (World::Bionic, 4)].into_iter().for_each(|(w, r)| _ = p.finish(w, r));
-        assert_eq!(p.write(), "living = jungle trench\nbionic = mind\n");
-        assert_eq!(parse(&p.write()), p.finished);
+        assert_eq!(parse("living = jungle trench\nbionic = mind\n"), p.finished);
+        assert_eq!(decode(&p.write()).unwrap().0, p.finished);
         assert_eq!(parse("living = moon swamp\nsky = jungle\nrubbish\nbionic =\n"), [RegionId::Wood]);
     }
 
@@ -146,6 +198,21 @@ mod tests {
             assert_eq!(p.finished, [RegionId::Lava, RegionId::Cradles]);
             assert!(p.grown(Seed::Burr) && !p.grown(Seed::Coconut));
         });
+    }
+
+    #[test]
+    fn legacy_scores_cannot_override_history_or_invent_a_victory() {
+        for (history, place) in [(Some("living = swamp\nbionic =\n"), 7), (None, 99)] {
+            storage::scratch_profile(|dir| {
+                if let Some(text) = history {
+                    std::fs::write(dir.join("regions.txt"), text).unwrap();
+                }
+                std::fs::write(dir.join("scores.txt"), format!("900000\t{place}\t100\tASH\t+\n")).unwrap();
+                let p = Progress::load(false);
+                assert!(!p.grown(Seed::Coconut));
+                assert_eq!(p.finished.contains(&RegionId::Wood), history.is_some());
+            });
+        }
     }
 
     #[test]
@@ -164,7 +231,7 @@ mod tests {
                 for region in world.route() {
                     assert_eq!(original.finished.contains(&region.id), changed.finished.contains(&region.id));
                 }
-                assert_eq!(parse(&changed.write()), changed.finished);
+                assert_eq!(decode(&changed.write()).unwrap().0, changed.finished);
             }
         }
     }

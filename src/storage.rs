@@ -1,4 +1,4 @@
-//! Local text saves. Only replace a file once its successor and a copy of the old one are safely on disk.
+//! Local profile files. Only replace a file once its successor and a copy of the old one are safely on disk.
 
 use std::{
     fs::{self, File},
@@ -51,11 +51,13 @@ pub(crate) fn inside_profile(path: &Path) -> bool {
     resolved.is_ok_and(|p| p.starts_with(profile))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quality {
     Good,
+    Legacy,
     Partial,
     Broken,
+    Unsupported,
 }
 
 pub fn quality(rows: impl IntoIterator<Item = bool>) -> Quality {
@@ -67,6 +69,28 @@ pub fn quality(rows: impl IntoIterator<Item = bool>) -> Quality {
     if !good { Quality::Broken } else if bad { Quality::Partial } else { Quality::Good }
 }
 
+/// A failed read must never trigger an import of older data.
+pub enum Source {
+    Missing,
+    Present(String),
+    Unavailable,
+}
+
+pub const VERSION: u32 = 1;
+
+pub fn pretty(value: serde_json::Value) -> String {
+    format!("{value:#}\n")
+}
+
+pub fn document(text: &str) -> Result<serde_json::Value, Quality> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| Quality::Broken)?;
+    match value.get("version") {
+        Some(v) if *v == VERSION => Ok(value),
+        Some(_) => Err(Quality::Unsupported),
+        None => Err(Quality::Broken),
+    }
+}
+
 // Settings load before the window opens. Keep the most serious notice until the player can see it.
 static NOTICE: AtomicU8 = AtomicU8::new(0);
 
@@ -76,6 +100,7 @@ pub fn report(screen: Res<State<Screen>>, mut toast: MessageWriter<Toast>) {
             1 => toast.write(Toast::small("DAMAGED SAVE. USING A BACKUP")),
             2 => toast.write(Toast::small("SOME SAVED DATA COULD NOT BE READ")),
             3 => toast.write(Toast::small("COULD NOT SAVE CHANGES")),
+            4 => toast.write(Toast::small("UNSUPPORTED SAVE. FILE LEFT ALONE")),
             _ => return,
         };
     }
@@ -91,21 +116,51 @@ impl Save {
         Self { name, check }
     }
 
-    pub fn read(&self) -> Option<String> {
-        let path = file(self.name)?;
+    pub fn legacy(&self) -> Source {
+        self.source(false)
+    }
+
+    pub fn current(&self) -> Source {
+        self.source(true)
+    }
+
+    fn source(&self, repair: bool) -> Source {
+        let Some(path) = file(self.name) else { return Source::Unavailable };
         let (text, notice) = self.load(&path);
         if notice != 0 {
             warn!("could not read all of {}", self.name);
             NOTICE.fetch_max(notice, Ordering::Relaxed);
         }
-        text
+        // Repair only the live file. The legacy inputs remain byte-for-byte evidence.
+        if repair && notice == 1 && let Some(s) = &text && (self.check)(s) == Quality::Good {
+            self.write(s);
+        }
+        match text {
+            Some(text) => Source::Present(text),
+            None if notice == 0 => Source::Missing,
+            None => Source::Unavailable,
+        }
+    }
+
+    /// The new file is its own migration marker. Failed installs can be retried from untouched originals.
+    pub fn import(&self, legacy: impl FnOnce() -> Option<String>) -> Option<String> {
+        match self.current() {
+            Source::Present(text) => Some(text),
+            Source::Unavailable => None,
+            Source::Missing => {
+                let text = legacy()?;
+                self.write(&text);
+                Some(text)
+            }
+        }
     }
 
     fn load(&self, path: &Path) -> (Option<String>, u8) {
         let current = read(path);
         if let Ok(Some(bytes)) = &current && let Ok(text) = std::str::from_utf8(bytes) {
             match (self.check)(text) {
-                Quality::Good => return (Some(text.into()), 0),
+                Quality::Good | Quality::Legacy => return (Some(text.into()), 0),
+                Quality::Unsupported => return (None, 4),
                 Quality::Partial => return (Some(text.into()), 2),
                 Quality::Broken => {}
             }
@@ -114,8 +169,12 @@ impl Save {
         if matches!(current, Ok(None)) && matches!(backup, Ok(None)) {
             return (None, 0);
         }
-        if let Ok(Some(bytes)) = backup && let Ok(text) = String::from_utf8(bytes) && (self.check)(&text) == Quality::Good {
-            return (Some(text), 1);
+        if let Ok(Some(bytes)) = backup && let Ok(text) = String::from_utf8(bytes) {
+            match (self.check)(&text) {
+                Quality::Good | Quality::Legacy => return (Some(text), 1),
+                Quality::Unsupported => return (None, 4),
+                _ => {}
+            }
         }
         (None, 2)
     }
@@ -126,9 +185,10 @@ impl Save {
             return;
         }
         let path = file(self.name).ok_or_else(|| io::Error::other("no home directory"));
-        if let Err(e) = path.and_then(|path| self.replace(&path, text, || Ok(()))) {
-            warn!("could not save {}: {e}", self.name);
-            NOTICE.store(3, Ordering::Relaxed);
+        if path.and_then(|path| self.replace(&path, text, checkpoint)).is_err() {
+            // An OS error can contain a personal path. Only the fixed file name belongs in diagnostics.
+            warn!("could not save {}", self.name);
+            NOTICE.fetch_max(3, Ordering::Relaxed);
         }
     }
 
@@ -138,14 +198,49 @@ impl Save {
         }
         let dir = path.parent().unwrap();
         fs::create_dir_all(dir)?;
+        let classify = |bytes: &[u8]| std::str::from_utf8(bytes).map_or(Quality::Broken, self.check);
+        let backup = path.with_added_extension("bak");
         let old = read(path)?;
+        if old.as_deref().is_some_and(|b| classify(b) == Quality::Unsupported)
+            || read(&backup)?.as_deref().is_some_and(|b| classify(b) == Quality::Unsupported)
+        {
+            return Err(io::Error::other("unsupported save"));
+        }
         if let Some(bytes) = old {
-            let sound = std::str::from_utf8(&bytes).is_ok_and(|s| (self.check)(s) == Quality::Good);
-            let copy = if sound { path.with_added_extension("bak") } else { unique(path, "damaged") };
+            let copy = match classify(&bytes) {
+                Quality::Good => backup,
+                // Settings keep their familiar name. A later rotation must never remove the unversioned original.
+                Quality::Legacy => {
+                    let original = path.with_added_extension("legacy");
+                    match read(&original)? {
+                        None => install(&original, &bytes, &mut checkpoint)?,
+                        Some(prior) if prior != bytes => install(&unique(path, "legacy"), &bytes, &mut checkpoint)?,
+                        _ => {}
+                    }
+                    backup
+                }
+                _ => unique(path, "damaged"),
+            };
             install(&copy, &bytes, &mut checkpoint)?;
         }
         install(path, text.as_bytes(), &mut checkpoint)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static INTERRUPT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+fn checkpoint() -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(left) = INTERRUPT.get() {
+        INTERRUPT.set(Some(left.saturating_sub(1)));
+        if left == 0 {
+            return Err(ErrorKind::Interrupted.into());
+        }
+    }
+    Ok(())
 }
 
 // Even a full table is well under a kilobyte. Refuse to overwrite anything unexpectedly large.
@@ -198,6 +293,9 @@ fn install(path: &Path, bytes: &[u8], checkpoint: &mut impl FnMut() -> io::Resul
     }
     result
 }
+
+#[cfg(test)]
+mod migration;
 
 #[cfg(test)]
 mod tests {

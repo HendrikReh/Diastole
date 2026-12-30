@@ -18,7 +18,8 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 - **Test with a scratch `HOME`.** `~/Library/Application Support/Diastole` holds the player's high scores and settings. `--demo`
   reads and writes neither. Every other run needs `HOME` set to a scratch folder.
 - **Lay out code by hand.** Lines are long on purpose and `cargo fmt` would rewrite most files. Match the lines around you.
-- **Do not use GitHub CI.** Tests run on this Mac, and the website is offline because GitHub Pages needs CI to publish it.
+- **Run tests locally.** This M4 Pro Mac with 64 GiB is the priority target for the first production release.
+  Local checks need no GitHub CLI. Do not use GitHub CI. The website is offline because GitHub Pages needs CI to publish it.
   Leave the workflow in `.github/` switched off and look at `pages/` in a local browser.
 
 ## Commands
@@ -219,6 +220,9 @@ while the screen is locked. Take frame times from a run without it.
   around them: the script puts all runs in as data, and `python3 tools/phone.py --page` does only that, to try out changes to the page.
 - **A keeper of the shop** is an entry in `KEEPERS` in `src/shop.rs` and one in `tools/make_pictures.py`, with a picture `hollow_` plus
   the name. The ship on the bench hides everything below the shoulders.
+- **Local profiles.** Keep the version line in `settings.txt`. The two JSON score tables and `regions.json` use stable
+  keys. Use `storage::Save` and the [migration checks](docs/testing.md#profile-migration) when changing a reader.
+  Only missing history can be reconstructed from old text scores. New score tables never grant progress.
 - **Settings** are read tolerantly: a line the game does not understand keeps its default. New ones get a line in `rows`,
   `step`, `dial`, `set`, `read` and `write` in `src/settings.rs`, and a sign in `SIGNS` in `src/setup.rs`. `dial` says how the
   value is drawn: names, a scale or a switch.
