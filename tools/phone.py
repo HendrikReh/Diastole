@@ -5,13 +5,16 @@ python3 tools/phone.py --page
 
 Builds the game and installs it with tools/ios.sh, then the autopilot flies. l1 to l7 are the regions of the living world, b1 to b6
 those of the bionic one. --installed flies what is on the phone already. Every run is kept in dist/phone, and dist/phone/index.html
-compares any two of them, with pictures. --page only makes that page again.
+compares compatible runs, with pictures. --page only makes that page again.
 
 The iPhone has to be plugged in, unlocked and left alone, with Auto-Lock set to Never. It starts the game once for each region and rests
 before each of them, because a warm chip slows itself down. All thirteen take about fifty minutes.
 PHONE names one of several iPhones. For variants on this Mac there is tools/measure.py.
 """
-import argparse, datetime, json, os, re, shutil, statistics, subprocess, sys, tempfile, time
+from pathlib import Path
+import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, tempfile, time
+
+from hud import require_frames, samples
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNS = f"{ROOT}/dist/phone"
@@ -39,7 +42,7 @@ def regions():
     for letter, world, folder in ("l", "living", "assets/levels"), ("b", "bionic", "assets/levels/bionic"):
         for file in sorted(os.listdir(f"{ROOT}/{folder}")):
             if file.endswith(".txt"):
-                title = re.search(r"^title: *(.+)$", open(f"{ROOT}/{folder}/{file}").read(), re.M)[1]
+                title = re.search(r"^title: *(.+)$", (Path(ROOT) / folder / file).read_text(), re.M)[1]
                 found.append({"key": f"{letter}{file[0]}", "world": world, "number": int(file[0]), "title": title})
     return found
 
@@ -60,7 +63,7 @@ def ask(*command):
         os.remove(path)
     run("xcrun", "devicectl", *command, "--json-output", path)
     try:
-        return json.load(open(path))["result"]
+        return json.loads(Path(path).read_text())["result"]
     except (OSError, KeyError, ValueError):
         return {}
 
@@ -74,6 +77,18 @@ def find_phone():
         if not want or want in (hard["udid"], soft.get("name")):
             return {"id": hard["udid"], "name": soft.get("name", ""), "model": hard.get("marketingName", "iPhone"), "ios": soft.get("osVersionNumber", "")}
     sys.exit("No iPhone is connected.")
+
+
+def device_alias(identifier):
+    """Keep the phone's name and hardware ID out of the report. The key stays outside the runs folder."""
+    key = Path(RUNS).parent / ".phone-key"
+    if not key.exists():
+        with os.fdopen(os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as out:
+            out.write(os.urandom(32))
+    secret = key.read_bytes()
+    if len(secret) != 32:
+        sys.exit("Invalid local phone key.")
+    return hashlib.blake2s(identifier.encode(), key=secret, digest_size=8).hexdigest()
 
 
 def busy(phone):
@@ -161,19 +176,20 @@ def takeoff(log):
 
 def frames(log, start, seconds):
     """GPU time of every frame in that part of the flight, how long each stayed on the screen, and the most memory, in GB."""
-    seen, gpu, shown, memory = set(), [], [], 0.0
-    for line in log.splitlines():
-        found = re.search(r"metal-HUD: ([\d.,]+)", line)
-        # Every line is there twice, and each tells about the second before it.
-        if not found or found[1] in seen or not start + SETTLE + 1 <= (stamp(line) or 0) <= start + SETTLE + seconds + 1:
-            continue
-        seen.add(found[1])
-        # First three numbers about this second, then two for each frame: since the last one, and on the GPU.
-        numbers = [float(n) for n in found[1].split(",") if n]
-        memory = max(memory, numbers[2] / 1024)
-        pairs = numbers[3:]
-        shown += pairs[: len(pairs) // 2 * 2 : 2]
-        gpu += pairs[1::2]
+    if start is None:
+        raise ValueError("missing takeoff")
+    gpu, shown, memory, count = [], [], 0.0, 0
+    # Each line describes the preceding second.
+    for line, used, intervals, times in samples(log):
+        if start + SETTLE + 1 <= (stamp(line) or 0) < start + SETTLE + seconds + 1:
+            memory = max(memory, used)
+            gpu.extend(times)
+            shown.extend(intervals)
+            count += 1
+    require_frames(gpu)
+    # A report can drift across a boundary. A few busy seconds cannot stand in for the whole region.
+    if count < seconds - 1:
+        raise ValueError(f"only {count} HUD samples in {seconds} seconds")
     return gpu, shown, memory
 
 
@@ -183,7 +199,7 @@ def fly(phone, region, seconds, folder):
     options = ["--demo", "--god", "--mute", "--kit", "2", "--world", region["world"], "--level", str(region["number"])]
     with open(path, "w") as out:
         game = subprocess.Popen(["xcrun", "devicectl", "device", "process", "launch", "--terminate-existing", "--console", "--environment-variables", json.dumps(HUD), "--device", phone["id"], APP, "--", *options], stdout=out, stderr=subprocess.STDOUT)
-    log = lambda: open(path, errors="replace").read()
+    log = lambda: Path(path).read_text(errors="replace")
     try:
         patience = time.time() + 45
         while not takeoff(log()):
@@ -204,8 +220,11 @@ def fly(phone, region, seconds, folder):
         # Ending the console ends the game, too, so that the phone can cool.
         game.terminate()
         game.wait()
-    gpu, shown, memory = frames(log(), takeoff(log()), seconds)
-    if len(gpu) < 100:
+    data = log()
+    try:
+        gpu, shown, memory = frames(data, takeoff(data), seconds)
+    except ValueError as error:
+        print(f"{region['key']}: {error}", flush=True)
         return None
     tenths = statistics.quantiles(gpu, n=10)
     found = {"gpu": statistics.median(gpu), "quiet": tenths[0], "slow": tenths[8], "fps": 1000 / statistics.mean(shown), "memory": memory}
@@ -221,21 +240,29 @@ def runs():
     found = []
     for name in sorted(os.listdir(RUNS)):
         try:
-            found.append(json.load(open(f"{RUNS}/{name}/run.json")) | {"folder": name})
+            found.append(json.loads((Path(RUNS) / name / "run.json").read_text()) | {"folder": name})
         except (OSError, ValueError):
             pass
     return [r for r in found if r["flights"]]
 
 
 def alike(a, b):
-    """Whether two runs can be compared: the same phone, the same part of the flight and the same rest before it."""
-    return a["phone"] == b["phone"] and a["seconds"] == b["seconds"] and a.get("rest") == b.get("rest")
+    """Compare identified builds on the same cool phone, including when the executable changed."""
+    if not all(a.get(key) and a[key] == b.get(key) for key in ("alias", "phone", "ios", "seconds", "rest")):
+        return False
+    if a["rest"] < REST or a["seconds"] <= 0 or not all(r.get("build") and not r.get("installed") for r in (a, b)):
+        return False
+    shared = {f["key"] for f in a["flights"]} & {f["key"] for f in b["flights"]}
+    return bool(shared) and all(f.get("heat") == "Nominal" for r in (a, b) for f in r["flights"] if f["key"] in shared)
 
 
 def page():
-    data = json.dumps({"limit": LIMIT, "runs": runs()}, ensure_ascii=False).replace("<", "\\u003c")
-    with open(f"{RUNS}/index.html", "w") as out:
-        out.write(open(f"{ROOT}/tools/phone.html").read().replace("RUNS_GO_HERE", data))
+    reports = runs()
+    for now in reports:
+        now["compare"] = [i for i, other in enumerate(reports) if other is not now and alike(now, other)]
+    data = json.dumps({"limit": LIMIT, "runs": reports}, ensure_ascii=False).replace("<", "\\u003c")
+    template = (Path(ROOT) / "tools/phone.html").read_text()
+    (Path(RUNS) / "index.html").write_text(template.replace("RUNS_GO_HERE", data))
 
 
 def table(now, before):
@@ -261,6 +288,8 @@ def main():
     if want.page:
         return page() if runs() else sys.exit("There are no runs yet.")
 
+    if want.seconds <= 0:
+        asks.error("seconds must be positive")
     every = regions()
     only = [k for k in want.only.split(",") if k]
     if unknown := set(only) - {r["key"] for r in every}:
@@ -270,19 +299,23 @@ def main():
         places = ["/Applications", os.path.expanduser("~/Applications"), *(f"/Volumes/{v}/Applications" for v in os.listdir("/Volumes"))]
         os.environ["DEVELOPER_DIR"] = next((f"{p}/Xcode.app/Contents/Developer" for p in places if os.path.isdir(f"{p}/Xcode.app")), "")
     phone = find_phone()
-    # Before the build, because somebody may commit while it runs.
-    commit = run("git", "-C", ROOT, "rev-parse", "--short", "HEAD").strip()
-    changed = bool(run("git", "-C", ROOT, "status", "--porcelain", "--", "src", "assets", "Cargo.toml", "Cargo.lock", "tools/ios.sh").strip())
+    alias = device_alias(phone["id"])
+    commit, changed, build = None, False, None
     if not want.installed:
+        # Before the build, because somebody may commit while it runs.
+        commit = run("git", "-C", ROOT, "rev-parse", "--short", "HEAD").strip()
+        changed = bool(run("git", "-C", ROOT, "status", "--porcelain", "--", "src", "assets", "Cargo.toml", "Cargo.lock", "tools/ios.sh").strip())
         # It takes minutes, so nobody has to wait for the phone meanwhile. Installing would end a flight, so that waits for its turn.
         subprocess.run([f"{ROOT}/tools/ios.sh", "device"], env=os.environ | {"PHONE": phone["id"], "BUILD": "only"}, check=True)
+        with (Path(ROOT) / "dist/ios/device/Diastole.app/Diastole").open("rb") as binary:
+            build = hashlib.file_digest(binary, "sha256").hexdigest()
         ready(phone, cool=False)
         subprocess.run(["xcrun", "devicectl", "--quiet", "device", "install", "app", "--device", phone["id"], f"{ROOT}/dist/ios/device/Diastole.app"], check=True)
 
     now = datetime.datetime.now()
     folder = f"{RUNS}/{now:%Y-%m-%d-%H%M%S}"
     os.makedirs(folder)
-    record = {"name": want.name, "when": now.isoformat(timespec="minutes"), "phone": phone["model"], "ios": phone["ios"], "seconds": want.seconds, "rest": REST, "commit": commit, "changed": changed, "installed": want.installed, "flights": []}
+    record = {"name": want.name, "when": now.isoformat(timespec="minutes"), "phone": phone["model"], "alias": alias, "build": build, "ios": phone["ios"], "seconds": want.seconds, "rest": REST, "commit": commit, "changed": changed, "installed": want.installed, "flights": []}
     flown = [r for r in every if not only or r["key"] in only]
     # The flight, its picture and reading the heat take three quarters of a minute.
     print(f"{len(flown)} regions, about {len(flown) * (REST + 45) / 60:.0f} minutes, most of them to let the iPhone cool", flush=True)
@@ -292,7 +325,7 @@ def main():
                 warm = ready(phone)
                 if flight := fly(phone, region, want.seconds, folder):
                     break
-                print(f"{region['key']} {region['title']}: the flight was cut short, once more", flush=True)
+                print(f"{region['key']} {region['title']}: no usable measurement, once more", flush=True)
             else:
                 print(f"{region['key']} {region['title']}: gave up, see {os.path.relpath(folder, os.getcwd())}/{region['key']}.log", flush=True)
                 continue

@@ -78,12 +78,11 @@
   const newest = runs.map((r, i) => i).reverse()
   for (const i of newest) $('now').append(new Option(label(runs[i]), i))
 
-  // Only runs of the same phone and the same length say something about each other.
+  // The terminal and the page share the comparison rules in phone.py.
   function offer() {
-    const now = +$('now').value, alike = newest.filter(i => i !== now && runs[i].phone === runs[now].phone && runs[i].seconds === runs[now].seconds)
+    const now = +$('now').value, alike = newest.filter(i => runs[now].compare.includes(i))
     $('before').replaceChildren(new Option('nothing', -1), ...alike.map(i => new Option(label(runs[i]), i)))
-    // One with another rest can be chosen, too, but the page does not begin with it.
-    $('before').value = alike.find(i => i < now && runs[i].rest === runs[now].rest) ?? -1
+    $('before').value = alike.find(i => i < now) ?? -1
   }
 
   function tip(at, title, rows) {
@@ -96,12 +95,15 @@
   function draw() {
     const now = runs[$('now').value], before = runs[$('before').value], old = Object.fromEntries((before?.flights ?? []).map(f => [f.key, f])), all = now.flights
     $('title').textContent = `Diastole on the ${now.phone}`
-    $('about').textContent = `iOS ${now.ios}, ${day(now)}. ${now.seconds} seconds of autopilot in every region. ` + (now.installed ? 'The build that was on the phone already.' : `Built from ${now.commit}${now.changed ? ' with changes that are not committed' : ''}.`) + (before && before.ios !== now.ios ? ` The other run was on iOS ${before.ios}, which may make a difference of its own.` : '') + (before && before.rest !== now.rest ? ' The phone did not rest for the same time before the flights of both runs, so heat may explain a difference.' : '')
+    const device = now.alias ? 'device ' + now.alias : 'device unknown'
+    const build = now.build ? 'build ' + now.build.slice(0, 12) : 'build unknown'
+    const source = now.commit && !now.installed ? ', revision ' + now.commit + (now.changed ? ' with local changes' : '') : ''
+    $('about').textContent = 'iOS ' + now.ios + ', ' + device + ', ' + build + source + '. ' + day(now) + '. ' + now.seconds + ' seconds per region.'
 
     const smooth = all.filter(f => f.fps >= 58).length, worst = all.reduce((a, b) => b.gpu > a.gpu ? b : a), warm = all.filter(f => f.heat && f.heat !== 'Nominal').length, silent = all.filter(f => !f.heat).length
     // The rate can change while the time of the chip does not, when frames no longer wait for the display.
     const mean = list => (list.reduce((s, f) => s + f.fps, 0) / list.length).toFixed(0), was = f => old[f.key] ? `, was ${old[f.key].fps.toFixed(0)}` : ''
-    $('tiles').replaceChildren(...[[`${smooth} of ${all.length}`, 'regions run at 60 frames a second'], [mean(all), 'frames a second on average' + (all.every(f => old[f.key]) ? `, was ${mean(all.map(f => old[f.key]))}` : '')], [ms(worst.gpu), `slowest region: ${worst.title}`], [warm ? `${warm} of ${all.length}` : 'None', 'flights started on a warm phone' + (silent ? `, ${silent} unknown` : '')]].map(([b, t]) => { const d = el('div'); d.append(el('b', '', b), el('span', 'soft', t)); return d }))
+    $('tiles').replaceChildren(...[[`${smooth} of ${all.length}`, 'regions at 58 FPS or above'], [mean(all), 'frames a second on average' + (all.every(f => old[f.key]) ? `, was ${mean(all.map(f => old[f.key]))}` : '')], [ms(worst.gpu), `slowest region: ${worst.title}`], [warm ? `${warm} of ${all.length}` : 'None', 'flights started on a warm phone' + (silent ? `, ${silent} unknown` : '')]].map(([b, t]) => { const d = el('div'); d.append(el('b', '', b), el('span', 'soft', t)); return d }))
 
     const legend = [['bar', label(now)], ...(before ? [['tick', label(before)]] : [])].map(([c, t]) => { const s = el('span'); s.append(el('i', c), t); return s })
     $('legend').replaceChildren(...before ? legend : [])

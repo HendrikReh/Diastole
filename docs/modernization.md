@@ -16,7 +16,7 @@ This is an approved design. The current game still uses variable frame time, tex
 
 ## First implementation
 
-The first changes cover flight routing, pausing, assistance and [local saves](compatibility.md#profiles). The assessment below records the starting point at `d67e4f6`. Its source line numbers refer to that revision. See [local verification](testing.md#flight-and-profile-regressions) for the corresponding checks in this checkout.
+The first changes cover flight routing, pausing, assistance, [local saves](compatibility.md#profiles) and [packaging and measurement checks](testing.md#packaging-and-measurements). The assessment below records the starting point at `d67e4f6`. Its source line numbers refer to that revision. See [local verification](testing.md#flight-and-profile-regressions) for the corresponding checks in this checkout.
 
 ## Assessment
 

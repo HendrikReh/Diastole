@@ -42,6 +42,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Fixed
 
+- Mac and iOS packages now use the selected build and drop obsolete assets. `./tools/release.sh --check` catches stale Mac
+  versions and existing downloads before signing or upload.
+- Benchmarks exclude flights that switch graphics quality or lack enough frames. Phone reports distinguish devices of the
+  same model, compare known builds on a cool phone and label the 58 FPS threshold.
 - A flight started in Regions now checks and saves its score in the world you chose there. Existing tables stay as they were.
 - Pausing after losing a ship keeps the wait for the next one. Resuming can no longer bring two ships into play.
 - Pausing as a guardian or boss falls no longer leaves the region stuck.

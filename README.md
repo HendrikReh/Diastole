@@ -27,7 +27,7 @@ Every texture, sound and piece of music is synthesized. The game plays offline, 
 
 ## Install
 
-**[Download Diastole for Mac](https://github.com/HendrikReh/Diastole/releases/latest)**, unzip it and move it to your
+With access to the repository, **[download Diastole for Mac](https://github.com/HendrikReh/Diastole/releases/latest)**, unzip it and move it to your
 applications. It needs a Mac with Apple silicon and is signed and notarized by Apple.
 
 Or build it yourself. That takes Apple’s command line tools (`xcode-select --install`) and Rust 1.97.1 or newer from
@@ -41,7 +41,13 @@ open dist/Diastole.app
 ```
 
 The first build compiles the Bevy engine and takes several minutes. An app you build yourself is signed only for the Mac that
-built it.
+built it. The Mac and iOS scripts use the executable Cargo reports, including with a custom `CARGO_TARGET_DIR`.
+They assemble a fresh app and keep the previous one until signing succeeds. For a simulator build without installation
+or launch, use `BUILD=only ./tools/ios.sh sim`.
+
+`./tools/release.sh --check` checks a Mac release candidate locally with Python 3.11 or newer. It checks the working tree,
+version, local tags, changelog and destination zip. It stops before building or signing. Running the script without
+`--check` sends the signed app to Apple. See [local verification](docs/testing.md#packaging-and-measurements).
 
 Developed and tested on macOS 27.3 with an M4 Pro.
 
@@ -172,10 +178,11 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `tools/make_pictures.py` | Renders the pictures in the shop, of the gifts, the high scores, the settings, the two worlds and their regions from those models |
 | `tools/make_signs.py` | Draws the small signs that say what a gift changes or what a setting is about |
 | `tools/make_audio.py`, `tools/make_voice.py` | Music and effects; the announcer’s lines |
-| `tools/package.sh`, `tools/release.sh` | Build the app for this Mac; sign, notarize and zip it for others |
+| `tools/package.sh`, `tools/release.sh` | Build the app for this Mac or prepare a signed, notarized download |
+| `tools/build.py`, `tools/bundle.sh`, `tools/preflight.py` | Locate the built game, stage fresh apps and check a Mac release candidate |
 | `tools/ios.sh` | Build the prototype for an iPhone or its simulator, and start it there. Or pack it for the App Store |
 | `tools/ios/` | What Apple wants to know about privacy. The About dialog says the same |
-| `tools/measure.py` | Measures how long the graphics chip works on a frame, and compares variants or builds |
+| `tools/measure.py`, `tools/hud.py` | Measures how long the graphics chip works on a frame, and compares variants or builds |
 | `tools/phone.py` | Flies every region on a connected iPhone and makes a page of the results, with pictures. `tools/phone.html` is that page |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |
 | `AGENTS.md` | Rules and facts for coding agents. `CLAUDE.md` only imports it |
@@ -214,6 +221,8 @@ python3 tools/measure.py --level 5 --size 1920x1080 --vs="--size 1280x720"
 ```
 
 `--vs="@<program>"` compares with another build, and `--read` evaluates the log of an iPhone. The start of the script says how to get one.
+A change of graphics quality or fewer than 100 usable frames cancels the comparison, including with `--read`.
+Repeat all variants together on a quiet machine.
 
 ### High and fast graphics
 
@@ -259,14 +268,20 @@ Before you start it:
 `--only l5,b6` flies only some regions: `l1` to `l7` are those of the living world, `b1` to `b6` those of the bionic one. `--installed`
 flies the build that is on the phone already. Ctrl-C stops a run and keeps the regions that are done.
 
-Open `dist/phone/index.html` for the results. It compares any two runs:
+Open `dist/phone/index.html` for the results. `python3 tools/phone.py --page` rebuilds it without connecting to a phone.
+The script uses Python 3.11 or newer. Each phone gets a local alias made with a random key in `dist/.phone-key`.
+Keep that key private and in place so the same phone keeps its alias. The report records a digest of the installed
+executable when the script builds it. Older runs and `--installed` runs remain visible on their own.
+
+Comparisons require identified builds, matching phone aliases, models, iOS versions, durations and rest intervals.
+The runs must share at least one region and the phone must have started cool in all shared regions. A quality change,
+fewer than 100 frames or more than one missing second of samples triggers another attempt after the usual rest.
 
 - **Typical frame** is what the player gets. 60 frames a second need 16.7 ms.
 - **Its change** compares the fastest tenth of the frames, because heat moves the others more. Believe it from three percent on, but only
   between runs with about the same frames a second: a chip that never rests gets hot and slows down, and then that tenth takes longer, too.
   Otherwise go by the frames a second. Two runs of the same build, over five regions, differed by up to 2.5 percent here and by up to 1.4
-  frames a second, so fly again when a change is not clearly above that. Only runs of the same phone and the same `--seconds` are offered
-  for a comparison. Runs from before the rest was built in can still be chosen, and the page says that heat may explain the difference.
+  frames a second, so fly again when a change is not clearly above that.
 - **Frames a second** is what arrives on the screen. A region around 16.7 ms comes close to 60, but not all the way.
 - **How it looks** shows both runs at the same moment of the flight. Compare the land, because the autopilot flies differently every time.
 
@@ -283,13 +298,13 @@ This packs `dist/ios/store/Diastole.xcarchive` on this Mac and sends nothing to 
 SIGN=store ./tools/ios.sh store
 ```
 
-Now Xcode registers the app under your account, has a certificate and a profile for the App Store made, and writes `dist/ios/store/Diastole.ipa`.
+Move any previous `dist/ios/store/Diastole.ipa` aside before exporting. Xcode registers the app under your account, has a certificate and a profile for the App Store made, and writes `dist/ios/store/Diastole.ipa`.
 It does not upload it. Apple's app Transporter does, once the app has an entry in App Store Connect. The number of the build is the number of
 commits, so commit before every upload.
 
 ## Licence
 
-© 2026 Hendrik Reh. The source is public, and the game is free for noncommercial use under the
+© 2026 Hendrik Reh. The game is free for noncommercial use under the
 [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may play it, read it, change it and share it, with or without your
 changes, as long as nobody makes money with it. Pass the licence and its "Required Notice" line on with every copy. This
 covers everything in this repository: code, models, pictures, sounds, music, voices and texts.

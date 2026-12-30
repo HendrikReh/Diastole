@@ -6,13 +6,17 @@
 # for the App Store made under your account. It never uploads.
 # Needs Xcode, and once: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 # An iPhone also needs developer mode, and Xcode an account. The app and the phone are then registered with Apple under that account.
-# PHONE names one of several iPhones or simulators, TEAM another team than that of the certificate. BUILD=only stops before anything on the phone changes,
-# for tools/phone.py, which waits for its turn there.
+# PHONE names one of several iPhones or simulators, TEAM another team than that of the certificate. BUILD=only stops before installing or launching
+# on a simulator or phone. The device build can still register the phone with Apple.
 set -e
 cd "$(dirname "$0")/.."
 where=${1:-sim}
 [[ $where == sim || $where == device || $where == store ]] || { sed -n '2,/^set -e/s/^# //p' "$0"; exit 2 }
 (( $# )) && shift
+if [[ $where == store && $SIGN == store && ( -e dist/ios/store/Diastole.ipa || -L dist/ios/store/Diastole.ipa ) ]]; then
+  echo "Move the existing dist/ios/store/Diastole.ipa before exporting another one." >&2
+  exit 1
+fi
 id=io.github.hendrikreh.diastole
 least=17.0
 
@@ -34,28 +38,23 @@ number=$version
 [[ $where == store ]] && number=$(git rev-list --count HEAD)
 
 # Only the Rust of rustup has the parts for iPhones, whatever other one is in the PATH.
-RUSTC=$(rustup which rustc) IPHONEOS_DEPLOYMENT_TARGET=$least "$(rustup which cargo)" build --release --target $target
-
-# Files that are gone from assets stay in here until somebody clears the folder.
-app=dist/ios/$where/Diastole.app
-mkdir -p "$app/assets"
-cp -f target/$target/release/diastole "$app/Diastole"
-rsync -a --exclude .DS_Store assets/audio assets/models assets/pictures assets/textures "$app/assets/"
-cp -f LICENSE.md "$app/"
+source tools/bundle.sh
+trap cleanup_bundle EXIT ZERR
+export PATH="$(dirname "$(rustup which cargo)"):$PATH"
+export RUSTC="$(rustup which rustc)" IPHONEOS_DEPLOYMENT_TARGET=$least
+# Calling Cargo directly skips rustup's library search path. rust-objcopy needs this copy of LLVM to strip debug info.
+DYLD_FALLBACK_LIBRARY_PATH="${RUSTC:h:h}/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}" stage_app "dist/ios/$where" "$target"
 cp -f tools/ios/PrivacyInfo.xcprivacy "$app/"
-python3 tools/licences.py "$app/Third-party licences.txt" $target
 
 # The icon of the Mac without its frame. iOS cuts the corners itself and wants nothing transparent, so what the round corners of the
 # Mac leave open gets the colour around it. The App Store takes the icon from the catalogue, in its full size.
-icons=dist/ios/icons
-rm -rf $icons
+icons=$work/icons
 mkdir -p $icons/Assets.xcassets/AppIcon.appiconset
 magick tools/icon.png -crop 824x824+100+100 +repage \( +clone -background "#0c1407" -alpha remove -blur 0x30 \) +swap -composite \
   -alpha off -resize 1024x1024 -strip $icons/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 echo '{"info":{"author":"xcode","version":1}}' > $icons/Assets.xcassets/Contents.json
 echo '{"images":[{"filename":"AppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' \
   > $icons/Assets.xcassets/AppIcon.appiconset/Contents.json
-rm -f "$app"/*.png(N)
 xcrun actool $icons/Assets.xcassets --compile "$app" --app-icon AppIcon --platform $sdk --minimum-deployment-target $least \
   --target-device iphone --target-device ipad --output-partial-info-plist $icons/icons.plist --warnings --errors > $icons/actool.log || { cat $icons/actool.log; exit 1 }
 
@@ -113,6 +112,9 @@ team() {
 
 if [[ $where == sim ]]; then
   codesign --force --sign - "$app"
+  install_bundle "$app"
+  app=$output/Diastole.app
+  [[ $BUILD == only ]] && { echo "Built $app."; exit 0 }
   # An Apple TV may be on, too, so "booted" is not enough.
   on=$(xcrun simctl list devices booted | sed -nE '/-- iOS/,/-- (tv|watch|vision)OS/s/^ *(.*) \(([0-9A-F-]{36})\) \(Booted\).*/\2 \1/p' | grep -F -m1 "$PHONE" | cut -d' ' -f1 || true)
   [[ -n $on ]] || { echo "Built $app. Start a simulator to run it."; exit 0 }
@@ -142,8 +144,7 @@ P
   codesign --force --timestamp=none --sign "Apple Development" --entitlements dist/ios/store/entitlements.plist "$app"
   codesign --verify --strict "$app"
 
-  archive=dist/ios/store/Diastole.xcarchive
-  rm -rf $archive dist/ios/store/Diastole.ipa
+  archive=$work/Diastole.xcarchive
   mkdir -p $archive/Products/Applications
   ditto "$app" $archive/Products/Applications/Diastole.app
   cat > $archive/Info.plist <<P
@@ -166,6 +167,9 @@ P
 </dict></plist>
 P
   plutil -lint -s $archive/Info.plist
+  install_bundle "$app"
+  install_bundle "$archive"
+  archive=$output/Diastole.xcarchive
   echo "Built $archive, version $version ($number). Nothing was sent to Apple."
   [[ $SIGN == store ]] || exit 0
 
@@ -180,8 +184,8 @@ P
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
 P
-  xcodebuild -quiet -exportArchive -archivePath $archive -exportOptionsPlist dist/ios/store/export.plist -exportPath dist/ios/store/export -allowProvisioningUpdates
-  mv -f dist/ios/store/export/Diastole.ipa dist/ios/store/Diastole.ipa
+  xcodebuild -quiet -exportArchive -archivePath $archive -exportOptionsPlist dist/ios/store/export.plist -exportPath "$work/export" -allowProvisioningUpdates
+  ln "$work/export/Diastole.ipa" "$output/Diastole.ipa"
   echo "Built dist/ios/store/Diastole.ipa, signed for the App Store. It was not uploaded."
 else
   # The iPhone that is plugged in or paired, or the one that PHONE names.
@@ -225,6 +229,8 @@ P
   cp -f $signed/embedded.mobileprovision "$app/"
   codesign -d --entitlements - --xml $signed 2>/dev/null | plutil -convert xml1 -o dist/ios/entitlements.plist -
   codesign --force --sign "Apple Development" --entitlements dist/ios/entitlements.plist "$app"
+  install_bundle "$app"
+  app=$output/Diastole.app
   [[ $BUILD == only ]] && { echo "Built $app."; exit 0 }
   xcrun devicectl device install app --device $found "$app"
   xcrun devicectl device process launch --terminate-existing --device $found $id -- "$@"

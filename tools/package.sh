@@ -5,18 +5,13 @@ cd "$(dirname "$0")/.."
 # The same texts as in the game's About dialog.
 about() { sed -n "s/^pub const $1: &str = \"\(.*\)\";/\1/p" src/about.rs }
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-cargo build --release
-app=dist/Diastole.app
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/assets"
-cp -f target/release/diastole "$app/Contents/MacOS/Diastole"
-# The levels are part of the program already.
-cp -Rf assets/audio assets/models assets/pictures assets/textures "$app/Contents/Resources/assets/"
-cp -f LICENSE.md "$app/Contents/Resources/"
-python3 tools/licences.py "$app/Contents/Resources/Third-party licences.txt"
-find "$app" -name .DS_Store -delete
-
-set=$(mktemp -d)/Diastole.iconset
+source tools/bundle.sh
+trap cleanup_bundle EXIT ZERR
+if [[ -n $SIGN_AS ]]; then
+  version=$(python3 tools/preflight.py)
+fi
+stage_app dist
+set=$work/Diastole.iconset
 mkdir -p "$set"
 for s in 16 32 128 256 512; do
   sips -z $s $s tools/icon.png --out "$set/icon_${s}x${s}.png" >/dev/null
@@ -54,9 +49,12 @@ cat > "$app/Contents/Resources/Credits.html" <<P
 <p>$(about ENGINE)<br>$(about THANKS)</p>
 </div>
 P
+plutil -lint -s "$app/Contents/Info.plist"
 if [[ -n $SIGN_AS ]]; then
   codesign --force --options runtime --timestamp --sign "$SIGN_AS" "$app"
 else
   codesign --force --sign - "$app"
 fi
+install_bundle "$app"
+app=$output/Diastole.app
 echo "Built $app ($(du -sh "$app" | cut -f1 | tr -d ' '))"

@@ -17,6 +17,11 @@ xcrun devicectl device process launch --terminate-existing --console --device <n
 """
 import argparse, os, re, shlex, statistics, subprocess, sys, tempfile
 
+from pathlib import Path
+
+from build import release_binary
+from hud import require_frames, samples
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The HUD writes one line a second. The first ones are spent on loading and compiling shaders.
 SETTLE = 6
@@ -24,18 +29,12 @@ SETTLE = 6
 
 def frames(log):
     """The GPU time of every frame in milliseconds, and the most memory the game had, in GB."""
-    seen, times, memory = set(), [], 0.0
-    for line in log.splitlines():
-        found = re.search(r"metal-HUD: ([\d.,]+)", line)
-        # An iPhone writes each line twice.
-        if not found or found[1] in seen:
-            continue
-        seen.add(found[1])
-        # First three numbers about this second, then two for each frame: since the last one, and on the GPU.
-        numbers = [float(n) for n in found[1].split(",") if n]
-        memory = max(memory, numbers[2] / 1024)
-        if len(seen) > SETTLE:
-            times += numbers[4::2]
+    times, memory = [], 0.0
+    for i, (_, used, _, gpu) in enumerate(samples(log)):
+        memory = max(memory, used)
+        if i >= SETTLE:
+            times.extend(gpu)
+    require_frames(times)
     return times, memory
 
 
@@ -66,13 +65,15 @@ def fly(game, options, seconds, variant, home):
             env |= [word.split("=", 1)]
         else:
             more.append(word)
+    # The game announces automatic and manual quality changes at info level.
+    env["RUST_LOG"] = "warn,diastole=info"
     if not os.access(game, os.X_OK):
         sys.exit(f"there is no program at {game}")
     # Of two equal options the game takes the last one.
     call = [game, "--demo", "--god", "--mute", "--uncapped", "--size", "1920x1080", *options, *more, "--quit-after", str(seconds)]
     done = subprocess.run(call, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=seconds + 120)
-    if done.returncode or len(frames(done.stdout)[0]) < 100:
-        sys.exit(f"{shlex.join(call)}\n{done.stdout[-1500:]}\nended with {done.returncode}, and {len(frames(done.stdout)[0])} frames to measure")
+    if done.returncode or "frame times:" not in done.stdout:
+        sys.exit(f"{shlex.join(call)}\n{done.stdout[-1500:]}\nincomplete flight (exit {done.returncode})")
     return done.stdout
 
 
@@ -85,15 +86,17 @@ def main():
     ask.add_argument("--read", nargs="+")
     want, options = ask.parse_known_args()
     if want.read:
-        rows = [(os.path.basename(p), [frames(open(p, errors="replace").read())]) for p in want.read]
-        silent = [name for name, rounds in rows if len(rounds[0][0]) < 100]
-        if silent:
-            sys.exit(f"fewer than 100 frames in {', '.join(silent)}")
+        rows = []
+        for path in map(Path, want.read):
+            try:
+                rows.append((path.name, [frames(path.read_text(errors="replace"))]))
+            except (OSError, ValueError) as error:
+                sys.exit(f"{path}: {error}")
         return table(rows)
 
-    if not want.game:
-        subprocess.run(["cargo", "build", "--release"], cwd=ROOT, check=True)
-    game = os.path.abspath(want.game or f"{ROOT}/target/release/diastole")
+    if want.rounds < 1 or want.seconds < 1:
+        ask.error("rounds and seconds must be positive")
+    game = os.path.abspath(want.game or release_binary())
     others = subprocess.run(["pgrep", "-ix", "diastole"], capture_output=True, text=True).stdout.split()
     if others:
         print(f"Another Diastole is running (process {', '.join(others)}), maybe in a simulator. It takes its share of the GPU.")
@@ -103,11 +106,14 @@ def main():
         for i in range(want.rounds):
             for variant, mine in zip(variants, rounds):
                 log = fly(game, options, want.seconds, variant, home)
-                mine.append(frames(log))
-                # The game does that by itself on a slow or busy chip, and such a round says nothing about the variant.
-                lighter = "   it switched to Fast graphics on the way, so do not compare this round" if "graphics: Fast, because" in log else ""
-                print(f"round {i + 1} of {want.rounds}  {statistics.median(mine[-1][0]):5.1f} ms  {variant or 'as it is'}{lighter}", flush=True)
+                # Stop the whole comparison so a failed variant never leaves an unmatched control.
+                try:
+                    mine.append(frames(log))
+                except ValueError as error:
+                    sys.exit(f"round {i + 1}, {variant or 'as it is'}: {error}. Repeat the comparison.")
+                print(f"round {i + 1} of {want.rounds}  {statistics.median(mine[-1][0]):5.1f} ms  {variant or 'as it is'}", flush=True)
     table([(variant or "as it is", mine) for variant, mine in zip(variants, rounds)])
 
 
-main()
+if __name__ == "__main__":
+    main()

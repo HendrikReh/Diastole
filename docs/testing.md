@@ -18,6 +18,19 @@ HOME="$profile" "$CARGO_TARGET_DIR/release/diastole" --demo --god --mute --level
 
 For campaign smoke tests run the same binary without screenshots using `--demo --god --warp 3 --quit-after 700`. Repeat with `--world bionic`. Check the log for all guardians and bosses, completion, stalls and shader errors. A timeout alone does not demonstrate victory. For graphics comparisons use the [two-profile procedure](../README.md#high-and-fast-graphics) because CLI demo ignores settings.
 
+## Packaging and measurements
+
+Run these checks in the checkout with Python 3.11 or newer. The fixtures use temporary bundles, simulated build output and recorded log formats. They exercise failed staging, stale assets, mismatched versions, mixed graphics quality and incompatible phone runs offline.
+
+```sh
+python3 -m unittest discover -s tools -p 'test_*.py'
+./tools/release.sh --check
+```
+
+The second command is a local Mac release gate. Expect rejection for a dirty tree, a version already tagged locally, inconsistent metadata or an existing versioned zip. A new candidate needs a matching package and lockfile version, a newer version than all local release tags and one matching dated changelog section above the earlier releases. Check that the local tags are current before a release. The gate never fetches tags or contacts Apple.
+
+For a local package rehearsal, leave `SIGN_AS` unset and run `./tools/package.sh`. With Xcode and the Rust simulator target installed, `BUILD=only ./tools/ios.sh sim` also stops before installation. Use a separate Cargo target directory for each build. Compare the packaged executable UUID with the selected build, check both licence files and compare the four runtime asset directories with their sources, excluding `.DS_Store`. Verify each app with `codesign --verify --deep --strict`. A successful local rehearsal gives no evidence about distribution signatures or device behaviour.
+
 ## Flight and profile regressions
 
 `cargo test --locked` includes the following checks. They use the actual flight schedule with placeholder art handles and disposable directories for tests that exercise disk I/O. Tests have no path to a player profile.
