@@ -4,7 +4,7 @@
 
 ## Running today's checks
 
-The first production target is the local M4 Pro Mac with 64 GiB (Mac16,11, macOS 27.3 at Phase 8). Run the checks on this machine. No hosted runner or GitHub CLI is required. Results on this Mac do not establish support for older hardware or other OS versions.
+The first production target is the local M4 Pro Mac with 64 GiB (Mac16,11, macOS 27.3 during Phases 8 and 9). Run the checks on this machine. No hosted runner or GitHub CLI is required. Results on this Mac do not establish support for older hardware or other OS versions.
 
 Use a target directory exclusive to the checkout. Preserve the real Cargo and rustup environment during builds. Give the executable a disposable home. [AGENTS.md](../AGENTS.md) has the current visual and device procedures.
 
@@ -112,6 +112,14 @@ The [campaign test](../src/headless/campaigns.rs) flies both worlds with seeds 4
 
 The [timing trial](../src/headless/timing.rs) captures six seconds of commands at 60 display updates per second in each final arena at each offered game speed. It repeats each pair three times, reversing the order in the middle round. It validates reference playback before comparing state at matching display updates. A first difference of zero means every sampled state matched. The first 30 updates and checkpoint computation are excluded from cost samples. The bounded side includes pose capture and interpolation. Neither side draws to a screen. Run the separate grazing, input, suspension and cadence checks even when the frame costs look good.
 
+### Loading and graphics
+
+Run the [high and fast comparison](../README.md#high-and-fast-graphics) in Living II and Bionic II. Check the water, The Red Mains, the colour of incoming shots, warning lights and text. Switch worlds repeatedly with `--press 4:right,7:left,10:right,13:left` on Title, browse every region in both directions and enter the shop. Compare the same sequence before and after the change. Sample resident memory during startup, after warmup and on return to Title. Keep resident size, physical footprint and the Metal overlay's memory value separate.
+
+Use a disposable copy of the binary with a copy of `assets` beside it. In that copy only, omit `models/samara.glb`, then restore it and replace `textures/bark_c.png` with invalid bytes. For each fixture use a fresh scratch home. An ordinary launch should show recovery instructions. A launch with `--mute --quit-after 10` should log the failed path and exit nonzero. Restore both files and check that Title appears. The asset tests also inject direct and recursive dependency failures and a slow successful transition.
+
+On the Mac, `--touch --hot 9` exercises the resolution change. Run once with pictures and again without them to use late handover. A hardware temperature, energy or latency claim needs a separate device trial.
+
 ### Local timing reports
 
 Use a fresh output name each time. This command uses the normal game clock with local markers and a disposable home. It opens a window.
@@ -121,7 +129,9 @@ mkdir -p shots
 python3 tools/measure.py --game "$CARGO_TARGET_DIR/release/diastole" --level 5 --seed 44 --seconds 25 --rounds 3 --report shots/mac-timing.json
 ```
 
-The optional `--report` adds a build digest, OS, arguments and timings for each successful round. The report defaults to seed 44. It can also accompany `--read` for existing logs. A quality switch or too few usable frames invalidates a comparison. The script refuses to overwrite a report. On an authorized phone run, `tools/phone.py --metrics` uses seed 44 and adds the measurements to each flight in `run.json`. Instrumented phone runs compare only with other instrumented runs. The usual permission, cooling and unplugged testing rules still apply.
+Only `--quit-after` collects the game's frame summary. It skips five seconds after loading and uses real frame intervals, including stalls longer than the simulation's time limit. Median and p99 cover the latest 131,072 samples (over 36 minutes at 60 Hz). The maximum covers the entire measured period. A run ending during warmup reports zeros. The summary is emitted once even when iOS continues drawing.
+
+The optional `--report` adds a build digest, OS, arguments and timings for each successful round. The report defaults to seed 44. It can also accompany `--read` for existing logs. A quality switch or too few usable frames invalidates a comparison. The script refuses to overwrite a report. A flight has its requested duration plus 120 seconds to finish. On timeout the tool stops its own child, waits at most five further seconds for exit and reports the log tail. A process still exiting is identified by its local process ID. On an authorized phone run, `tools/phone.py --metrics` uses seed 44 and adds the measurements to each flight in `run.json`. Instrumented phone runs compare only with other instrumented runs. The usual permission, cooling and unplugged testing rules still apply.
 
 `DIASTOLE_METRICS=1` enables the [game markers](../src/measure.rs) in a rendered run. Startup times begin at entry to the program. The first completed update, title and first playable update per region are distinct events. Entering Title bounds asset readiness because the game waits for loading and mip generation. Main update windows hold the count, mean and maximum elapsed milliseconds, including any waits. CPU time covers all threads of the Mac process, including startup. Display intervals and GPU times come from the overlay after warmup. The input marker measures the first directional sample followed by a changed ship transform during movement. It cannot measure a physical button or a displayed pixel. Unobserved channels stay null. See the [timing decision](decisions/03.md).
 

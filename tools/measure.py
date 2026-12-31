@@ -55,6 +55,28 @@ def table(rows):
     print("that is larger than the one between the rounds. It is the time of this chip: an iPhone has its own bottlenecks.")
 
 
+def capture(call, env, timeout):
+    """Bound both the flight and cleanup if macOS leaves a window process stuck on exit."""
+    # subprocess.run and Popen's context manager can wait indefinitely after killing a timed-out child.
+    child = subprocess.Popen(call, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        data, _ = child.communicate(timeout=timeout)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt) as failure:
+        child.kill()
+        cleanup = ""
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            cleanup = f"\nprocess {child.pid} still exiting after 5 seconds"
+        if isinstance(failure, KeyboardInterrupt):
+            raise
+        tail = (failure.output or b"")[-1500:].decode(errors="replace").rstrip()
+        sys.exit(f"{shlex.join(call)}\n{tail}\nflight timed out after {timeout} seconds{cleanup}")
+    finally:
+        child.stdout.close()
+    return subprocess.CompletedProcess(call, child.returncode, data.decode(errors="replace"))
+
+
 def fly(game, options, seconds, variant, home, report=None):
     """One flight, as a log."""
     env = os.environ | {"HOME": home, "CARGO_MANIFEST_DIR": ROOT, "MTL_HUD_ENABLED": "1", "MTL_HUD_LOG_ENABLED": "1"}
@@ -81,7 +103,7 @@ def fly(game, options, seconds, variant, home, report=None):
         report["initial_graphics"] = "high" if "--touch" not in call else None
         before = os.times()
         start = time.monotonic()
-    done = subprocess.run(call, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=seconds + 120)
+    done = capture(call, env, seconds + 120)
     if report is not None:
         report["process_seconds"] = time.monotonic() - start
         after = os.times()

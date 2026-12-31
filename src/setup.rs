@@ -206,7 +206,7 @@ fn places(page: Page, s: &Settings, touch: bool) -> usize {
         Page::All => lines(s, touch).len(),
         Page::Keys => ACTIONS.len() + 1,
         Page::Pad => 1 + bindings::PAD_ACTIONS,
-        Page::Music => audio::pieces().len(),
+        Page::Music => audio::rows().iter().sum(),
     }
 }
 

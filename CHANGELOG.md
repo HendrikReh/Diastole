@@ -36,6 +36,9 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Changed
 
+- The game releases CPU copies of textures and most model data after preparing them for drawing. The music page reuses its track list.
+- Timed runs report the slowest frame, with bounded storage for percentiles. Ordinary flights keep no frame history. The Mac measurement tool also limits how long it waits for a timed-out game to exit.
+
 - **Shots are alive, and they take after whoever fires them.** In the living world they are small creatures with eyes, jaws and stingers:
   gourds spit angry little gourds, the spine of Old Bones comes at you in pieces that crawl. In the bionic world they are dead flesh with
   needles, saws and cables grown through it, and a lens that has found you. They throb and twitch on their way, and glow in the colour of
@@ -48,6 +51,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Fixed
 
+- A failed model or texture load shows recovery instructions. Unattended runs report the file and request an error exit.
+- Returning to Auto on iPhone starts in fast graphics, just as at launch.
 - A guardian’s buds now have the same protection as its core while it arrives. Bombs and splash damage can no longer break them early.
 - Splash and drone hits make their targets flash. The laser now gives the same burst as a shot when it strikes a closed valve.
 - Pausing just as a boss lands a hit no longer lets the hit expire before the next flight update.

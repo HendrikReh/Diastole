@@ -189,7 +189,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/sea.rs`, `src/sea.wesl` | The sea above The Reef on an iPhone, cheaper to draw than that on a Mac |
 | `src/serum.rs` | The liquid of the bionic world, which keeps its own waves in high graphics |
 | `src/stage.rs` | Puts the window on the scene that iOS gives it. Only part of the iPhone version |
-| `src/heat.rs` | Paints a hot iPhone’s world coarser, and draws fewer frames where nobody flies |
+| `src/heat.rs` | Chooses graphics quality, adjusts world resolution for heat and slows quiet menus on a phone |
 | `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/storage.rs`, `src/storage/migration.rs` | Local saves, backup, recovery and restart tests |
@@ -281,7 +281,7 @@ done
 
 The pictures are in `shots/high` and `shots/fast`. `--press` chooses DEMO in the menu, where the autopilot flies with these settings.
 `--demo` does not do for this. It reads no settings, starts in high graphics and drops to fast ones when frames arrive late, as they can
-while the game takes pictures. The log says which it is: `graphics: High` or `graphics: Fast`.
+while the game takes pictures. The log marks changes with `graphics: High` or `graphics: Fast`. Auto on an iPhone starts in fast graphics, including when you return to Auto from another setting.
 
 One difference is there on purpose: in high graphics the waters of the living world show the shape of the ground below them instead of waves
 of their own. That began as a fault, but it makes the bog glitter and gives the reef depth.

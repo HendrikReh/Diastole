@@ -205,8 +205,11 @@ fn card(width: f32) -> impl Bundle {
     )
 }
 
+#[derive(Component)]
+pub(crate) struct LoadingLabel;
+
 fn loading_text(mut commands: Commands) {
-    commands.spawn((Panel, overlay(JustifyContent::Center), children![text("SPROUTING", 16.0, DIM, 8.0)]));
+    commands.spawn((Panel, overlay(JustifyContent::Center), children![(LoadingLabel, text("SPROUTING", 16.0, DIM, 8.0))]));
 }
 
 // --- title ------------------------------------------------------------------

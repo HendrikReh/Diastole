@@ -77,3 +77,66 @@ fn report(mut trial: ResMut<Trial>, screen: Res<State<Screen>>, run: Option<Res<
         trial.updates = 0;
     }
 }
+
+/// Over 36 minutes at 60 Hz. Longer trials keep the latest window and the maximum over the entire trial.
+const WINDOW: usize = 131_072;
+
+#[derive(Default)]
+pub struct Frames {
+    times: Vec<f32>,
+    next: usize,
+    worst: f32,
+    finished: bool,
+}
+
+impl Frames {
+    pub fn record(&mut self, age: f32, end: f32, ms: f32) -> Option<[f32; 3]> {
+        // iOS keeps drawing after AppExit. Report once, then leave the buffer empty.
+        if self.finished {
+            return None;
+        }
+        if age > 5.0 {
+            self.worst = self.worst.max(ms);
+            if self.times.len() < WINDOW {
+                self.times.push(ms);
+            } else {
+                self.times[self.next] = ms;
+                self.next = (self.next + 1) % WINDOW;
+            }
+        }
+        if age <= end {
+            return None;
+        }
+        self.finished = true;
+        let mut times = std::mem::take(&mut self.times);
+        times.sort_unstable_by(f32::total_cmp);
+        let at = |percent: usize| times.get(times.len() * percent / 100).copied().unwrap_or(0.0);
+        Some([at(50), at(99), self.worst])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_trial_finishes_once_even_during_warmup() {
+        let mut frames = Frames::default();
+        assert_eq!(frames.record(3.0, 2.0, 800.0), Some([0.0; 3]));
+        assert_eq!(frames.record(6.0, 2.0, 20.0), None);
+        assert_eq!(frames.times.capacity(), 0);
+    }
+
+    #[test]
+    fn the_slowest_frame_survives_the_percentile_window() {
+        let mut frames = Frames::default();
+        frames.record(5.0, 3600.0, 900.0);
+        frames.record(6.0, 3600.0, 600.0);
+        for i in 0..WINDOW {
+            frames.record(7.0 + i as f32 * 0.016, 3600.0, if i % 50 == 0 { 33.0 } else { 16.0 });
+        }
+        assert_eq!(frames.times.len(), WINDOW);
+        assert_eq!(frames.record(3601.0, 3600.0, 16.0), Some([16.0, 33.0, 600.0]));
+        assert_eq!(frames.times.capacity(), 0);
+    }
+}

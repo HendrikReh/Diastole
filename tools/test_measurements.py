@@ -57,15 +57,32 @@ the phone is hot: the picture gets coarser
             self.assertEqual(json.loads(report.read_text())["rounds"], [{"source": "first"}])
 
     def test_live_metrics_use_a_scratch_home_and_keep_measured_cpu_time(self):
-        with patch.object(measure.subprocess, "run") as run:
+        with patch.object(measure.subprocess, "Popen") as run:
             run.return_value.returncode = 0
-            run.return_value.stdout = log() + "\nframe times: done"
+            run.return_value.communicate.return_value = ((log() + "\nframe times: done").encode(), None)
             record = {}
             data = measure.fly(sys.executable, ["--seed", "44"], 10, "", "scratch", record)
             env = run.call_args.kwargs["env"]
             self.assertEqual((env["HOME"], env["DIASTOLE_METRICS"]), ("scratch", "1"))
             self.assertEqual(len(record["build"]), 64)
             self.assertGreaterEqual(measure.details(data, measure.frames(data), record)["cpu_busy_ms"], 0)
+
+    def test_timeout_keeps_the_log_tail_and_bounds_a_stuck_exit(self):
+        for stuck in (False, True):
+            with self.subTest(stuck=stuck), patch.object(measure.subprocess, "Popen") as launch:
+                child = launch.return_value
+                child.pid = 42
+                child.communicate.side_effect = subprocess.TimeoutExpired("game", 130, output=b"loading\xff")
+                if stuck:
+                    child.wait.side_effect = subprocess.TimeoutExpired("game", 5)
+                with self.assertRaises(SystemExit) as failure:
+                    measure.fly(sys.executable, [], 10, "", "scratch")
+                self.assertIn("loading", str(failure.exception))
+                self.assertIn("timed out after 130 seconds", str(failure.exception))
+                self.assertEqual("process 42 still exiting" in str(failure.exception), stuck)
+                child.kill.assert_called_once_with()
+                child.wait.assert_called_once_with(timeout=5)
+                child.stdout.close.assert_called_once_with()
 
     def test_duplicates_warmup_and_incomplete_pairs(self):
         data = log() + "\nmetal-HUD: 10,0,20,16,NaN\nmetal-HUD: 11,0,20,16,9,16\nmetal-HUD: 12,0,20,16,0"

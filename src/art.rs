@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 
 use bevy::{
-    asset::RenderAssetUsages,
-    gltf::GltfMaterialName,
+    asset::{DependencyLoadState, LoadState, RecursiveDependencyLoadState, RenderAssetUsages, UntypedAssetLoadFailedEvent},
+    gltf::{GltfLoaderSettings, GltfMaterialName},
     math::Affine2,
     mesh::VertexAttributeValues,
     image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
@@ -17,7 +17,7 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, burst::Tint, design::Ammo, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, serum::Serum, shield::Membrane, touch::Fingers, world::{self, World}};
+use crate::{Screen, burst::Tint, design::Ammo, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, serum::Serum, shield::Membrane, heat::Policy, world::{self, World}};
 
 const MODELS: [&str; 141] = [
     "samara", "seed_dandelion", "seed_burr", "seed_coconut", "seed_hook", "nursery", "clod", "regrowth", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -255,7 +255,7 @@ pub fn plugin(app: &mut App) {
 fn load(
     mut commands: Commands,
     server: Res<AssetServer>,
-    fingers: Res<Fingers>,
+    policy: Res<Policy>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut skins: ResMut<Assets<Membrane>>,
     mut lights: ResMut<Assets<Corona>>,
@@ -301,7 +301,7 @@ fn load(
                 // Wet skin is a smoother surface, not a varnish on top of it.
                 perceptual_roughness: 1.0 - 0.45 * wet,
                 // Light from behind is worked out for every pixel, however little shines through. That took a phone a twelfth of each frame.
-                diffuse_transmission: if fingers.on { 0.0 } else { sheer },
+                diffuse_transmission: if policy.compact { 0.0 } else { sheer },
                 emissive: if lit { LinearRgba::rgb(3.6, 3.6, 3.6) } else { LinearRgba::BLACK },
                 emissive_texture: lit.then(|| texture(format!("textures/{name}_e.png"), true)),
                 ..default()
@@ -359,11 +359,11 @@ fn load(
     let (juices, motes) = (tinted(1.0, 0.7), tinted(0.0, 7.0));
 
     commands.insert_resource(Art {
-        models: models().map(|m| (m, server.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{m}.glb")))))
+        models: models().map(|m| (m, model_asset(&server, m, GltfAssetLabel::Scene(0))))
             .collect(),
         pictures,
         water: mats.add(liquid(Color::srgba(0.05, 0.42, 0.44, 0.55))),
-        sea: fingers.on.then(|| seas.add(Sea { swell: Swell { tint: SEA.into(), shift: Vec2::ZERO, scale: 3.0, glint: GLINT }, net: caustic.clone() })),
+        sea: policy.compact.then(|| seas.add(Sea { swell: Swell { tint: SEA.into(), shift: Vec2::ZERO, scale: 3.0, glint: GLINT }, net: caustic.clone() })),
         reef: {
             let sea = mats.add(liquid(SEA));
             if let Some(mut m) = mats.get_mut(&sea) {
@@ -428,7 +428,18 @@ fn load(
 
 /// For what flies by the hundred: a scene for every shot would cost far more than the shot.
 fn only_mesh(server: &AssetServer, name: &str) -> Handle<Mesh> {
-    server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("models/{name}.glb")))
+    model_asset(server, name, GltfAssetLabel::Primitive { mesh: 0, primitive: 0 })
+}
+
+fn mesh_usage(name: &str) -> RenderAssetUsages {
+    // Relighting needs the original vertex colours again on every change of region.
+    if name.starts_with("shot_") { RenderAssetUsages::default() } else { RenderAssetUsages::RENDER_WORLD }
+}
+
+fn model_asset<A: Asset>(server: &AssetServer, name: &str, label: GltfAssetLabel) -> Handle<A> {
+    let usage = mesh_usage(name);
+    server.load_builder().with_settings(move |s: &mut GltfLoaderSettings| s.load_meshes = usage)
+        .load(label.from_asset(format!("models/{name}.glb")))
 }
 
 /// Whatever is grey glows in the light of the region, and is almost white where it is brightest. Skin, meat and iron keep their colours.
@@ -460,20 +471,58 @@ fn relight(art: Res<Art>, theme: Res<Theme>, mut meshes: ResMut<Assets<Mesh>>, m
     *done = Some(region);
 }
 
+fn ready(states: Option<(LoadState, DependencyLoadState, RecursiveDependencyLoadState)>) -> Result<bool, std::sync::Arc<bevy::asset::AssetLoadError>> {
+    match states {
+        Some((LoadState::Loaded, DependencyLoadState::Loaded, RecursiveDependencyLoadState::Loaded)) => Ok(true),
+        Some((LoadState::Failed(e), _, _) | (_, DependencyLoadState::Failed(e), _) | (_, _, RecursiveDependencyLoadState::Failed(e))) => Err(e),
+        _ => Ok(false),
+    }
+}
+
 fn finish_loading(
     art: Res<Art>,
     server: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut next: ResMut<NextState<Screen>>,
+    opts: Res<crate::Options>,
+    mut errors: MessageReader<UntypedAssetLoadFailedEvent>,
+    mut failed: Local<bool>,
+    mut label: Query<&mut Text, With<crate::ui::LoadingLabel>>,
+    mut exit: MessageWriter<AppExit>,
 ) {
-    let ready = art.models.values().all(|h| server.is_loaded_with_dependencies(h))
-        && art.textures.iter().all(|h| server.is_loaded_with_dependencies(h))
-        && art.foes.values().chain(art.bits.values()).all(|h| server.is_loaded_with_dependencies(h));
-    if ready {
+    if *failed {
+        return;
+    }
+    let models = art.models.values().map(|h| h.id().untyped());
+    let textures = art.textures.iter().map(|h| h.id().untyped());
+    let meshes = art.foes.values().chain(art.bits.values()).map(|h| h.id().untyped());
+    // A missing file may fail before the loader has made the requested scene or primitive label.
+    let mut failure = errors.read().find(|e| e.path.path().starts_with("models")).map(|e| format!("{}: {}", e.path, e.error));
+    let mut loaded = true;
+    for id in models.chain(textures).chain(meshes) {
+        match ready(server.get_load_states(id)) {
+            Ok(done) => loaded &= done,
+            Err(e) => {
+                let key = server.get_path(id).map(|p| p.to_string()).unwrap_or_else(|| format!("{id:?}"));
+                failure = Some(format!("{key}: {e}"));
+                break;
+            }
+        }
+    }
+    if let Some(reason) = failure {
+        *failed = true;
+        error!("Cannot load {reason}");
+        if let Ok(mut label) = label.single_mut() {
+            **label = "Some artwork could not load.\nRestore the game files and reopen Diastole.".into();
+        }
+        if opts.unattended() {
+            exit.write(AppExit::from_code(1));
+        }
+    } else if loaded {
         for h in &art.textures {
             if let Some(mut img) = images.get_mut(h) {
-                add_mips(&mut img);
+                finish_texture(&mut img);
             }
         }
         // A material whose pictures were there early still holds them without the smaller sizes, and would sparkle.
@@ -481,6 +530,12 @@ fn finish_loading(
         mats.iter_mut().for_each(|_| {});
         next.set(Screen::Title);
     }
+}
+
+fn finish_texture(img: &mut Image) {
+    add_mips(img);
+    // Only the renderer needs the pixels once the chain is complete.
+    img.asset_usage = RenderAssetUsages::RENDER_WORLD;
 }
 
 /// PNGs carry no mip chain, so distant ground would shimmer. Box-filter one here.
@@ -618,7 +673,37 @@ mod tests {
         assert_eq!(spark([0.0, 0.0, 0.0, 1.0], light), [0.0, 0.0, 0.0, 1.0], "a pupil");
     }
 
-    /// The game waits for all of them, so one that is missing would keep it on the loading screen for ever.
+    #[test]
+    fn only_shot_sources_keep_their_mesh_data_and_textures_get_mips_before_upload() {
+        for model in models().chain(["bit_shell"]) {
+            assert_eq!(mesh_usage(model), RenderAssetUsages::RENDER_WORLD);
+        }
+        for name in Ammo::MACHINES {
+            assert!(mesh_usage(&format!("shot_{name}")).contains(RenderAssetUsages::MAIN_WORLD));
+        }
+        let mut image = Image::new_fill(Extent3d { width: 4, height: 4, ..default() }, TextureDimension::D2, &[17; 4], TextureFormat::Rgba8UnormSrgb, default());
+        finish_texture(&mut image);
+        assert_eq!(image.texture_descriptor.mip_level_count, 3);
+        assert_eq!(image.data.unwrap(), vec![17; (16 + 4 + 1) * 4]);
+        assert_eq!(image.asset_usage, RenderAssetUsages::RENDER_WORLD);
+    }
+
+    #[test]
+    fn a_slow_dependency_can_finish_but_a_failed_one_never_waits() {
+        use bevy::asset::{AssetLoadError, DependencyLoadState as Direct, LoadState as Root, RecursiveDependencyLoadState as Tree};
+        let error = std::sync::Arc::new(AssetLoadError::EmptyPath("missing".into()));
+        assert!(!ready(None).unwrap());
+        assert!(!ready(Some((Root::Loaded, Direct::Loaded, Tree::Loading))).unwrap());
+        assert!(ready(Some((Root::Loaded, Direct::Loaded, Tree::Loaded))).unwrap());
+        for states in [
+            (Root::Failed(error.clone()), Direct::NotLoaded, Tree::NotLoaded),
+            (Root::Loaded, Direct::Failed(error.clone()), Tree::Loading),
+            (Root::Loaded, Direct::Loaded, Tree::Failed(error.clone())),
+        ] {
+            assert!(std::sync::Arc::ptr_eq(&ready(Some(states)).unwrap_err(), &error));
+        }
+    }
+
     #[test]
     fn every_file_is_there() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");

@@ -18,6 +18,12 @@ These are target contracts for a gradual migration. Today [main.rs](../src/main.
 
 Use private fields for eligibility, prices, rewards and state transitions. Group identity, player, equipment, economy, scoring, eligibility, region and encounter inside the flight first. Split resources where measured scheduling or borrowing needs justify it. Use module visibility, import checks where practical and a no-renderer construction test. A simulation may use ECS math and transforms while remaining independent of visual bundles.
 
+## From loading to the first picture
+
+[Art](../src/art.rs) waits for scenes, textures, shots, fragments and their dependencies. Pending assets can take as long as needed. Failed loads stay on a recovery message and log the asset key. An unattended run requests an error exit. Textures need their pixels until the mip chain is built. Only shot models keep mesh data for repeated changes to vertex colours. Models in the other world stay available for the title and region previews.
+
+[Graphics policy](../src/heat.rs) chooses the starting quality and handles settings, late frames and heat. [The scene](../src/scene.rs) applies that choice, including removing the passes brought in by contact shadows. Touch rendering has cheaper materials, one shadow map and a smaller world target under a full-resolution interface. [ADR 08](decisions/08.md) records the platform defaults.
+
 ## One simulation update
 
 1. Sample input and consume each edge once. Keep held buttons separate from presses. Preserve accumulated pointer movement across ticks.

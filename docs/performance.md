@@ -2,6 +2,57 @@
 
 [Modernization plan](modernization.md) · [Verification](testing.md)
 
+## Phase 9 rendering and memory
+
+On 30 December 2026 the local M4 Pro (64 GiB, macOS 27.3) ran the Phase 8 release build at `5030eec` and the Phase 9 build with identical assets. Each run used a fresh home, fixed graphics, ordinary display pacing, no screenshots and local timing markers. Other jobs kept the Mac busy and the system was using swap. These are exploratory measurements under variable pressure.
+
+The table gives **peak / late physical footprint in GiB**. A local sampler read `proc_pid_rusage` every 250 ms. Peak is the largest lifetime high-water mark observed before the summary. Late is the median of samples in the five seconds ending at the summary. This excludes teardown. Resident memory fluctuated with compression, and the Metal overlay measures a different quantity.
+
+| Scenario | Phase 8 | Phase 9 |
+| --- | ---: | ---: |
+| Title, twelve switches between worlds | 4.37 / 3.14 | 2.43 / 1.50 |
+| Living II, High | 3.11 / 2.19 | 2.19 / 1.55 |
+| Bionic II, High | 4.51 / 4.50 | 2.50 / 1.51 |
+| Living II, Fast | 4.51 / 4.42 | 2.39 / 1.46 |
+| Bionic II, Fast | 3.63 / 2.55 | 2.35 / 1.48 |
+| Bionic II, shop | 3.12 / 2.11 | 2.36 / 1.82 |
+| Living V, High, 1920 × 1080 | 3.11 / 3.02 | 2.54 / 1.94 |
+| Living V, repeat with Phase 9 first | 2.96 / 2.89 | 2.64 / 2.43 |
+| Title switches, repeat with Phase 9 first | 2.81 / 2.18 | 2.43 / 1.59 |
+
+Unless specified, windows were 960 × 540 and graphics were High. Switches alternated Right and Left every three seconds from second four through 37, ending at 43. The other trials used kit 2 and a 21-second limit. The menu chose Demo at 7.75 seconds with the profile's graphics choice. The shop trial used `--at shop --nectar 900` and Accept at five seconds. These runs measure the cost of the scene. The menu's demo uses a fresh seed and trajectories can differ.
+
+In the first series Phase 9 reached Title in 908–1,035 ms and the first playable update in 8.13–8.25 seconds including the scripted delay. The second switch series reached Title in 981 ms versus 892 ms on Phase 8. Sampling one second after the music changed on each of the twelve switches showed 1.49–1.51 GiB in the first Phase 9 pass and a decline from 1.98 to 1.60 GiB in the second. This short run cannot establish a long-term plateau.
+
+The two Phase 9 Living V runs had median frame intervals of 31.6 and 30.8 ms and p99 of 70.9 and 75.2 ms. Phase 8 measured 27.4 and 17.2 ms with p99 of 74.8 and 76.5 ms. During the switches the Phase 9 maxima were 172.6 and 196.2 ms. These are real application intervals. The old summary capped intervals at 250 ms and reported a percentile as the maximum. Neither summary measures input to display latency.
+
+The automated 1080p trial using the same seed on both builds could not establish a baseline. An early attempt timed out after 138 seconds. Both standalone Auto trials and the later alternating run encountered a quality change. The latter stopped in round one, before reaching the second build. Repeat on a quiet machine before accepting the frame target.
+
+### Rendered checks
+
+Four alternating Mac touch runs passed the [measurement checks](testing.md#local-timing-reports) with no quality transition. Local app copies ran Living V at 1920 × 1080 with `--touch --demo --god --mute --uncapped --level 5 --kit 2 --seed 44 --quit-after 19`. Touch uses a smaller world target and cheaper materials. These results apply to that path only.
+
+| Build in run order | Usable frames | GPU median / fastest quartile (ms) | Display median / p99 / max (ms) | Overlay peak (GB) |
+| --- | ---: | ---: | ---: | ---: |
+| Phase 9 | 583 | 9.26 / 5.8 | 16.67 / 33.33 / 50.00 | 1.845 |
+| Phase 8 | 616 | 9.96 / 6.7 | 16.67 / 33.33 / 33.33 | 2.393 |
+| Phase 9 | 610 | 11.14 / 7.3 | 16.67 / 33.33 / 50.00 | 1.836 |
+| Phase 8 | 621 | 10.07 / 6.3 | 16.67 / 33.33 / 50.00 | 2.831 |
+
+GPU time varied more between Phase 9 runs than between builds. The first run reached playable state after 11.6 seconds versus 3.6–3.7 seconds in the other three. Repeat cold launches before attributing a startup cost to either build. Desktop retries changed quality or stalled during direct launch. A separate 960 × 540 run lacked overlay samples. The 1080p desktop target remains unverified.
+
+Visual checks covered all thirteen region previews, both graphics settings in Living II and The Red Mains, the bionic shop, incoming shots and the music covers. The Mac touch trial crossed the simulated heat threshold with and without screenshots. The warnings and controls remained visible. A missing model, invalid texture and missing model buffer each logged the asset and returned status 1. The restored copy reached Title and returned status 0.
+
+### Music menu work
+
+A disposable test build counted calls to `parse_level` while exercising the old and new music lists. Both opened with 13 parses and identical headings, labels and track keys. A thousand idle updates went from 13,000 parses to zero. A further thousand cursor moves with label access also added zero. The old count alone created at least one 31-entry list and 31 nonempty owned labels per update. The new count sums a stack array and reuses the same label storage across redraws. This lower bound follows from the data structures. Whole-screen allocation bytes were not measured.
+
+### Decisions
+
+Keep the CPU-copy reduction. The peak target remains unmet. Retain both worlds for now. Switching reuses the loaded art, and a one-world loader would add work before a preview can appear. No trial measured an eviction or reload, so there is no evidence for a streaming or cache recovery threshold. Test a one-world prototype separately before considering finer region streaming. Keep the active flight and next frame intact during pressure recovery.
+
+Keep Auto and the existing gameplay pacing. Mac touch emulation exercises the rendering paths. A lower frame cap still needs matched unplugged device runs with warnings, input response, thermal transitions and the post-30-minute rate. No physical phone was used.
+
 ## Phase 6 combat checks
 
 On 30 December 2026 the Mac test build based on `5b120b8` repeated the [campaign matrix](testing.md#timing-trials) at warp 3 with kit 0. Values below follow seed order 44, then 71. Each assisted flight reached victory, earned every encounter bonus and matched playback. All flights reached ×5.
@@ -72,7 +123,7 @@ The first active update moved the ship to x = 0.37756103, fired and spent one bo
 
 ## What has been measured
 
-These are historical observations from the repository and local Beads. No device or GPU benchmark was run for this plan.
+These historical observations from the repository and local Beads predate the implementation trials above.
 
 | Source and conditions | Observation | Limit |
 | --- | --- | --- |
@@ -105,10 +156,10 @@ Track latency from input to simulation and from input to visible response separa
 
 ## Where to spend resources
 
-Start with the retained images and meshes in [art.rs](../src/art.rs#L346). Finish mip generation before releasing CPU data and preserve meshes read by `relight`. Exercise Bionic accents, previews, both worlds and repeated transitions. Evaluate loading one world next. Stream regions only if measured savings justify latency and stutter. Under memory pressure release unused data and rebuildable caches first. Retain the current flight and assets needed for the next frame.
+[Art](../src/art.rs) releases texture pixels after mip generation and preserves shot meshes read by `relight`. Exercise Bionic accents, previews, both worlds and repeated transitions. Evaluate loading one world next. Stream regions only if measured savings justify latency and stutter. Under memory pressure release unused data and rebuildable caches first. Retain the current flight and assets needed for the next frame.
 
-Cache the immutable music catalogue instead of parsing all levels for [a menu count](../src/setup.rs#L209). Bound ordinary frame sampling. Compare allocations before considering pooling, custom allocation, spatial indexing, unsafe shortcuts or additional serialization of systems.
+[Music](../src/audio.rs) now builds the 31 labels once. [Menu navigation](../src/setup.rs) counts five rows on the stack. [Frame summaries](testing.md#local-timing-reports) allocate samples only for timed runs. Compare allocations before considering pooling, custom allocation, spatial indexing, unsafe shortcuts or additional serialization of systems.
 
-Centralize quality selection. Reduce environment cost, shadows, decorative debris, world resolution and expensive materials in that preferred order, adjusting from measurements. Preserve projectile silhouettes, telegraphs, ship, heat, hit feedback and readable UI at native interface resolution. Keep intentional differences between high and fast water and inspect The Red Mains after engine upgrades. Compare automatic mode with a lower-cap experiment before exposing a battery option. Automatic stays the default.
+[Quality selection](../src/heat.rs) shares one policy for startup and later changes. Reduce environment cost, shadows, decorative debris, world resolution and expensive materials in that preferred order, adjusting from measurements. Preserve projectile silhouettes, telegraphs, ship, heat, hit feedback and readable UI at native interface resolution. Keep intentional differences between high and fast water and inspect The Red Mains after engine upgrades. Compare automatic mode with a lower-cap experiment before exposing a battery option. Automatic stays the default.
 
 For each new content set measure visible triangles, material slots, decoded texture and audio memory, installed size, draws, shadow and transparency costs, entity counts, simultaneous effects, peak memory and transition time against a comparable existing set. Record numeric budgets once calibrated and justify exceptions with paired evidence.

@@ -31,8 +31,7 @@ use crate::{
     play::{Player, Run},
     sea::Sea,
     serum::Serum,
-    settings::{Graphics, Settings},
-    touch::Fingers,
+    heat::{Policy, Quality, toggle_quality},
     world::World,
 };
 
@@ -43,12 +42,6 @@ pub const CAM_Z: f32 = 40.0;
 const FIELD_STOP: f32 = 0.11;
 
 pub use crate::simulation::Shake;
-
-#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Quality {
-    High,
-    Fast,
-}
 
 /// Which world and which of its regions the backdrop shows.
 #[derive(Resource, Default, PartialEq, Clone, Copy)]
@@ -315,20 +308,16 @@ pub fn plugin(app: &mut App) {
         render.insert_resource(skies.clone()).add_systems(Render, count_skies.in_set(RenderSystems::Cleanup));
     }
     app.insert_resource(skies);
-    // A phone need not find out first that it is no Mac.
-    let fast = app.world().resource::<Settings>().graphics == Graphics::Fast;
-    let quality = if fast || cfg!(target_os = "ios") { Quality::Fast } else { Quality::High };
     app.insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
-        .insert_resource(quality)
         .init_resource::<Shake>()
         .init_resource::<Theme>()
         .add_plugins(HierarchyPropagatePlugin::<NotShadowCaster>::new(PostUpdate))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (toggle_quality, apply_quality, (retheme, keep_sky).chain(), daylight, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
+            (toggle_quality.before(apply_quality), apply_quality, (retheme, keep_sky).chain(), daylight, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
         )
         .add_systems(PostUpdate, aim_camera.before(TransformSystems::Propagate));
 }
@@ -336,7 +325,7 @@ pub fn plugin(app: &mut App) {
 #[derive(Component)]
 struct KeyLight;
 
-fn setup(mut commands: Commands, art: Res<Art>, fingers: Res<Fingers>) {
+fn setup(mut commands: Commands, art: Res<Art>, policy: Res<Policy>) {
     let mut cam = commands.spawn((
         Camera3d::default(),
         Hdr,
@@ -354,7 +343,7 @@ fn setup(mut commands: Commands, art: Res<Art>, fingers: Res<Fingers>) {
     ));
     // On a phone one shadow map of a quarter of the size covers all, from the ship down to the land.
     let mut near = 46.0;
-    if fingers.on {
+    if policy.compact {
         cam.insert(ShadowFilteringMethod::Hardware2x2);
         commands.insert_resource(DirectionalLightShadowMap { size: 2048 });
         near = 80.0;
@@ -363,31 +352,8 @@ fn setup(mut commands: Commands, art: Res<Art>, fingers: Res<Fingers>) {
         KeyLight,
         DirectionalLight { shadow_maps_enabled: true, ..default() },
         Transform::from_xyz(-9.0, 13.0, 17.0).looking_at(Vec3::ZERO, Vec3::Y),
-        CascadeShadowConfigBuilder { num_cascades: if fingers.on { 1 } else { 2 }, first_cascade_far_bound: near, maximum_distance: 80.0, minimum_distance: 20.0, ..default() }.build(),
+        CascadeShadowConfigBuilder { num_cascades: if policy.compact { 1 } else { 2 }, first_cascade_far_bound: near, maximum_distance: 80.0, minimum_distance: 20.0, ..default() }.build(),
     ));
-}
-
-/// F2 switches by hand. Until then, a machine that stays slow gets the light
-/// version by itself: a steady game matters more than fog.
-fn toggle_quality(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, screen: Res<State<Screen>>, mut settings: ResMut<Settings>, mut q: ResMut<Quality>, mut slow: Local<f32>, mut was: Local<Graphics>) {
-    if settings.graphics != *was {
-        *was = settings.graphics;
-        *slow = 0.0;
-        *q = if *was == Graphics::Fast { Quality::Fast } else { Quality::High };
-        info!("graphics: {:?}", *q);
-    }
-    if settings.graphics == Graphics::Auto && *q == Quality::High && *screen.get() == Screen::Playing {
-        let late = time.delta_secs() > 1.0 / 42.0;
-        *slow = (*slow + if late { time.delta_secs() } else { -time.delta_secs() * 0.5 }).max(0.0);
-        if *slow > 3.0 {
-            *q = Quality::Fast;
-            info!("graphics: Fast, because frames were arriving late (F2 switches back)");
-        }
-    }
-    if keys.just_pressed(KeyCode::F2) {
-        settings.graphics = if *q == Quality::High { Graphics::Fast } else { Graphics::High };
-        settings.save();
-    }
 }
 
 fn apply_quality(
@@ -591,13 +557,13 @@ fn retheme(
 
 /// Bevy filters the sky into light anew with every frame, though it only changes with the world. That is a ninth of all a phone's
 /// graphics chip has to do. So there it stops as soon as the light is done, which stays where it is.
-fn keep_sky(mut commands: Commands, fingers: Res<Fingers>, skies: Res<Skies>, sky: Query<(Entity, Ref<GeneratedEnvironmentMapLight>)>, mut from: Local<u32>) {
+fn keep_sky(mut commands: Commands, policy: Res<Policy>, skies: Res<Skies>, sky: Query<(Entity, Ref<GeneratedEnvironmentMapLight>)>, mut from: Local<u32>) {
     let count = skies.0.load(Ordering::Relaxed);
     for (e, s) in &sky {
         if s.is_changed() {
             *from = count;
         // The renderer is a frame or two behind, and the first ones may still have shown the sky before.
-        } else if fingers.on && count >= *from + 5 {
+        } else if policy.compact && count >= *from + 5 {
             commands.entity(e).remove::<GeneratedEnvironmentMapLight>();
             info!("sky filtered, and kept");
         }
@@ -892,7 +858,7 @@ mod tests {
     #[test]
     fn only_land_with_relief_casts_shadows() {
         let mut app = App::new();
-        app.init_resource::<Settings>().init_resource::<Clock>().init_resource::<Time>().add_plugins(plugin);
+        app.init_resource::<Clock>().init_resource::<Time>().add_plugins(plugin);
         for theme in [World::Living, World::Bionic].into_iter().flat_map(|w| (0..w.regions()).map(move |r| Theme(w, r))) {
             let look = look(theme);
             let strip = strip(&mut app.world_mut().commands(), &look, WorldAssetRoot::default(), 0);

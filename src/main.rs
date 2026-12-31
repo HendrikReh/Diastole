@@ -365,9 +365,9 @@ fn keep_window(window: On<Add<RawHandleWrapper>>, handles: Query<&RawHandleWrapp
 /// while the screen is locked. Another camera hangs the image in the window, for whoever is watching.
 /// A phone paints the world into a smaller image, because every pixel of it costs time, and into a still smaller one when it is hot. The
 /// camera that hangs that one also draws texts and buttons, which stay sharp.
-fn darkroom(mut commands: Commands, opts: Res<Options>, fingers: Res<touch::Fingers>, heat: Res<heat::Heat>, window: Single<&Window>, cam: Single<Entity, With<Camera3d>>, hung: Query<Entity, Or<(With<Camera2d>, With<Sprite>)>>, mut images: ResMut<Assets<Image>>, mut was: Local<(UVec2, f32)>) {
+fn darkroom(mut commands: Commands, opts: Res<Options>, policy: Res<heat::Policy>, heat: Res<heat::Heat>, window: Single<&Window>, cam: Single<Entity, With<Camera3d>>, hung: Query<Entity, Or<(With<Camera2d>, With<Sprite>)>>, mut images: ResMut<Assets<Image>>, mut was: Local<(UVec2, f32)>) {
     let (size, coarse) = (window.physical_size(), heat.coarse());
-    if (opts.shots.is_none() && !fingers.on) || size.min_element() == 0 || *was == (size, coarse) {
+    if (opts.shots.is_none() && !policy.compact) || size.min_element() == 0 || *was == (size, coarse) {
         return;
     }
     *was = (size, coarse);
@@ -380,10 +380,10 @@ fn darkroom(mut commands: Commands, opts: Res<Options>, fingers: Res<touch::Fing
         commands.spawn((Sprite { image: handle.clone(), custom_size: Some(window.size()), ..default() }, layer.clone()));
         commands.entity(from).insert(RenderTarget::Image(ImageRenderTarget { handle, scale_factor: size.x as f32 / window.width() }));
         // The picture from the camera before fills all of this one, so a phone may hand it over late.
-        let camera = if fingers.on && opts.shots.is_none() { handover::keeps_its_picture(order as isize) } else { Camera { order: order as isize, ..default() } };
+        let camera = if policy.compact && opts.shots.is_none() { handover::keeps_its_picture(order as isize) } else { Camera { order: order as isize, ..default() } };
         commands.spawn((Camera2d, camera, Msaa::Off, layer)).id()
     };
-    let finished = if fingers.on { hang(*cam, (size.as_vec2() * coarse).as_uvec2(), 1) } else { *cam };
+    let finished = if policy.compact { hang(*cam, (size.as_vec2() * coarse).as_uvec2(), 1) } else { *cam };
     if opts.shots.is_some() {
         hang(finished, size, 2);
     }
@@ -391,7 +391,7 @@ fn darkroom(mut commands: Commands, opts: Res<Options>, fingers: Res<touch::Fing
 }
 
 /// Unattended screenshots, timing and exit for test runs.
-fn camera_roll(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<Vec<f32>>, mut covered: MessageReader<WindowOccluded>, target: Option<Single<&RenderTarget, With<IsDefaultUiCamera>>>, mut exit: MessageWriter<AppExit>) {
+fn camera_roll(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<measure::Frames>, mut covered: MessageReader<WindowOccluded>, target: Option<Single<&RenderTarget, With<IsDefaultUiCamera>>>, mut exit: MessageWriter<AppExit>) {
     for c in covered.read() {
         info!("window {}", if c.occluded { "covered: the system stops drawing it" } else { "visible" });
     }
@@ -406,14 +406,10 @@ fn camera_roll(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut 
             commands.spawn(Screenshot((**target).clone())).observe(save_to_disk(dir.join(format!("shot-{:04}.png", *n))));
         }
     }
-    // The first seconds are spent loading and compiling shaders.
-    if *age > 5.0 {
-        frames.push(time.delta_secs() * 1000.0);
-    }
-    if opts.quit_after.is_some_and(|q| *age > q) {
-        frames.sort_by(f32::total_cmp);
-        let at = |q: f32| frames.get((frames.len() as f32 * q) as usize).copied().unwrap_or(0.0);
-        info!("frame times: median {:.1} ms, 99th percentile {:.1} ms, worst {:.1} ms", at(0.5), at(0.99), at(0.9999));
+    if let Some(end) = opts.quit_after
+        && let Some([median, p99, worst]) = frames.record(*age, end, real.delta_secs() * 1000.0)
+    {
+        info!("frame times: median {median:.1} ms, 99th percentile {p99:.1} ms, worst {worst:.1} ms");
         exit.write(AppExit::Success);
     }
 }

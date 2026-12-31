@@ -1,4 +1,4 @@
-//! Spares an iPhone, so that iOS need not slow it down when it gets hot.
+//! Graphics selection, world resolution and pacing on Mac and phone.
 //!
 //! The game kept the graphics chip of an iPhone 14 busy without a break. After two minutes iOS called the phone seriously hot, and after
 //! half an hour a third of the frames were gone. So a hot phone paints the world coarser, and where nobody flies every phone draws half the frames.
@@ -9,7 +9,65 @@ use bevy::{
     winit::{UpdateMode, WinitSettings},
 };
 
-use crate::{Options, Screen, touch::Fingers};
+use crate::{Options, Screen, settings::{Graphics, Settings}, touch::Fingers};
+
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Quality {
+    High,
+    Fast,
+}
+
+/// Touch on a Mac uses the phone's cheaper surfaces and shadows, but keeps the Mac's Auto starting point.
+#[derive(Resource, Clone, Copy)]
+pub struct Policy {
+    pub compact: bool,
+    phone: bool,
+}
+
+impl Policy {
+    fn initial(self, choice: Graphics) -> Quality {
+        match choice {
+            Graphics::Fast => Quality::Fast,
+            Graphics::Auto if self.phone => Quality::Fast,
+            Graphics::High | Graphics::Auto => Quality::High,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Adaptation {
+    choice: Graphics,
+    slow: f32,
+}
+
+impl Adaptation {
+    fn update(&mut self, policy: Policy, choice: Graphics, current: Quality, screen: Screen, dt: f32) -> Quality {
+        if self.choice != choice {
+            self.choice = choice;
+            self.slow = 0.0;
+            return policy.initial(choice);
+        }
+        if choice == Graphics::Auto && current == Quality::High && screen == Screen::Playing {
+            self.slow = (self.slow + if dt > 1.0 / 42.0 { dt } else { -dt * 0.5 }).max(0.0);
+            if self.slow > 3.0 {
+                return Quality::Fast;
+            }
+        }
+        current
+    }
+}
+
+pub fn toggle_quality(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, screen: Res<State<Screen>>, mut settings: ResMut<Settings>, policy: Res<Policy>, mut q: ResMut<Quality>, mut state: Local<Adaptation>) {
+    if keys.just_pressed(KeyCode::F2) {
+        settings.graphics = if *q == Quality::High { Graphics::Fast } else { Graphics::High };
+        settings.save();
+    }
+    let next = state.update(*policy, settings.graphics, *q, *screen.get(), time.delta_secs());
+    if q.set_if_neq(next) {
+        info!("graphics: {next:?}");
+    }
+}
+
 
 /// How many of the window's pixels a phone paints the world with, along each side. That is two for a point instead of three.
 const COARSE: f32 = 2.0 / 3.0;
@@ -33,8 +91,10 @@ impl Heat {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Heat>();
-    if app.world().resource::<Fingers>().on {
+    let policy = Policy { compact: app.world().resource::<Fingers>().on, phone: cfg!(target_os = "ios") };
+    let quality = policy.initial(app.world().resource::<Settings>().graphics);
+    app.insert_resource(policy).insert_resource(quality).init_resource::<Heat>();
+    if policy.compact {
         app.add_systems(PreUpdate, feel.before(crate::darkroom)).add_systems(Update, calm.run_if(state_changed::<Screen>));
     }
 }
@@ -81,6 +141,41 @@ fn calm(screen: Res<State<Screen>>, mut pace: ResMut<WinitSettings>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn returning_to_auto_uses_the_same_default_as_startup() {
+        for (compact, phone, auto) in [(false, false, Quality::High), (true, false, Quality::High), (true, true, Quality::Fast)] {
+            let policy = Policy { compact, phone };
+            for from in [Graphics::Fast, Graphics::High, Graphics::Auto] {
+                for (to, expected) in [(Graphics::Fast, Quality::Fast), (Graphics::High, Quality::High), (Graphics::Auto, auto)] {
+                    let mut state = Adaptation { choice: from, slow: 0.0 };
+                    assert_eq!(state.update(policy, to, policy.initial(from), Screen::Settings, 0.0), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_sustained_late_play_drops_auto_and_manual_choices_reset_it() {
+        let mac = Policy { compact: false, phone: false };
+        let mut state = Adaptation::default();
+        let mut q = Quality::High;
+        for (screen, dt, count, expected) in [
+            (Screen::Paused, 0.1, 50, Quality::High),
+            (Screen::Playing, 0.1, 25, Quality::High),
+            (Screen::Playing, 0.01, 200, Quality::High),
+            (Screen::Playing, 0.1, 10, Quality::High),
+            (Screen::Playing, 0.1, 10, Quality::Fast),
+            (Screen::Playing, 0.01, 500, Quality::Fast),
+        ] {
+            for _ in 0..count {
+                q = state.update(mac, Graphics::Auto, q, screen, dt);
+            }
+            assert_eq!(q, expected);
+        }
+        assert_eq!(state.update(mac, Graphics::High, q, Screen::Playing, 0.1), Quality::High);
+        assert_eq!(state.slow, 0.0);
+    }
 
     #[test]
     fn a_hot_phone_has_to_cool_before_the_picture_gets_sharp() {

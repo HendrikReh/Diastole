@@ -28,7 +28,7 @@ pub enum Display {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Graphics {
-    /// High, until frames arrive late.
+    /// Fast on a phone. On a Mac, high until frames arrive late.
     #[default]
     Auto,
     High,

@@ -1,6 +1,6 @@
 //! Sound effects by name and a music deck that crossfades between tracks.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::LazyLock};
 
 use bevy::{
     audio::{Decodable, PlaybackMode, Source, Volume},
@@ -84,22 +84,31 @@ fn music() -> impl Iterator<Item = &'static str> {
     TRACKS.into_iter().chain(World::ALL.into_iter().flat_map(World::route).flat_map(|r| [r.music.0, r.music.1]))
 }
 
+type Piece = (&'static str, String, &'static str);
+
 /// The same for the settings, first the regions of a world and then its fights: the heading it is listed under, what it is called there, and its name.
-pub fn pieces() -> Vec<(&'static str, String, &'static str)> {
+pub fn pieces() -> &'static [Piece] {
+    // The levels are compiled into the game. Opening the music page a second time cannot change their titles.
+    static LIST: LazyLock<Vec<Piece>> = LazyLock::new(catalogue);
+    &LIST
+}
+
+fn catalogue() -> Vec<Piece> {
     let worlds = World::ALL.into_iter().flat_map(|world| {
         let head = world.words().name;
         let lands = world.levels().into_iter().zip(world.route()).map(move |(l, r)| (head, l.title.to_uppercase(), r.music.0));
         // A boss may be called like the region it lives in.
         let fights = world.route().iter().enumerate().map(move |(i, r)| (head, boss::name(world, i).into(), r.music.1));
-        lands.chain(fights).collect::<Vec<_>>()
+        lands.chain(fights)
     });
     let rest = TRACKS.into_iter().zip(["TITLE SCREEN", "TITLE, BIONIC", "THE GRAFTER'S HOLLOW", "BOSS BEATEN", "FALLEN"]).map(|(name, label)| ("OTHER", label.into(), name));
     worlds.chain(rest).collect()
 }
 
 /// How many of them stand in each line there: a world's regions, its fights, and the rest.
-pub fn rows() -> Vec<usize> {
-    World::ALL.into_iter().flat_map(|w| [w.regions(); 2]).chain([TRACKS.len()]).collect()
+pub fn rows() -> [usize; 5] {
+    let [living, bionic] = World::ALL.map(World::regions);
+    [living, living, bionic, bionic, TRACKS.len()]
 }
 
 fn load(mut commands: Commands, server: Res<AssetServer>, opts: Res<Options>) {
@@ -305,6 +314,24 @@ mod tests {
         assert!((5.0..8.0).contains(&seconds), "{seconds} seconds");
         assert!(heard.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
         assert!((0..BANDS).all(|b| heard.iter().any(|m| m[b] > 0.1)), "a band that never moves");
+    }
+
+    #[test]
+    fn music_browsing_reuses_the_same_tracks_in_flight_then_fight_order() {
+        let all = pieces();
+        let mut start = 0;
+        for world in World::ALL {
+            for (i, (region, level)) in world.route().iter().zip(world.levels()).enumerate() {
+                let name = world.words().name;
+                assert_eq!(all[start + i], (name, level.title.to_uppercase(), region.music.0));
+                assert_eq!(all[start + world.regions() + i], (name, boss::name(world, i).into(), region.music.1));
+            }
+            start += 2 * world.regions();
+        }
+        for i in 0..1000 {
+            let at = i % all.len();
+            assert!(std::ptr::eq(&all[at], &pieces()[at]));
+        }
     }
 
     #[test]

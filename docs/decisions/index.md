@@ -94,7 +94,7 @@ Each row names the primary issue or epic. Its dependencies and current status li
 | Q69 | Treat M1 with 8 GB as a candidate minimum | [09](09.md) | Xenon2-4n9.10.2 |
 | Q70 | Verify declared operating-system floors | [09](09.md) | Xenon2-4n9.10.2 |
 | Q71 | Use iPhone 14 as the reference and test older devices | [09](09.md) | Xenon2-4n9.10.2 |
-| Q72 | Ship iPhone first and defer iPad distribution | [09](09.md) | Xenon2-8ro.5 |
+| Q72 | Prioritize iPhone for mobile distribution and defer iPad | [09](09.md) | Xenon2-8ro.5 |
 | Q73 | Keep other platforms outside scope | [09](09.md) | Xenon2-4n9.10 |
 | Q74 | Protect information before visual detail | [08](08.md) | Xenon2-4n9.9.3 |
 | Q75 | Evaluate battery saving separately | [08](08.md) | Xenon2-4n9.9.5 |
