@@ -46,6 +46,7 @@ nav a:hover { text-decoration: underline; }
 .button:hover { background: #ffd08a; border-color: #ffd08a; }
 .quiet { border: 1px solid rgb(241 236 218 / .45); background: rgb(10 15 11 / .55); color: var(--paper); min-width: 142px; }
 .quiet:hover { border-color: var(--paper); }
+.actions .quiet { text-align: center; }
 
 main > .wrap:not(.text) { padding-top: 112px; }
 main > .wrap:not(.text):last-child { padding-bottom: 112px; }
@@ -106,7 +107,12 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 28px; }
   .wrap { width: calc(100% - 36px); }
   .bar { padding: 14px 0; }
   nav { gap: 2px 16px; font-size: 15px; }
+  #top nav { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
   .hero { margin-top: -112px; min-height: min(720px, 100svh); }
+  .hero figure::after { background: linear-gradient(0deg, var(--ink) 3%, rgb(10 15 11 / .75) 45%, rgb(10 15 11 / .38) 77%, rgb(10 15 11 / .9)); }
+  .actions { gap: 10px; }
+  .actions .button { width: 100%; text-align: center; }
+  .actions .quiet { flex: 1 1 auto; min-width: 0; padding-inline: 10px; font-size: 1rem; }
   .cast, .lines { grid-template-columns: minmax(0, 1fr); }
   .cast { gap: 34px; }
   .grafts { columns: 1; }

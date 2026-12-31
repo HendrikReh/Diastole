@@ -1,6 +1,6 @@
 # Diastole
 
-**[Controls and help](pages/help.html)** · **[Changelog](CHANGELOG.md)** · [Flight reference](docs/reference.md) · [Local verification](docs/testing.md#verification-tiers) · [Support and recovery](docs/compatibility.md)
+**[Project page](https://hendrikreh.github.io/Diastole/)** · **[Controls and help](https://hendrikreh.github.io/Diastole/help.html)** · **[Changelog](CHANGELOG.md)** · [Flight reference](docs/reference.md) · [Local verification](docs/testing.md#verification-tiers) · [Support and recovery](docs/compatibility.md)
 
 A vertical shooter over two worlds, one alive and one taken over by a machine, for Apple silicon Macs. Written in Rust with [Bevy](https://bevy.org) 0.20, with
 every model grown by a script in Blender.
@@ -27,8 +27,11 @@ Every texture, sound and piece of music is synthesized. The game plays offline, 
 
 ## Install
 
-There is no public download. With access to the private repository, build the app locally on an Apple silicon Mac.
-You need Apple’s command line tools (`xcode-select --install`) and Rust 1.97.1 or newer from
+[Download Diastole for Mac](https://github.com/HendrikReh/Diastole/releases/latest), open the ZIP and move the app to Applications.
+The [0.3.0 release](https://github.com/HendrikReh/Diastole/releases/tag/v0.3.0) requires Apple silicon and macOS 13 or later.
+This README describes the current source, including [unreleased changes](CHANGELOG.md#unreleased).
+
+To build it yourself, you need Apple’s command line tools (`xcode-select --install`) and Rust 1.97.1 or newer from
 [rustup.rs](https://rustup.rs). Blender is only needed to change the models or sounds.
 
 ```bash

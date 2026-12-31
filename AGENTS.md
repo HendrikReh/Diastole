@@ -19,8 +19,8 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
   reads and writes neither. Every other run needs `HOME` set to a scratch folder.
 - **Lay out code by hand.** Lines are long on purpose and `cargo fmt` would rewrite most files. Match the lines around you.
 - **Run tests locally.** This M4 Pro Mac with 64 GiB is the priority target for the first production release.
-  Local checks need no GitHub CLI. Do not use GitHub CI. The website is offline because GitHub Pages needs CI to publish it.
-  Leave the workflow in `.github/` switched off and look at `pages/` in a local browser.
+  Local checks need no GitHub CLI. Test the game on this Mac. The Pages workflow only publishes the [public site](https://hendrikreh.github.io/Diastole/).
+  Check `pages/` locally before pushing. A push to main changing `pages/**` or `.github/workflows/pages.yml` publishes the site.
 
 ## Commands
 

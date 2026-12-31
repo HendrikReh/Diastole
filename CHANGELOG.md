@@ -7,6 +7,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Added
 
+- The [public project page](https://hendrikreh.github.io/Diastole/) links to the Mac download and shows both worlds. Help and Privacy distinguish 0.3.0 from the development build.
 - Tap a graft twice to buy it by touch. Small screens reserve space for prices below each picture. Give Back shows how much nectar you will get for returning a level. The shield now says SHIELD HOT at three quarters of its heat limit.
 - About lets you review a bug report before copying it. Controller names, graphics chip names and unrelated settings stay out of the report.
 - Contributors can [check a build locally](docs/testing.md#verification-tiers), compare its inputs with a package manifest and verify the [flight reference](docs/reference.md) against the game.

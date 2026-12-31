@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Diastole · Fly between two heartbeats</title>
-  <meta name="description" content="A vertical shooter for Macs with Apple silicon: seven living regions, fourteen large opponents, a ship you grow yourself, and time that slows down while you hold your breath.">
+  <meta name="description" content="Fly a winged seed through 13 regions across two worlds. Grow weapons, dodge volleys and slow time in this offline vertical shooter for Apple silicon Macs.">
   <meta name="theme-color" content="#0a0f0b">
   <link rel="canonical" href="https://hendrikreh.github.io/Diastole/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Diastole · Fly between two heartbeats">
-  <meta property="og:description" content="A vertical shooter over a living world, for Macs with Apple silicon.">
+  <meta property="og:description" content="Four ships, two worlds and thirteen regions. Fly a winged seed in this offline vertical shooter for Apple silicon Macs.">
   <meta property="og:url" content="https://hendrikreh.github.io/Diastole/">
   <meta property="og:image" content="https://hendrikreh.github.io/Diastole/assets/social-preview.png">
   <meta property="og:image:width" content="1200">
@@ -30,6 +30,7 @@
       <a href="#breath">Breath</a>
       <a href="#grafts">Upgrades</a>
       <a href="#regions">Regions</a>
+      <a href="#bionic">Bionic</a>
       <a href="#bosses">Bosses</a>
       <a href="#sound">Sound</a>
     </nav>
@@ -44,12 +45,14 @@
       </figure>
       <div class="wrap intro">
         <h1 id="headline">Fly between two&nbsp;heartbeats</h1>
-        <p class="pitch">Diastole is a vertical shooter for Macs with Apple silicon. You are a winged seed over a living world, and something is choking its heart. Seven regions lie in between, and none of them wants you there.</p>
+        <p class="pitch">A vertical shooter in two worlds. Fly a winged seed through a living forest or take on a machine that makes everything beat as one. Grow weapons, dodge volleys and hold your breath to slow time.</p>
         <div class="actions">
-          <a class="button" href="help.html">Controls and help</a>
+          <a class="button" href="https://github.com/HendrikReh/Diastole/releases/download/v0.3.0/Diastole-0.3.0-macOS-arm64.zip">Download for Mac</a>
+          <a class="quiet" href="help.html">Controls and help</a>
           <button class="quiet" type="button" id="toggle" hidden>Pause film</button>
         </div>
-        <p class="note">Filmed in the game, with the interface switched off. There is no public download.</p>
+        <p class="note"><a href="https://github.com/HendrikReh/Diastole/releases/tag/v0.3.0">Version 0.3.0</a> · ZIP, 370 MB<br>Apple silicon · macOS 13 or later<br>
+          Plays offline. <a href="https://github.com/HendrikReh/Diastole">View source on GitHub</a></p>
       </div>
     </section>
 
@@ -65,7 +68,7 @@
     <section class="wrap split flip" id="grafts" aria-labelledby="grafts-title">
       <div>
         <h2 id="grafts-title">Grow the ship you need</h2>
-        <p>What you shoot leaves nectar. Twice in every region you stop at the Grafter’s Hollow and spend it. Your ship sits on the bench and shows each graft before you pay for it. Four keepers take turns behind it. They look worse than they are.</p>
+        <p>What you shoot leaves nectar. Spend it at the Grafter’s Hollow halfway through each region and after every boss except the last. Your ship sits on the bench and shows each graft before you pay for it. Four keepers take turns behind it. They look worse than they are.</p>
         <ul class="grafts">
           <li><b>Gun</b> up to four barbs wide</li>
           <li><b>Spread</b> angled shots for wide waves</li>
@@ -78,7 +81,7 @@
           <li><b>Engine</b> faster and sharper</li>
           <li><b>Slow time</b> a longer breath</li>
         </ul>
-        <p>Changed your mind? You get half of it back.</p>
+        <p>Changed your mind? Return a graft for half the price of its last level.</p>
       </div>
       <a class="shot" href="assets/shop.webp"><img src="assets/shop.webp" alt="The Bone Setter, a horned skull in a cloak of dark feathers, behind the bench with the ship on it. Next to it pictures of twelve upgrades with their prices" width="1440" height="810" loading="lazy"></a>
     </section>
@@ -97,8 +100,18 @@
       </ul>
     </section>
 
+    <section class="wrap split" id="bionic" aria-labelledby="bionic-title">
+      <div>
+        <h2 id="bionic-title">Break the rhythm</h2>
+        <p>Choose the bionic world on the title screen. Six more regions lead from the Plated Skin to the Engine Heart. Watch the threads between the machines. Just before they all fire together, the threads swell.</p>
+        <p>Aim for the one in the ring. When it falls, the others tumble and stop firing.</p>
+        <p>Beat the first, third and fifth bosses in either world to grow three more ships. Try the Dandelion for speed, the Burr for its hooks or the Coconut for its tough shell.</p>
+      </div>
+      <a class="shot" href="assets/bionic.webp"><img src="assets/bionic.webp" alt="A winged seed fires a laser between two waves of machines linked by glowing green threads over the Plated Skin" width="1440" height="810" loading="lazy"></a>
+    </section>
+
     <section class="wrap" id="bosses" aria-labelledby="bosses-title">
-      <h2 id="bosses-title">Seven reasons to save your bombs</h2>
+      <h2 id="bosses-title">Bosses of the living world</h2>
       <p class="lead">A guardian waits halfway through each region. At the end of it, one of these does.</p>
       <ul class="cast">
         <li>
@@ -141,7 +154,7 @@
 
     <section class="wrap" id="sound" aria-labelledby="sound-title">
       <h2 id="sound-title">They tell you what is coming</h2>
-      <p class="lead">Two girls announce every region, every boss and every upgrade, nearly as one, so your eyes can stay on the ship. The music makes room for them. Listen to a few lines:</p>
+      <p class="lead">In the living world, two voices speak almost as one. In the bionic world, the machine speaks. Both warn you of the next fight so your eyes can stay on the ship. Listen to the living world.</p>
       <ul class="lines">
         <li><button type="button" data-line="region_1" aria-pressed="false">Region one. The Canopy.<small>When you arrive</small></button></li>
         <li><button type="button" data-line="guardian_2" aria-pressed="false">Guardian ahead. Bog Matron.<small>Halfway through a region</small></button></li>
@@ -157,7 +170,7 @@
     <section class="wrap split" id="settings" aria-labelledby="settings-title">
       <div>
         <h2 id="settings-title">As fast as you dare</h2>
-        <p>Play at 75 percent if you want a quiet evening, or at 200 if you do not. Points are multiplied by the speed, and the ten best flights go into the high scores.</p>
+        <p>Play at 75 percent if you want a quiet evening, or at 200 if you do not. Points are multiplied by the speed, and each world keeps its own ten best flights.</p>
         <p>Just want to look around? God mode keeps the ship unharmed and every graft free. It earns no high score.</p>
         <p>Keyboard, mouse and PS5 controller all work, and you decide which key or button does what, or pick one of four controller layouts. The field fills the whole wide picture, in a window or on the full screen.</p>
       </div>
@@ -168,6 +181,7 @@
   <footer>
     <div class="wrap">
       <span>© 2026 Hendrik Reh</span>
+      <a href="https://github.com/HendrikReh/Diastole">Source</a>
       <a href="https://github.com/HendrikReh">Other projects</a>
       <a href="help.html">Help</a>
       <a href="privacy.html">Privacy</a>

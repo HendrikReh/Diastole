@@ -43,7 +43,7 @@ Schedule tests reproduced both pause failures before the fixes. The world regres
 
 [Direct overwrites](../src/settings.rs#L317) risk truncated profiles. [Loading](../src/art.rs#L452) polls for success without a failure exit. [Packaging](../tools/ios.sh#L39) can preserve removed assets. The [Mac release check](../tools/release.sh#L11) accepts a historical changelog heading, including the already-tagged 0.3.0. Fix each locally without publishing.
 
-The [shop](../src/shop.rs#L416) hides resale on touch and [controls](../src/controls.rs#L100) provide no equivalent intent. [Help](../pages/help.html#L37) and the [README](../README.md#L103) promise a stop after every boss, but the [last boss](../src/play.rs#L1633) goes straight to victory. The README's public-source claim also conflicts with the recorded private distribution state. Align those surfaces with shipped behaviour. Keep the website offline.
+The [shop](../src/shop.rs#L416) hides resale on touch and [controls](../src/controls.rs#L100) provide no equivalent intent. [Help](../pages/help.html#L37) and the [README](../README.md#L103) promise a stop after every boss, but the [last boss](../src/play.rs#L1633) goes straight to victory. The README's public-source claim also conflicts with the recorded private distribution state. The repository has since become public. The [project page](https://hendrikreh.github.io/Diastole/) distinguishes the Mac release from development builds.
 
 ## Delivery sequence
 

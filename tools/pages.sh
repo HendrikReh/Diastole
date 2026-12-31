@@ -5,7 +5,7 @@
 # With names, such as "boss-4 shop", it takes only those again.
 set -e
 cd "$(dirname "$0")/.."
-only=($@)
+only=(${@:#--encode})
 [[ $1 == --encode ]] || cargo build --release
 out=pages/assets
 s=shots/pages
@@ -29,6 +29,7 @@ if [[ $1 != --encode ]]; then
     take region-$r 1 --demo --god --level $r --kit 2 --quit-after 32
     take boss-$r 0.5 --demo --god --level $r --at boss --kit 1 --quit-after 16
   done
+  take bionic 1 --demo --seed 44 --god --world bionic --level 1 --kit 2 --size 1920x1080 --quit-after 26
   # Holding its breath: frames with a teal rim are the ones to choose.
   take breath 0.4 --demo --god --level 7 --at boss --kit 0 --quit-after 30
   take shop 1 --level 4 --at shop --kit 1 --nectar 1480 --press 2:accept,4:right,4.4:right,4.8:right,7:down --quit-after 9
@@ -39,6 +40,11 @@ if [[ $1 != --encode ]]; then
   take film-7 0 --demo --god --bare --level 7 --kit 2 --size 1280x720 --quit-after 32
 fi
 
+# The bionic picture can also be regenerated on its own in a fresh checkout.
+if (( ! $#only || $only[(Ie)bionic] )); then
+  pic bionic/22 bionic 1440
+  if (( $#only == 1 )); then exit 0; fi
+fi
 pic region-1/27 jungle 1440; pic region-2/25 swamp 1440; pic region-3/17 reef 1440
 pic region-4/19 desert 1440; pic region-5/19 mountains 1440; pic region-6/21 trench 1440; pic region-7/27 lava 1440
 pic boss-1/29 sunmaw 900 1620x1080+150+0; pic boss-2/18 palecap 900 1620x1080+150+0; pic boss-3/19 lotus 900 1620x1080+150+0
