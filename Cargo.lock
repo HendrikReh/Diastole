@@ -2465,7 +2465,7 @@ dependencies = [
 
 [[package]]
 name = "diastole"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "bevy",
  "block2 0.6.2",

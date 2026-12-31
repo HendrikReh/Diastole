@@ -5,6 +5,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-31
+
 ### Fixed
 
 - When graphics went from High to Fast during play, by themselves or with F2, the graphics chip kept repeating work for effects that were gone and wrote into memory it should not touch. In rare cases that ended the game with an error. It no longer does.
@@ -213,7 +215,8 @@ The first public version.
 - **A Mac app.** Signed and notarized by Apple, for Macs with Apple silicon. `tools/package.sh` builds it from the source.
 - **An autopilot** that plays through the whole game for tests, takes pictures and films.
 
-[Unreleased]: https://github.com/HendrikReh/Diastole/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/HendrikReh/Diastole/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/HendrikReh/Diastole/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/HendrikReh/Diastole/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/HendrikReh/Diastole/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/HendrikReh/Diastole/compare/v0.2.0...v0.3.0
