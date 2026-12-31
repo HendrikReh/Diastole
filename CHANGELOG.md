@@ -5,6 +5,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Fixed
+
+- When graphics went from High to Fast during play, by themselves or with F2, the graphics chip kept repeating work for effects that were gone and wrote into memory it should not touch. In rare cases that ended the game with an error. It no longer does.
+
 ## [0.4.1] - 2026-12-31
 
 ### Fixed

@@ -11,7 +11,10 @@ use bevy::{
         CascadeShadowConfigBuilder, DirectionalLightShadowMap, EnvironmentMapLight, FogVolume, GeneratedEnvironmentMapLight,
         NotShadowCaster, NotShadowReceiver, ShadowFilteringMethod, VolumetricFog, VolumetricLight,
     },
-    pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel, generate::{GeneratorBindGroups, GeneratorPipelines, RenderEnvironmentMap}},
+    pbr::{
+        BinUnpackingBindGroups, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel, UniformAllocationBindGroups,
+        generate::{GeneratorBindGroups, GeneratorPipelines, RenderEnvironmentMap},
+    },
     post_process::{
         bloom::Bloom,
         dof::{DepthOfField, DepthOfFieldMode},
@@ -20,7 +23,10 @@ use bevy::{
     ecs::system::SystemParam,
     math::Affine2,
     prelude::*,
-    render::{Render, RenderApp, RenderSystems, render_resource::PipelineCache, view::{ColorGrading, ColorGradingGlobal}},
+    render::{
+        Render, RenderApp, RenderSystems, batching::gpu_preprocessing::SceneUnpackingBuffers, render_resource::PipelineCache,
+        view::{ColorGrading, ColorGradingGlobal},
+    },
 };
 
 use crate::{
@@ -305,7 +311,10 @@ struct Skies(Arc<AtomicU32>);
 pub fn plugin(app: &mut App) {
     let skies = Skies::default();
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
-        render.insert_resource(skies.clone()).add_systems(Render, count_skies.in_set(RenderSystems::Cleanup));
+        render.insert_resource(skies.clone()).add_systems(
+            Render,
+            (count_skies.in_set(RenderSystems::Cleanup), forget_old_work.in_set(RenderSystems::PrepareResources)),
+        );
     }
     app.insert_resource(skies);
     app.insert_resource(DirectionalLightShadowMap { size: 4096 })
@@ -320,6 +329,23 @@ pub fn plugin(app: &mut App) {
             (toggle_quality.before(apply_quality), apply_quality, (retheme, keep_sky).chain(), daylight, turn_parts, breathe, drift, flow, motes, focus).run_if(not(in_state(Screen::Loading))),
         )
         .add_systems(PostUpdate, aim_camera.before(TransformSystems::Propagate));
+}
+
+/// Bevy 0.20.1 keeps the last work of a pass that the camera has lost, as ours does on the way to fast graphics, and has the chip repeat it
+/// in every frame, with numbers that belong to other work by then. So the chip wrote past the end of its lists, into whatever lay there. Once
+/// that was the count of the lamps, and the game ended because it asked for 8 GB. This can go with the release that has Bevy's change 26095.
+fn forget_old_work(
+    unpacking: Option<ResMut<SceneUnpackingBuffers>>,
+    bins: Option<ResMut<BinUnpackingBindGroups>>,
+    uniforms: Option<ResMut<UniformAllocationBindGroups>>,
+) {
+    let (Some(mut unpacking), Some(mut bins), Some(mut uniforms)) = (unpacking, bins, uniforms) else { return };
+    for work in unpacking.view_phase_buffers.values_mut() {
+        work.indexed_unpacking_jobs.clear();
+        work.non_indexed_unpacking_jobs.clear();
+    }
+    bins.clear();
+    uniforms.clear();
 }
 
 #[derive(Component)]

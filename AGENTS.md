@@ -212,7 +212,9 @@ while the screen is locked. Take frame times from a run without it.
   flies with the settings. `README.md` has the commands, under "High and fast graphics".
 - **An effect of Bevy can bring parts of its own**, and they stay on the camera when the effect goes. For the contact shadows those are two
   passes over all models. So whatever `apply_quality` in `src/scene.rs` puts on the camera for high graphics it has to take off by name,
-  and a test compares the camera before and after.
+  and a test compares the camera before and after. Bevy 0.20.1 also repeats the last work of a pass that is gone, past the end of its
+  buffers, until `forget_old_work` clears it. Take that out with the first Bevy that has its change 26095, and check for
+  [stray writes](docs/testing.md#loading-and-graphics) then.
 - **Liquids look different in high and in fast graphics.** One of those two passes keeps the normals of the ground, and Bevy 0.20 lights
   everything transparent above it with them, too. So in high graphics pools, bog and sea show the relief of their bed, and in fast ones
   waves of their own. The user has seen both and keeps it that way in the living world, where it makes the bog glitter and gives the reef

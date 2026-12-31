@@ -128,6 +128,16 @@ Run the [high and fast comparison](../README.md#high-and-fast-graphics) in Livin
 
 Use a disposable copy of the binary with a copy of `assets` beside it. In that copy only, omit `models/samara.glb`, then restore it and replace `textures/bark_c.png` with invalid bytes. For each fixture use a fresh scratch home. An ordinary launch should show recovery instructions. A launch with `--mute --quit-after 10` should log the failed path and exit nonzero. Restore both files and check that Title appears. The asset tests also inject direct and recursive dependency failures and a slow successful transition.
 
+Metal can report every access outside a buffer. Do this after an update of Bevy and after changes to passes or effects of the camera:
+
+```sh
+HOME="$(mktemp -d)" MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 "$CARGO_TARGET_DIR/release/diastole" --mute --demo --god --world bionic --level 4 --kit 4 --size 800x450 --quit-after 45 > shots/strays.log 2>&1
+grep -c "graphics: Fast" shots/strays.log
+grep -c "Invalid load\|Invalid store" shots/strays.log
+```
+
+Fly both worlds. The check makes the game so slow that Auto drops to Fast within seconds, which is the moment to look at. The first count must be 1 and the second 0. Version 0.4.1 has hundreds to thousands, because Bevy 0.20.1 repeats the work of passes that the camera has lost. `forget_old_work` in [scene.rs](../src/scene.rs) prevents that. Reports about `INF or NAN` in a normal or tangent are known and concern the light on some models. Frame times from such a run mean nothing.
+
 On the Mac, `--touch --hot 9` exercises the resolution change. Run once with pictures and again without them to use late handover. A hardware temperature, energy or latency claim needs a separate device trial.
 
 ### Local timing reports
