@@ -116,6 +116,9 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 28px; }
   .cast, .lines { grid-template-columns: minmax(0, 1fr); }
   .cast { gap: 34px; }
   .grafts { columns: 1; }
+  .layouts { font-size: .875rem; }
+  .layouts th, .layouts td { width: auto; padding-right: 6px; }
+  .layouts :last-child:is(th, td) { padding-right: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

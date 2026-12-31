@@ -28,7 +28,7 @@ Every texture, sound and piece of music is synthesized. The game plays offline, 
 ## Install
 
 [Download Diastole for Mac](https://github.com/HendrikReh/Diastole/releases/latest), open the ZIP and move the app to Applications.
-The [0.3.0 release](https://github.com/HendrikReh/Diastole/releases/tag/v0.3.0) requires Apple silicon and macOS 13 or later.
+The [0.4.0 release](https://github.com/HendrikReh/Diastole/releases/tag/v0.4.0) requires Apple silicon and macOS 13 or later.
 This README describes the current source, including [unreleased changes](CHANGELOG.md#unreleased).
 
 To build it yourself, you need Apple’s command line tools (`xcode-select --install`) and Rust 1.97.1 or newer from
