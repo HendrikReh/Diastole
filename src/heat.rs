@@ -68,7 +68,6 @@ pub fn toggle_quality(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, screen: 
     }
 }
 
-
 /// How many of the window's pixels a phone paints the world with, along each side. That is two for a point instead of three.
 const COARSE: f32 = 2.0 / 3.0;
 /// The same for a hot phone.
@@ -111,22 +110,10 @@ fn feel(time: Res<Time>, opts: Res<Options>, mut heat: ResMut<Heat>, mut next: L
         return;
     }
     *next = t + LOOK;
-    let now = Heat { hot: opts.hot.is_some_and(|at| t >= at) || hot(heat.hot, level()) };
+    let now = Heat { hot: opts.hot.is_some_and(|at| t >= at) || hot(heat.hot, crate::platform::thermal_level()) };
     if heat.set_if_neq(now) {
         info!("the phone is {}", if heat.hot { "hot: the picture gets coarser" } else { "cool again: the picture gets sharper" });
     }
-}
-
-/// What iOS says. A Mac always counts as cool here, because its chip has time to spare.
-fn level() -> isize {
-    #[cfg(target_os = "ios")]
-    // SAFETY: Both messages take nothing, may be sent from any thread, and answer with these types since iOS 11.
-    unsafe {
-        let process: objc2::rc::Retained<objc2::runtime::AnyObject> = objc2::msg_send![objc2::class!(NSProcessInfo), processInfo];
-        objc2::msg_send![&process, thermalState]
-    }
-    #[cfg(not(target_os = "ios"))]
-    0
 }
 
 /// Menus over a flight, and the stops between two regions. A touch still wakes the game at once.

@@ -797,7 +797,7 @@ fn aim_camera(
 ) {
     let (mut t, mut proj, camera, mut fringe, mut rim) = cam.into_inner();
     let aspect = camera.logical_viewport_size().map_or(1.0, |s| s.x / s.y.max(1.0));
-    let half = HALF_H.max(HALF_W / aspect);
+    let half = view(aspect, CAM_Z).y;
     if let Projection::Perspective(p) = &mut *proj {
         let fov = 2.0 * (half / CAM_Z).atan();
         if (p.fov - fov).abs() > 1e-4 {
@@ -834,6 +834,15 @@ fn aim_camera(
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn the_whole_play_field_fits_each_landscape_window() {
+        for (w, h) in [(1920, 1080), (1440, 900), (2520, 1080), (1136, 640), (1748, 804)] {
+            let half = view(w as f32 / h as f32, CAM_Z);
+            assert!(half.x >= HALF_W - 0.001 && half.y >= HALF_H - 0.001);
+            assert!((half.x - HALF_W).abs().min((half.y - HALF_H).abs()) < 0.001);
+        }
+    }
 
     /// Bevy adds drawing passes to the camera for some effects and leaves them there when the effect goes.
     #[test]

@@ -91,10 +91,24 @@ struct Bench {
     /// Runs down while the ship twirls over a new graft.
     joy: f32,
     dirty: bool,
+    /// The initial highlight is not a tap. Even the first card needs a second tap to buy.
+    inspected: Option<usize>,
     wait: f32,
 }
 
+#[derive(Component)]
+struct GiveBack(Item);
+
 impl Bench {
+    fn point(&mut self, input: &mut Controls, touch: bool, at: usize, click: bool) {
+        if click {
+            input.accept |= !touch || at == ITEMS.len() || (at == self.at && self.inspected == Some(at));
+            self.dirty |= self.inspected != Some(at);
+            self.inspected = Some(at);
+        }
+        self.at = at;
+    }
+
     fn say(&mut self, note: impl Into<String>) {
         self.note = note.into();
         self.told = 0.0;
@@ -182,15 +196,26 @@ fn trade(
     left: Query<Entity, With<LevelThing>>,
     ship: Query<Entity, With<OnBench>>,
     mut mouse: Mouse,
+    refund: Option<Single<(&GiveBack, &ComputedNode, &bevy::ui::UiGlobalTransform)>>,
     mut say: MessageWriter<Say>,
 ) {
     let mut act = *input;
     let was = bench.at;
-    if let Some((at, click)) = mouse.card(bench.at, ITEMS.len()) {
-        act.accept |= click;
-        bench.at = at;
+    if let Some(button) = refund
+        && mouse.tapped(button.1, button.2)
+    {
+        // A simultaneous key or stick movement must not trade a different graft.
+        let (GiveBack(item), ..) = *button;
+        if ITEMS.get(was) != Some(item) {
+            return;
+        }
+        act = Controls { sell: true, ..default() };
+    } else {
+        if let Some((at, click)) = mouse.row() {
+            bench.point(&mut act, mouse.touch(), at, click);
+        }
+        bench.at = walk(bench.at, &act);
     }
-    bench.at = walk(bench.at, &act);
     if run.watching(&opts) {
         // The autopilot buys the cheapest graft it can afford, then leaves. Whoever watches wants to see what it buys.
         bench.wait += time.delta_secs();
@@ -287,7 +312,7 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
         ahead += ". Some come from behind";
     }
     let [graft, back, leave] = if fingers.on && pads.is_empty() {
-        ["TAP AGAIN", "", ""]
+        [if bench.inspected == Some(bench.at) { "TAP AGAIN" } else { "TAP TWICE" }, "", ""]
     } else if pads.is_empty() {
         ["ENTER", "BACKSPACE", "TAB"]
     } else {
@@ -350,10 +375,18 @@ fn show(mut commands: Commands, art: Res<Art>, settings: Res<Settings>, halted: 
                             (format!("{graft}  GRAFT"), TEAL)
                         };
                         w.spawn(text(line, 15.0, color, 1.5));
-                        if let Some(worth) = refund.filter(|_| !back.is_empty()) {
+                        if let Some(worth) = refund.filter(|_| !fingers.on && !back.is_empty()) {
                             w.spawn(text(if worth == 0 { format!("{back}  GIVE BACK") } else { format!("{back}  GIVE BACK FOR {worth}") }, 12.0, DIM, 1.0));
                         }
                     });
+                    if fingers.on && let Some(worth) = refund {
+                        d.spawn((
+                            GiveBack(*item),
+                            Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, min_width: px(168), min_height: px(106), justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: px(6), border: UiRect::all(px(2)), border_radius: round(18.0), ..default() },
+                            BackgroundColor(Color::srgba(0.20, 0.12, 0.04, 0.98)), BorderColor::all(HONEY),
+                            children![text("GIVE BACK", 18.0, IVORY, 1.5), text(format!("+{worth} NECTAR"), 16.0, HONEY, 1.0)],
+                        ));
+                    }
                 }
                 None => {
                     d.spawn(column(5.0)).with_children(|w| {
@@ -410,7 +443,8 @@ fn face(k: &mut ChildSpawnerCommands, art: &Art, run: &Run, item: Item, on: bool
     let poor = !full && price > run.cash();
     let mut image = k.spawn((
         ImageNode::new(art.picture(picture(item))).with_color(Color::WHITE.with_alpha(if poor && !on { 0.55 } else { 1.0 })),
-        Node { width: px(PICTURE), height: px(PICTURE), flex_shrink: 0.0, ..default() },
+        // At the minimum touch scale the card gets shorter. Leave room for the name, price and level marks.
+        Node { height: percent(71), max_height: px(PICTURE), aspect_ratio: Some(1.0), min_height: px(0), flex_shrink: 0.0, ..default() },
     ));
     if on {
         image.insert(Chosen);
@@ -499,6 +533,20 @@ fn liven(time: Res<Time>, mut bench: ResMut<Bench>, mut speech: Query<&mut Text,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn touch_inspects_even_the_highlighted_graft_and_leaves_in_one_tap() {
+        let mut bench = Bench::default();
+        for (at, click, accept) in [(0, true, false), (0, true, true), (1, false, false), (1, true, false), (1, true, true), (0, true, false), (ITEMS.len(), true, true)] {
+            let mut input = Controls::default();
+            bench.point(&mut input, true, at, click);
+            assert_eq!(input.accept, accept);
+            assert!(!input.sell);
+        }
+        let mut input = Controls::default();
+        bench.point(&mut input, false, 1, true);
+        assert!(input.accept);
+    }
 
     #[test]
     fn every_card_can_be_reached_and_left() {

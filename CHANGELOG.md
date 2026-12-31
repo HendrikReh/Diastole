@@ -7,6 +7,9 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Added
 
+- Tap a graft twice to buy it by touch. Small screens reserve space for prices below each picture. Give Back shows how much nectar you will get for returning a level. The shield now says SHIELD HOT at three quarters of its heat limit.
+- About lets you review a bug report before copying it. Controller names, graphics chip names and unrelated settings stay out of the report.
+- Contributors can [check a build locally](docs/testing.md#verification-tiers), compare its inputs with a package manifest and verify the [flight reference](docs/reference.md) against the game.
 - Older profiles are imported automatically. Settings stay editable, each world keeps its own score table, and finished regions are saved separately. The game keeps the original files and leaves newer save versions untouched. See [save recovery](docs/compatibility.md#profiles).
 - Contributors can check all thirteen regions against the [content catalogue](src/catalogue.rs), including generated models, textures, recordings and old save codes. A [worked example](docs/testing.md#content-catalogue) adds a bionic enemy variant in a disposable copy.
 - Flight recordings now identify the starting region by land key. Play older recordings with the build that made them. Player save formats are unchanged.

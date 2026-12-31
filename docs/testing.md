@@ -1,6 +1,6 @@
 # Local verification
 
-[Modernization plan](modernization.md) · [Budgets](performance.md) · [Compatibility](compatibility.md)
+[Verification tiers](#verification-tiers) · [Mac evidence](verification.md) · [Modernization plan](modernization.md) · [Budgets](performance.md) · [Compatibility](compatibility.md)
 
 ## Running today's checks
 
@@ -19,6 +19,16 @@ HOME="$profile" "$CARGO_TARGET_DIR/release/diastole" --demo --god --mute --level
 ```
 
 For campaign smoke tests run the same binary without screenshots using `--demo --god --warp 3 --quit-after 700`. Repeat with `--world bionic`. Check the log for all guardians and bosses, completion, stalls and shader errors. A timeout alone does not demonstrate victory. For graphics comparisons use the [two-profile procedure](../README.md#high-and-fast-graphics) because CLI demo ignores settings.
+
+## Extending the catalogue
+
+Begin with [the level format](../assets/levels/README.md), [the runtime catalogue](../src/catalogue.rs) and [the player reference](reference.md). The [generator commands](../AGENTS.md#commands) update exports. Always run the rule and asset tests before looking at a flight.
+
+| Change | Rules and identity | Presentation and checks |
+| --- | --- | --- |
+| Region | Add its world, permanent land key and unused historical score code. Keep existing codes stable when changing route order. Add the level and encounter data. | Supply scenery, lighting, guardian, boss, effects, overview hook, ending step, music and voice. Inspect the overview, both graphics modes and ending. Recheck [old saves](compatibility.md#profiles). |
+| Enemy | Register its flight and wave key, attack, damage and ammo. A skin can share a kind. A new kind needs its own shot. | Generate the model and shot, attach the burst and sound, update the shop warning and inspect the first attack muted. See [Glasswing](#content-catalogue). |
+| Upgrade | Define its stable key, prices, limits, effects and refund policy. Use [the same transaction](../src/play/economy.rs) in Equip and scheduled visits. | Generate the graft, shop picture and spoken lines. Check each ship, buy and return paid and free levels, inspect touch and keyboard use and update the player guidance. |
 
 ## Campaigns without a display
 
@@ -187,17 +197,27 @@ For a visual check, create a scratch home and populate its [profile folder](comp
 
 The schedule tests do not compile shaders, run a native window or simulate a physical power cut. Keep the rendered campaign and device checks separate.
 
-## Proposed local tiers
+## Verification tiers
 
-These `just` recipes are planned under Xenon2-4n9.12.4. They do not exist at the review baseline. Keep plain Cargo entry points and add worktree-local equivalents.
+Run `just verify-local` from a worktree. Every recipe has a `-local` form which pins output to this checkout’s `target`. Plain recipes respect a custom `CARGO_TARGET_DIR`. The driver uses a disposable home, the existing toolchain and offline caches. Plain Cargo commands still work. To update the [flight reference](reference.md) after an intentional change, run `DIASTOLE_WRITE_REFERENCE=1 cargo test --locked documentation::write_reference -- --ignored` and inspect the diff. Ordinary tests only read the reference.
 
-| Tier | Planned commands | Required evidence |
+| Tier | Commands | Required evidence |
 | --- | --- | --- |
 | Fast | `check`, `test`, `lint` | Compilation, warnings denied for applicable targets, focused regression, short simulations and rule properties |
 | Comprehensive | `assets`, `audit`, `smoke`, `verify` | Fast tier plus catalogue, generated assets, documentation checks, dependency review, migration fixtures and complete campaigns |
 | Candidate | `benchmark`, `release-check` | Controlled performance, visual comparisons, supported-device evidence and a non-publishing packaging rehearsal |
 
 Report pass, fail or unverified per check, including the build, commands and reason for missing evidence. Never start a phone session, register devices or publish from a general verification recipe. Device evidence is gathered separately with permission.
+
+Use Python 3.11 or later, just, the [Rust and SDK setup](../README.md#install), the rustup iOS target, cargo-audit and a populated Cargo cache with a local advisory database. The commands never refresh it. The audit prints the snapshot revision and date. Review its age before accepting a candidate. An unavailable SDK, missing dependency or failed command stops the tier.
+
+`just verify-local` runs the fast checks, asset and documentation checks, cached advisory review, both simulated campaigns and a recording and replay of each world. It uses no phone, distribution credentials or hosted service. The [Mac evidence](verification.md) separates these results from visual, hardware and performance checks. For timings run `just benchmark-local` by itself on a quiet Mac. A quality change invalidates a run. Inspect the new report under `shots/` alongside the [performance criteria](performance.md).
+
+### Mac package rehearsal
+
+Use `just rehearse-local` to build an ad-hoc app in `dist` with signing identities disabled. This replaces the previous local app after staging and signing succeed. It allows work in progress and records that fact. `just release-check-local` first requires a clean revision, unused version, matching lockfile, dated changelog and free archive name. Both commands run the cached audit, check the actual Cargo executable against the packaged UUID, verify the signature, compare runtime resources and check versions, deployment target, credits and notices. Neither creates a distribution archive or contacts Apple.
+
+Run `python3 tools/provenance.py` to recheck the existing app against `dist/Diastole.local.json` without rebuilding. Preserve the manifest beside the app before another build. Input hashes cover source, levels, generators, packaging tools, lockfile, licences and runtime assets. The bundle hash covers the sorted JSON map of file paths to SHA-256 digests, including signatures. Compare input hashes separately when diagnosing a rebuild. The installed Blender version alone cannot identify the original producer of existing assets. This local file is for detecting drift, and can itself be changed by anyone with write access.
 
 ## Regression matrix
 

@@ -27,6 +27,8 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 | To | Run |
 | --- | --- |
 | Test | `cargo test` |
+| Verify locally in an isolated worktree | `just verify-local` · [Tiers, evidence and prerequisites](docs/testing.md#verification-tiers) |
+| Rehearse a Mac package offline | `just rehearse-local` then `python3 tools/provenance.py` |
 | Lint, must be silent | `cargo clippy` |
 | Play from the source | `cargo run --release` |
 | Build `dist/Diastole.app` | `./tools/package.sh` |
@@ -168,6 +170,7 @@ while the screen is locked. Take frame times from a run without it.
   `tools/make_bionic.py` that of the bionic one.
 - **Fingers** are `src/touch.rs`. What one does is settled when it goes down: fly, press a `Pad`, or stand for the mouse in a menu.
   Ask `Fingers::pointer` where the mouse is, not the window, and `Mouse::card` where a first tap should only show what a card is.
+  The shop records the first inspection even on the highlighted card. Give Back requires a tap inside its own border.
   Neither keyboards nor controllers reach the game on iOS, because winit and gilrs do not know them there. So no text may name a key where
   `Fingers::on`, and `lines` in `src/setup.rs` leaves out the settings that a phone cannot use. A controller on this Mac brings its button names back.
   With `--touch`, `--press 2:tap@437x258` taps at that point of the window. The log goes to the system on iOS: `xcrun simctl spawn booted log show --last 5m

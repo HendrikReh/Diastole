@@ -10,6 +10,8 @@ mod burst;
 mod catalogue;
 mod controls;
 mod design;
+#[cfg(test)]
+mod documentation;
 mod ending;
 mod fx;
 mod gift;
@@ -20,6 +22,7 @@ mod heat;
 mod measure;
 mod nerve;
 mod nursery;
+mod platform;
 mod play;
 mod progress;
 mod regions;
@@ -54,7 +57,7 @@ use bevy::{
         view::screenshot::{Screenshot, save_to_disk},
     },
     time::TimeUpdateStrategy,
-    window::{PresentMode, RawHandleWrapper, ScreenEdge, WindowOccluded},
+    window::{PresentMode, ScreenEdge, WindowOccluded},
 };
 
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -298,7 +301,7 @@ fn main() -> AppExit {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 30.0)));
     }
     if cfg!(target_os = "macos") {
-        app.add_observer(keep_window);
+        app.add_observer(platform::keep_window);
     }
     let mut resolution = settings::resolution(size);
     if opts.touch {
@@ -351,14 +354,6 @@ fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, 
     c.dt = dt * c.scale;
     c.t += c.dt;
     c.t_real += dt;
-}
-
-/// Only the main thread of a Mac can close a window. When the game ends, that thread waits for the render thread, and if that one was the last to
-/// hold the window, it waited for the main thread in turn: now and then the game never ended. So the window stays held, and goes with the program.
-fn keep_window(window: On<Add<RawHandleWrapper>>, handles: Query<&RawHandleWrapper>) {
-    if let Ok(handle) = handles.get(window.entity) {
-        std::mem::forget(handle.clone());
-    }
 }
 
 /// Whoever wants pictures gets them drawn into an image of the window's size. macOS leaves the window itself black

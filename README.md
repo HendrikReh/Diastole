@@ -1,6 +1,6 @@
 # Diastole
 
-**[Controls and help](pages/help.html)** · **[Changelog](CHANGELOG.md)**
+**[Controls and help](pages/help.html)** · **[Changelog](CHANGELOG.md)** · [Flight reference](docs/reference.md) · [Local verification](docs/testing.md#verification-tiers) · [Support and recovery](docs/compatibility.md)
 
 A vertical shooter over two worlds, one alive and one taken over by a machine, for Apple silicon Macs. Written in Rust with [Bevy](https://bevy.org) 0.20, with
 every model grown by a script in Blender.
@@ -27,10 +27,8 @@ Every texture, sound and piece of music is synthesized. The game plays offline, 
 
 ## Install
 
-With access to the repository, **[download Diastole for Mac](https://github.com/HendrikReh/Diastole/releases/latest)**, unzip it and move it to your
-applications. It needs a Mac with Apple silicon and is signed and notarized by Apple.
-
-Or build it yourself. That takes Apple’s command line tools (`xcode-select --install`) and Rust 1.97.1 or newer from
+There is no public download. With access to the private repository, build the app locally on an Apple silicon Mac.
+You need Apple’s command line tools (`xcode-select --install`) and Rust 1.97.1 or newer from
 [rustup.rs](https://rustup.rs). Blender is only needed to change the models or sounds.
 
 ```bash
@@ -78,6 +76,9 @@ The table shows the Classic layout. Settings, Controller has three more, and you
 | Left-Handed | L2 | L1 | R2 | R1 |
 
 **Upgrades.** The Grafter’s Hollow opens halfway through each region and after every boss except the last.
+The last boss leads straight to victory. There is no further gift or shop visit.
+On a touch screen tap a card to inspect it, then tap it again to buy. Tap Give Back beside the description to return one level.
+The button shows the refund and appears only for grafts you can return. SHIELD HOT warns you when the shield reaches three quarters of its heat limit.
 Four keepers take turns behind the bench. They look worse than they are. The Hollow sells a stronger gun, a
 spread, a rear gun, rockets, a laser, drones, bombs, a stronger shield, a faster engine, more breath, repairs and
 lives, each with a picture, and shows on your ship what you are about to buy. Give a graft back and you get half
@@ -141,7 +142,9 @@ the flight with credit for the region if you were flying without assistance.
 **Demo** on the title screen lets the computer play the complete game while you watch. Nothing hurts its ship, and it does not
 enter the high scores. Esc pauses it, and from there you can end it.
 
-**About** on the title screen has the version, what the game does with your data, and a button that copies what a bug report needs.
+**About** on the title screen has the version, what the game does with your data, and Review Bug Report.
+Read the preview, then choose Copy Report if you want to share it. It includes game, system and engine versions, window size,
+graphics mode and the number of controllers. You choose where to paste it.
 
 Your high scores, settings and finished regions live in `~/Library/Application Support/Diastole`.
 The first launch after an upgrade converts older saves automatically. Keep the whole folder together when backing up.
@@ -180,6 +183,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/art.rs` | Models and materials |
 | `src/burst.rs` | What everything is made of, and how it looks when it is struck or bursts, with tests |
 | `src/fx.rs`, `src/fx.wesl` | Hits and explosions: drawings of light, flying pieces and lamps; the shader that draws them |
+| `src/platform.rs` | Native system version, thermal state, phone clipboard and Mac window lifetime |
 | `src/ui.rs`, `src/about.rs` | Title and menus; what the About dialog and the bug report say |
 | `src/regions.rs`, `src/progress.rs` | The branch with all regions; which of them the player has finished |
 | `src/ending.rs` | The screen after a flight |

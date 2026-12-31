@@ -2,7 +2,7 @@
 
 use bevy::render::renderer::RenderAdapterInfo;
 
-use crate::settings::Settings;
+use crate::{platform::system, settings::Graphics};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const TAGLINE: &str = "Fly between two heartbeats. A vertical shooter for Apple silicon Macs.";
@@ -19,43 +19,6 @@ pub fn tagline() -> &'static str {
     if cfg!(target_os = "ios") { TAGLINE_IOS } else { TAGLINE }
 }
 
-#[cfg(not(target_os = "ios"))]
-fn system() -> String {
-    let version = std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").ok().and_then(|s| product_version(&s));
-    version.map_or("macOS".into(), |v| format!("macOS {v}"))
-}
-
-#[cfg(target_os = "ios")]
-fn system() -> String {
-    #[repr(C)]
-    struct Version(isize, isize, isize);
-    // SAFETY: This is NSOperatingSystemVersion, three numbers of the type NSInteger.
-    unsafe impl objc2::Encode for Version {
-        const ENCODING: objc2::Encoding = objc2::Encoding::Struct("?", &[isize::ENCODING, isize::ENCODING, isize::ENCODING]);
-    }
-    // SAFETY: Both messages take nothing, may be sent from any thread, and answer with these types.
-    let v: Version = unsafe {
-        let process: objc2::rc::Retained<objc2::runtime::AnyObject> = objc2::msg_send![objc2::class!(NSProcessInfo), processInfo];
-        objc2::msg_send![&process, operatingSystemVersion]
-    };
-    if v.2 == 0 { format!("iOS {}.{}", v.0, v.1) } else { format!("iOS {}.{}.{}", v.0, v.1, v.2) }
-}
-
-/// Bevy keeps what is copied on iOS to itself, so the game hands it to the system. Only from the main thread.
-#[cfg(target_os = "ios")]
-pub fn copy(words: &str) -> bool {
-    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
-    let Ok(words) = std::ffi::CString::new(words) else { return false };
-    // SAFETY: The text ends with a zero and lives until NSString has copied it, and the board takes any NSString.
-    unsafe {
-        let words: Option<Retained<AnyObject>> = msg_send![class!(NSString), stringWithUTF8String: words.as_ptr()];
-        let board: Option<Retained<AnyObject>> = msg_send![class!(UIPasteboard), generalPasteboard];
-        let (Some(words), Some(board)) = (words, board) else { return false };
-        let _: () = msg_send![&board, setString: &*words];
-    }
-    true
-}
-
 /// Technical details, the ones worth adding to a bug report first.
 pub fn facts(graphics: Option<&RenderAdapterInfo>) -> Vec<(&'static str, String)> {
     vec![
@@ -69,20 +32,9 @@ pub fn facts(graphics: Option<&RenderAdapterInfo>) -> Vec<(&'static str, String)
     ]
 }
 
-/// What a bug report should say about this Mac and this game. There is nothing personal in it.
-pub fn report(graphics: Option<&RenderAdapterInfo>, window: (u32, u32), settings: &Settings, controllers: &[String]) -> String {
-    let mut lines = vec![format!("DIASTOLE {VERSION}")];
-    lines.extend(facts(graphics).into_iter().filter(|(label, _)| ["SYSTEM", "GRAPHICS", "ENGINE"].contains(label)).map(|(label, value)| format!("{label}: {value}")));
-    lines.push(format!("WINDOW: {} x {} pixels", window.0, window.1));
-    lines.push(format!("CONTROLLER: {}", if controllers.is_empty() { "none".into() } else { controllers.join(", ") }));
-    lines.push(format!("SETTINGS: {}", settings.rows().map(|(_, label, value, _)| format!("{} {value}", label.to_lowercase())).join(", ")));
-    lines.join("\n") + "\n"
-}
-
-#[cfg(not(target_os = "ios"))]
-fn product_version(plist: &str) -> Option<String> {
-    let after = plist.split_once("<key>ProductVersion</key>")?.1;
-    Some(after.split_once("<string>")?.1.split_once("</string>")?.0.to_string())
+/// Only these fields can enter a report. Controller names and adapter descriptions can contain arbitrary text.
+pub fn report(window: (u32, u32), quality: Graphics, controllers: usize) -> String {
+    format!("DIASTOLE {VERSION}   {}   {ENGINE}\n{} x {} pixels   Graphics {quality:?}   Controllers {controllers}", system(), window.0, window.1)
 }
 
 #[cfg(test)]
@@ -98,18 +50,11 @@ mod tests {
 
     #[test]
     fn a_bug_report_has_the_facts_and_nothing_personal() {
-        let r = report(None, (1920, 1080), &Settings::default(), &["DualSense".into()]);
-        for part in [VERSION, "SYSTEM: macOS", ENGINE, "1920 x 1080", "DualSense", "game speed 100%", "god mode OFF"] {
-            assert!(r.contains(part), "{part} is missing in\n{r}");
+        let report = report((1920, 1080), Graphics::Auto, 2);
+        assert_eq!(report, format!("DIASTOLE {VERSION}   {}   {ENGINE}\n1920 x 1080 pixels   Graphics Auto   Controllers 2", system()));
+        for private in ["/Users", "Library", "god mode", "score", "game speed", "DualSense"] {
+            assert!(!report.contains(private));
         }
-        assert!(!r.contains("/Users") && !r.contains("Library"));
-    }
-
-    #[test]
-    fn the_system_version_is_read_from_the_plist() {
-        let plist = "<key>ProductUserVisibleVersion</key>\n<string>1</string>\n<key>ProductVersion</key>\n\t<string>15.6.1</string>";
-        assert_eq!(product_version(plist).as_deref(), Some("15.6.1"));
-        assert_eq!(product_version("nothing here"), None);
     }
 
     #[test]

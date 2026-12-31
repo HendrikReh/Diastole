@@ -119,6 +119,16 @@ impl Mouse<'_, '_> {
         (gap < THICK * self.window.scale_factor()).then_some((row, click))
     }
 
+    /// A trade button next to a card must be pressed inside its border, even on a small screen.
+    pub fn tapped(&self, node: &ComputedNode, transform: &UiGlobalTransform) -> bool {
+        self.fingers.on && self.buttons.just_pressed(MouseButton::Left)
+            && self.fingers.pointer(&self.window).is_some_and(|p| node.contains_point(*transform, p))
+    }
+
+    pub fn touch(&self) -> bool {
+        self.fingers.on
+    }
+
     /// The same where the first lines are cards, which say what they do only once they are chosen. A finger cannot hover, so
     /// its first tap is for reading and the second one takes the card.
     pub fn card(&mut self, was: usize, cards: usize) -> Option<(usize, bool)> {
@@ -454,7 +464,10 @@ fn menu_cursor(menu: Res<Menu>, screen: Res<State<Screen>>, mut rows: Query<(&Ro
 
 // --- about --------------------------------------------------------------------
 
-const COPY: &str = "COPY FOR A BUG REPORT";
+const REVIEW: &str = "REVIEW BUG REPORT";
+
+#[derive(Component, Default)]
+struct Report(Option<String>);
 
 /// Under the buttons of the About dialog.
 #[derive(Component)]
@@ -485,17 +498,21 @@ fn about_panel(mut commands: Commands, art: Res<Art>, graphics: Option<Res<Rende
             c.spawn(text(about::LICENCE, 12.0, IVORY, 0.0));
             c.spawn(text(about::THANKS, 12.0, DIM, 0.0));
             c.spawn(Node { justify_content: JustifyContent::Center, column_gap: px(14), margin: UiRect::top(px(16)), ..default() }).with_children(|r| {
-                for (i, label) in ["DONE", COPY].into_iter().enumerate() {
+                for (i, label) in ["DONE", REVIEW].into_iter().enumerate() {
                     r.spawn((
                         Row(i),
                         Node { padding: UiRect::axes(px(26), px(10)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(10)), ..default() },
                         BackgroundColor(Color::NONE),
                         BorderColor::all(LINE),
-                        children![text(label, 15.0, DIM, 2.0)],
-                    ));
+                    )).with_children(|button| {
+                        let mut title = button.spawn(text(label, 15.0, DIM, 2.0));
+                        if i == 1 {
+                            title.insert(Report::default());
+                        }
+                    });
                 }
             });
-            c.spawn((Told, text(" ", 13.0, TEAL, 0.0), Node { align_self: AlignSelf::Center, margin: UiRect::top(px(4)), ..default() }));
+            c.spawn((Told, text(" ", 13.0, TEAL, 0.0), TextLayout::justify(Justify::Center), Node { align_self: AlignSelf::Center, margin: UiRect::top(px(4)), ..default() }));
         });
     });
 }
@@ -503,9 +520,9 @@ fn about_panel(mut commands: Commands, art: Res<Art>, graphics: Option<Res<Rende
 fn about_input(
     input: Res<Controls>,
     settings: Res<Settings>,
-    graphics: Option<Res<RenderAdapterInfo>>,
     window: Single<&Window>,
-    pads: Query<&Name, With<Gamepad>>,
+    pads: Query<(), With<Gamepad>>,
+    report: Single<(&mut Text, &mut Report), Without<Told>>,
     #[cfg(not(target_os = "ios"))] mut clipboard: ResMut<Clipboard>,
     mut told: Single<&mut Text, With<Told>>,
     mut menu: ResMut<Menu>,
@@ -518,11 +535,18 @@ fn about_input(
     let go = Controls { up: input.up || input.left, down: input.down || input.right, ..*input };
     match menu.choose(&go, &mut mouse, &mut sfx) {
         Some(1) => {
-            let pads: Vec<String> = pads.iter().map(|n| n.to_string()).collect();
-            let size = (window.physical_width(), window.physical_height());
-            let words = about::report(graphics.as_deref(), size, &settings, &pads);
+            let (mut title, mut preview) = report.into_inner();
+            let Some(words) = preview.0.take() else {
+                let size = (window.physical_width(), window.physical_height());
+                let words = about::report(size, settings.graphics, pads.iter().count());
+                told.0.clone_from(&words);
+                preview.0 = Some(words);
+                title.0 = "COPY REPORT".into();
+                return;
+            };
+            title.0 = REVIEW.into();
             #[cfg(target_os = "ios")]
-            let done = about::copy(&words);
+            let done = crate::platform::copy(&words, &_main);
             #[cfg(not(target_os = "ios"))]
             let done = clipboard.set_text(words).is_ok();
             told.0 = if done { "Copied. Now paste it into your report." } else { "The clipboard would not take it." }.into();
@@ -706,6 +730,7 @@ fn readouts(time: Res<Time<Real>>, run: Res<Run>, settings: Res<Settings>, boss:
             Readout::Cash => format!("{} NECTAR", group(run.cash())),
             Readout::Kit => format!("LIVES {}   BOMBS {}", run.lives(), run.bombs),
             Readout::Shield => match run.shield {
+                Shield { on: true, heat, .. } if heat >= 0.75 => "SHIELD HOT",
                 Shield { on: true, .. } => "SHIELD",
                 Shield { burst: true, .. } => "SHIELD BURST",
                 Shield { heat: 0.0, .. } => "SHIELD OFF",
