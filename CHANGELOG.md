@@ -8,6 +8,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ### Fixed
 
 - When graphics went from High to Fast during play, by themselves or with F2, the graphics chip kept repeating work for effects that were gone and wrote into memory it should not touch. In rare cases that ended the game with an error. It no longer does.
+- Test runs with `--shots` finish writing their pictures before the game ends. The last ones used to be lost. A picture that never arrives holds the end back for five seconds at most.
 
 ## [0.4.1] - 2026-12-31
 
