@@ -5,6 +5,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Fixed
+
+- Test runs with `--shots` finish writing their pictures before the game ends. The last ones used to be lost. A picture that never arrives holds the end back for five seconds at most.
+
 ## [0.4.1] - 2026-12-31
 
 ### Fixed

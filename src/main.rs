@@ -394,13 +394,47 @@ fn darkroom(mut commands: Commands, opts: Res<Options>, policy: Res<heat::Policy
     commands.entity(finished).insert(IsDefaultUiCamera);
 }
 
-/// Unattended screenshots, timing and exit for test runs.
-fn camera_roll(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<measure::Frames>, mut covered: MessageReader<WindowOccluded>, target: Option<Single<&RenderTarget, With<IsDefaultUiCamera>>>, mut exit: MessageWriter<AppExit>) {
+/// How long the last pictures may take on their way to the disk before the game ends without them.
+const DEVELOPING: Duration = Duration::from_secs(5);
+
+/// A test run, on its way out.
+#[derive(Default)]
+enum Roll {
+    #[default]
+    Running,
+    /// The time was up at this moment of real time, and the last pictures are being written.
+    Closing(Duration),
+    /// The game was told to end. An iPhone keeps it running all the same.
+    Over,
+}
+
+/// Unattended screenshots, timing and exit for test runs. A picture arrives some frames after it was asked for, and is lost when the game ends
+/// before. So when the time is up, no more are asked for, and the game ends once all are written.
+fn camera_roll(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<measure::Frames>, mut covered: MessageReader<WindowOccluded>, target: Option<Single<&RenderTarget, With<IsDefaultUiCamera>>>, undeveloped: Query<(), With<Screenshot>>, mut roll: Local<Roll>, mut exit: MessageWriter<AppExit>) {
     for c in covered.read() {
         info!("window {}", if c.occluded { "covered: the system stops drawing it" } else { "visible" });
     }
     *since += time.delta_secs();
     *age += time.delta_secs();
+    if let Some(end) = opts.quit_after
+        && let Some([median, p99, worst]) = frames.record(*age, end, real.delta_secs() * 1000.0)
+    {
+        info!("frame times: median {median:.1} ms, 99th percentile {p99:.1} ms, worst {worst:.1} ms");
+        *roll = Roll::Closing(real.elapsed());
+    }
+    if let Roll::Closing(at) = *roll {
+        let left = undeveloped.iter().count();
+        if left == 0 || real.elapsed() - at > DEVELOPING {
+            if left > 0 {
+                warn!("{left} pictures were not finished in time");
+            }
+            *roll = Roll::Over;
+            exit.write(AppExit::Success);
+        }
+    }
+    if !matches!(*roll, Roll::Running) {
+        return;
+    }
     if let (Some(dir), Some(target)) = (&opts.shots, &target)
         && *since >= opts.every
     {
@@ -410,10 +444,63 @@ fn camera_roll(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, o
             commands.spawn(Screenshot((**target).clone())).observe(save_to_disk(dir.join(format!("shot-{:04}.png", *n))));
         }
     }
-    if let Some(end) = opts.quit_after
-        && let Some([median, p99, worst]) = frames.record(*age, end, real.delta_secs() * 1000.0)
-    {
-        info!("frame times: median {median:.1} ms, 99th percentile {p99:.1} ms, worst {worst:.1} ms");
-        exit.write(AppExit::Success);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A game that films every frame, with a renderer that never delivers.
+    fn film(quit_after: f32) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)))
+            .insert_resource(Options { shots: Some(std::env::temp_dir()), quit_after: Some(quit_after), ..default() })
+            .add_message::<WindowOccluded>()
+            .add_systems(Update, camera_roll);
+        app.world_mut().spawn((RenderTarget::default(), IsDefaultUiCamera));
+        app
+    }
+
+    fn pictures(app: &mut App) -> Vec<Entity> {
+        app.world_mut().query_filtered::<Entity, With<Screenshot>>().iter(app.world()).collect()
+    }
+
+    #[test]
+    fn the_game_ends_only_when_the_last_picture_is_written() {
+        let mut app = film(1.0);
+        while app.should_exit().is_none() && pictures(&mut app).len() < 9 {
+            app.update();
+        }
+        (0..6).for_each(|_| app.update());
+        let last = pictures(&mut app);
+        assert!((9..=11).contains(&last.len()), "{} pictures in a second of ten frames", last.len());
+        // The time is up. Nothing new is asked for, and the game waits.
+        app.update();
+        assert_eq!(pictures(&mut app), last);
+        assert_eq!(app.should_exit(), None);
+        for e in last {
+            app.world_mut().despawn(e);
+        }
+        app.update();
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
+        assert!(pictures(&mut app).is_empty());
+    }
+
+    #[test]
+    fn without_pictures_the_game_ends_at_once() {
+        let mut app = film(1.0);
+        app.world_mut().resource_mut::<Options>().shots = None;
+        let updates = (1..).find(|_| { app.update(); app.should_exit().is_some() });
+        assert!((10..=12).contains(&updates.unwrap()));
+    }
+
+    #[test]
+    fn a_picture_that_never_comes_does_not_keep_the_game() {
+        let mut app = film(1.0);
+        let updates = (1..200).find(|_| { app.update(); app.should_exit().is_some() }).expect("the game never ends");
+        let waited = updates as f32 * 0.1 - 1.0;
+        assert!((DEVELOPING.as_secs_f32()..DEVELOPING.as_secs_f32() + 0.5).contains(&waited), "waited {waited} seconds");
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
 }
