@@ -362,7 +362,10 @@ fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, 
 /// camera that hangs that one also draws texts and buttons, which stay sharp.
 fn darkroom(mut commands: Commands, opts: Res<Options>, policy: Res<heat::Policy>, heat: Res<heat::Heat>, window: Single<&Window>, cam: Single<Entity, With<Camera3d>>, hung: Query<Entity, Or<(With<Camera2d>, With<Sprite>)>>, mut images: ResMut<Assets<Image>>, mut was: Local<(UVec2, f32)>) {
     let (size, coarse) = (window.physical_size(), heat.coarse());
-    if (opts.shots.is_none() && !policy.compact) || size.min_element() == 0 || *was == (size, coarse) {
+    // With uncapped Mac presentation, holding a drawable through scene preparation can turn 60 Hz into 30 Hz.
+    // Keep the full-size world and borrow the drawable only for the final copy. Captures need the usual output.
+    let late = opts.shots.is_none() && (policy.compact || (cfg!(target_os = "macos") && opts.uncapped));
+    if (opts.shots.is_none() && !late) || size.min_element() == 0 || *was == (size, coarse) {
         return;
     }
     *was = (size, coarse);
@@ -374,11 +377,17 @@ fn darkroom(mut commands: Commands, opts: Res<Options>, policy: Res<heat::Policy
         let layer = RenderLayers::layer(order);
         commands.spawn((Sprite { image: handle.clone(), custom_size: Some(window.size()), ..default() }, layer.clone()));
         commands.entity(from).insert(RenderTarget::Image(ImageRenderTarget { handle, scale_factor: size.x as f32 / window.width() }));
-        // The picture from the camera before fills all of this one, so a phone may hand it over late.
-        let camera = if policy.compact && opts.shots.is_none() { handover::keeps_its_picture(order as isize) } else { Camera { order: order as isize, ..default() } };
+        // The picture from the camera before fills all of this one, so this camera can skip clearing it.
+        let camera = if late { handover::keeps_its_picture(order as isize) } else { Camera { order: order as isize, ..default() } };
         commands.spawn((Camera2d, camera, Msaa::Off, layer)).id()
     };
-    let finished = if policy.compact { hang(*cam, (size.as_vec2() * coarse).as_uvec2(), 1) } else { *cam };
+    let finished = if policy.compact {
+        hang(*cam, (size.as_vec2() * coarse).as_uvec2(), 1)
+    } else if late {
+        hang(*cam, size, 1)
+    } else {
+        *cam
+    };
     if opts.shots.is_some() {
         hang(finished, size, 2);
     }

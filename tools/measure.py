@@ -30,6 +30,8 @@ SETTLE = 6
 
 def frames(log):
     """The GPU time of every frame in milliseconds, and the most memory the game had, in GB."""
+    if "window covered: the system stops drawing it" in log:
+        raise ValueError("the game window was covered during the flight")
     times, memory = [], 0.0
     for i, (_, used, _, gpu) in enumerate(samples(log)):
         memory = max(memory, used)

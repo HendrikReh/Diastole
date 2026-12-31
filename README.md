@@ -197,7 +197,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/serum.rs` | The liquid of the bionic world, which keeps its own waves in high graphics |
 | `src/stage.rs` | Puts the window on the scene that iOS gives it. Only part of the iPhone version |
 | `src/heat.rs` | Chooses graphics quality, adjusts world resolution for heat and slows quiet menus on a phone |
-| `src/handover.rs` | Hands each frame to the display of an iPhone as late as possible, so that the game need not wait for it |
+| `src/handover.rs` | Borrows the window image late for touch and uncapped Mac flights |
 | `src/shop.rs`, `src/scores.rs` | The Grafter’s Hollow; the high scores and entering a name |
 | `src/storage.rs`, `src/storage/migration.rs` | Local saves, backup, recovery and restart tests |
 | `src/scores/profile.rs`, `src/scores/fixtures.rs` | Score formats, validation and historical profiles |
@@ -267,7 +267,8 @@ python3 tools/measure.py --level 5 --size 1920x1080 --vs="--size 1280x720"
 ```
 
 `--vs="@<program>"` compares with another build, and `--read` evaluates the log of an iPhone. The start of the script says how to get one.
-A change of graphics quality or fewer than 100 usable frames cancels the comparison, including with `--read`.
+The Mac benchmark uses `--uncapped` with Auto. It draws the world at full size and takes the window image just before presenting the frame.
+Keep the window visible. A covered window, a change of graphics quality or fewer than 100 usable frames cancels the comparison, including with `--read`.
 Repeat all variants together on a quiet machine.
 
 ### High and fast graphics

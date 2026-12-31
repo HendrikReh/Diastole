@@ -164,6 +164,44 @@ mod tests {
         assert_eq!(state.slow, 0.0);
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn uncapped_mac_hands_over_a_full_frame_and_keeps_captures_separate() {
+        use bevy::camera::{CameraOutputMode, RenderTarget};
+
+        for (uncapped, compact, capture, expected_size, late) in [
+            (false, false, false, None, false),
+            (true, false, false, Some(UVec2::new(1920, 1080)), true),
+            (true, false, true, Some(UVec2::new(1920, 1080)), false),
+            (true, true, false, Some(UVec2::new(1280, 720)), true),
+            (false, true, true, Some(UVec2::new(1280, 720)), false),
+        ] {
+            let mut app = App::new();
+            app.insert_resource(Options { uncapped, shots: capture.then(|| "shots".into()), ..default() })
+                .insert_resource(Policy { compact, phone: false })
+                .init_resource::<Heat>()
+                .init_resource::<Assets<Image>>()
+                .add_systems(PreUpdate, crate::darkroom);
+            let world = app.world_mut();
+            world.spawn(Window { resolution: crate::settings::resolution((1920, 1080)), ..default() });
+            let camera = world.spawn(Camera3d::default()).id();
+            app.update();
+            let world = app.world_mut();
+            let size = match world.get::<RenderTarget>(camera).unwrap() {
+                RenderTarget::Window(_) => None,
+                RenderTarget::Image(target) => Some(world.resource::<Assets<Image>>().get(&target.handle).unwrap().size()),
+                _ => panic!("unexpected world target"),
+            };
+            assert_eq!(size, expected_size);
+            let output = world.query::<(&Camera, &RenderTarget)>().iter(world)
+                .find(|(_, target)| matches!(target, RenderTarget::Window(_))).unwrap().0;
+            assert_eq!(matches!(output.output_mode, CameraOutputMode::Skip), late);
+            if late {
+                assert!(matches!(output.clear_color, ClearColorConfig::None));
+            }
+        }
+    }
+
     #[test]
     fn a_hot_phone_has_to_cool_before_the_picture_gets_sharp() {
         let levels = [0, 1, 2, 1, 3, 1, 0, 1];

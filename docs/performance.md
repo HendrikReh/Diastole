@@ -2,6 +2,24 @@
 
 [Modernization plan](modernization.md) · [Verification](testing.md)
 
+## Uncapped Auto on the M4 Pro · 31 December 2026
+
+On macOS 27.3, the 0.4.0 Mac download switched from High to Fast 12.66 and 3.41 seconds after the first playable frame in two uncapped runs. With Metal's overlay disabled the switch still occurred. Two paced controls stayed High. The same flight used Living V, kit 2, seed 44, 1920 × 1080, a 25-second limit and a disposable profile.
+
+[Auto](../src/heat.rs) adds the duration of each playing frame longer than 1/42 second to a counter. Shorter frames subtract half their duration. Above three accumulated seconds the game selects Fast. Before a switch we saw stretches of 33 ms display intervals while main update work averaged about 2 ms. Neither reducing the drawable queue nor forcing continuous event handling prevented the switch.
+
+The uncapped Mac path now renders to a full-size image and [borrows the window image for the final copy](../src/handover.rs). In alternating trials the original path switched after 5.68 and 4.79 seconds. The late copies stayed High. This isolates a sensitivity to presentation timing. The logs do not measure the exact time spent waiting for a drawable. Keep uncapped GPU measurements separate from normal play because the extra copy changes the work being timed.
+
+The final build based on `64cd84f` passed all three rounds of `just benchmark-local` with Auto active and no quality change. The table uses Metal samples after the six-sample warmup.
+
+| Round | Frames | GPU median | Display median | Display p99 | Display maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1054 | 17.31 ms | 16.67 ms | 33.33 ms | 50.00 ms |
+| 2 | 978 | 17.91 ms | 16.67 ms | 33.33 ms | 66.67 ms |
+| 3 | 1091 | 17.14 ms | 16.67 ms | 33.33 ms | 33.33 ms |
+
+Two more uncapped flights stayed High with the same 33.33 ms display p99. The intervening paced controls stayed High with p99 of 50.00 and 16.67 ms. Other graphics jobs ran during testing. The 25 ms target remains unverified on a quiet Mac. Discard flights that change quality or log a covered window, even when enough frames remain.
+
 ## Phase 9 rendering and memory
 
 On 30 December 2026 the local M4 Pro (64 GiB, macOS 27.3) ran the Phase 8 release build at `5030eec` and the Phase 9 build with identical assets. Each run used a fresh home, fixed graphics, ordinary display pacing, no screenshots and local timing markers. Other jobs kept the Mac busy and the system was using swap. These are exploratory measurements under variable pressure.

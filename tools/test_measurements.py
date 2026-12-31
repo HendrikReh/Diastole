@@ -95,6 +95,11 @@ the phone is hot: the picture gets coarser
             with self.assertRaises(ValueError):
                 phone.frames(bad, start, 2)
 
+    def test_a_covered_window_invalidates_even_a_long_recording(self):
+        data = log() + "\nwindow covered: the system stops drawing it\nwindow visible"
+        with self.assertRaisesRegex(ValueError, "window was covered"):
+            measure.frames(data)
+
     def test_many_frames_from_a_truncated_flight_are_insufficient(self):
         data = log()
         with self.assertRaisesRegex(ValueError, "only 4 HUD samples"):

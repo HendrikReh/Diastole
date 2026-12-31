@@ -5,6 +5,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Fixed
+
+- Uncapped Mac flights now draw the world before borrowing the window image. This keeps Auto from dropping to Fast during the High Ridge benchmark on the M4 Pro. The timing tool rejects runs if another window hides the game.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

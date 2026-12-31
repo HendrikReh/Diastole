@@ -1,4 +1,4 @@
-//! Hands a frame to the display as late as possible, on a phone.
+//! Hands a frame to the display as late as possible on phones and in uncapped Mac flights.
 //!
 //! iOS lends a game three images of the screen and no more. Bevy asks for one before it prepares a frame, and keeps it until the chip
 //! is done. On a phone that takes longer than one refresh, so all three were taken, and the game waited for the display while the chip had
