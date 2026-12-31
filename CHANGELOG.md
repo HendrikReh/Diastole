@@ -5,6 +5,8 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-31
+
 ### Fixed
 
 - Uncapped Mac flights now draw the world before borrowing the window image. This keeps Auto from dropping to Fast during the High Ridge benchmark on the M4 Pro. The timing tool rejects runs if another window hides the game.
@@ -206,7 +208,8 @@ The first public version.
 - **A Mac app.** Signed and notarized by Apple, for Macs with Apple silicon. `tools/package.sh` builds it from the source.
 - **An autopilot** that plays through the whole game for tests, takes pictures and films.
 
-[Unreleased]: https://github.com/HendrikReh/Diastole/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/HendrikReh/Diastole/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/HendrikReh/Diastole/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/HendrikReh/Diastole/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/HendrikReh/Diastole/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/HendrikReh/Diastole/compare/v0.1.0...v0.2.0
