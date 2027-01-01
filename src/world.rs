@@ -27,8 +27,6 @@ pub struct Words {
     pub furious: &'static str,
     pub won: (&'static str, &'static str),
     pub lost: (&'static str, &'static str),
-    /// What the ship has shot down, after a number.
-    pub cleared: &'static str,
     /// Over the gifts, and in the high scores for whoever got to the end.
     pub grateful: &'static str,
     pub freed: &'static str,
@@ -43,7 +41,6 @@ const LIVING: Words = Words {
     furious: "IT IS FURIOUS",
     won: ("THE HEART BEATS FREE", "Rain on the canopy, snow on the ridge. The world is breathing again."),
     lost: ("FALLEN", "Every seed that falls can grow. Try again."),
-    cleared: "growths cleared",
     grateful: "THE LAND IS GRATEFUL",
     freed: "HEART FREED",
     scores: "Every great flight leaves a ring in the oldest tree.",
@@ -57,7 +54,6 @@ const BIONIC: Words = Words {
     furious: "IT IS LOSING COUNT",
     won: ("THE BEAT IS BROKEN", "A million hearts start again, each at its own time."),
     lost: ("COUNTED IN", "One more wing for the Unison. Try again."),
-    cleared: "parts taken out",
     grateful: "WHAT IS FREE IS GRATEFUL",
     freed: "BEAT BROKEN",
     scores: "Even here one tree still counts in rings.",

@@ -121,14 +121,8 @@ fn campaign(mut opts: Options) -> Result<(), String> {
         opts = setup;
         playback = Some(frames);
     }
-    if opts.shots.is_some() || opts.over.is_some() || opts.bursts || opts.press.iter().any(|(t, what)| !t.is_finite() || *t < 0.0 || what != "pause") {
+    if opts.shots.is_some() || opts.over.is_some() || opts.bursts || opts.press.iter().any(|(_, what)| what != "pause") {
         return Err("Omit --shots, --over and --bursts in headless mode. Only pause is supported in --press.".into());
-    }
-    if !opts.warp.is_finite() || opts.quit_after.is_some_and(|s| !s.is_finite() || s <= 0.0) {
-        return Err("Choose a finite speed and a positive time limit.".into());
-    }
-    if opts.level >= opts.world.unwrap_or_default().regions() {
-        return Err("No such region in this world.".into());
     }
     let seed = *opts.seed.get_or_insert_with(|| fastrand::u64(..));
     println!("flight seed {seed}");

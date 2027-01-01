@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Clock, Options, Screen, design::{Cue, GIFTS}, input::Intent,
+    Clock, Options, Screen, design::{Cue, GIFTS}, input::Intent, options::{PURSE, WARP},
     play::{Enemy, Pickup, Player, Run, Shot}, seed::Seed, world,
 };
 
@@ -103,8 +103,8 @@ impl Header {
         let world = world::World::parse(&self.world).ok_or("Unknown world.")?;
         let ship = Seed::parse(&self.ship).ok_or("Unknown ship.")?;
         let level = world.route().iter().position(|r| r.key == self.region).ok_or("Unknown region in this world.")?;
-        if !(0.1..=8.0).contains(&self.warp)
-            || self.gifts.len() > GIFTS.len() || self.nectar > u32::MAX / 2
+        if !WARP.contains(&self.warp)
+            || self.gifts.len() > GIFTS.len() || self.nectar > PURSE
         {
             return Err("Invalid recording setup.".into());
         }
