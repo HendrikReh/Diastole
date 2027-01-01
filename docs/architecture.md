@@ -2,7 +2,7 @@
 
 [Modernization plan](modernization.md) · [Decision records](decisions/README.md)
 
-These are target contracts for a gradual migration. Today [main.rs](../src/main.rs) assembles one Bevy application. [Run](../src/play.rs) holds flight data, [design.rs](../src/design.rs) holds testable rules and [Screen](../src/main.rs#L53) gates systems. Keep the application and existing level format. Move responsibilities where an invariant needs an owner.
+These are target contracts for a gradual migration. Today [main.rs](../src/main.rs) assembles one Bevy application. [Run](../src/play.rs) holds flight data, [design.rs](../src/design.rs) holds testable rules and [Screen](../src/main.rs#L67) gates systems. Keep the application and existing level format. Move responsibilities where an invariant needs an owner.
 
 ## Boundaries
 

@@ -141,34 +141,40 @@ pub fn read(
         if *at > now || *screen.get() == Screen::Loading {
             return true;
         }
-        match what.as_str() {
-            "up" => c.up = true,
-            "down" => c.down = true,
-            "left" => c.left = true,
-            "right" => c.right = true,
-            "accept" => c.accept = true,
-            "sell" => c.sell = true,
-            "back" => c.back = true,
-            "pause" => c.pause = true,
-            "bomb" => c.flight.bomb = true,
-            "shield" => c.flight.shield = true,
-            finger if finger.contains('@') => match touch::script(finger, *window) {
-                Some(t) => {
-                    touched.write_batch(t);
-                }
-                None => warn!("cannot touch {finger}"),
-            },
-            // Any other key goes in where the real ones do, to try out assigning it.
-            _ => match Bind::read(what) {
-                Some(k) => {
-                    typed.write(KeyboardInput { key_code: k.code, logical_key: Key::Dead(None), state: ButtonState::Pressed, text: None, repeat: false, window: *window });
-                }
-                None => warn!("cannot press {what}"),
-            },
+        if !press(&mut c, what) {
+            if let Some(finger) = touch::script(what, *window) {
+                touched.write_batch(finger);
+            } else if let Some(k) = Bind::read(what) {
+                // Any other key goes in where the real ones do, to try out assigning it.
+                typed.write(KeyboardInput { key_code: k.code, logical_key: Key::Dead(None), state: ButtonState::Pressed, text: None, repeat: false, window: *window });
+            }
         }
         false
     });
     *out = c;
+}
+
+/// What a script can press by its meaning, whatever key has it.
+fn press(c: &mut Controls, what: &str) -> bool {
+    *match what {
+        "up" => &mut c.up,
+        "down" => &mut c.down,
+        "left" => &mut c.left,
+        "right" => &mut c.right,
+        "accept" => &mut c.accept,
+        "sell" => &mut c.sell,
+        "back" => &mut c.back,
+        "pause" => &mut c.pause,
+        "bomb" => &mut c.flight.bomb,
+        "shield" => &mut c.flight.shield,
+        _ => return false,
+    } = true;
+    true
+}
+
+/// Whether `--press` knows this: a meaning, a finger or a key.
+pub fn pressable(what: &str) -> bool {
+    press(&mut Controls::default(), what) || touch::script(what, Entity::PLACEHOLDER).is_some() || Bind::read(what).is_some()
 }
 
 /// Plays the game for the demo and for unattended test runs: scores a

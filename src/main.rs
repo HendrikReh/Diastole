@@ -22,6 +22,7 @@ mod heat;
 mod measure;
 mod nerve;
 mod nursery;
+mod options;
 mod platform;
 mod play;
 mod progress;
@@ -46,7 +47,7 @@ mod unison;
 mod voice;
 mod world;
 
-use std::{path::PathBuf, time::Duration};
+use std::time::Duration;
 
 use bevy::{
     camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin, visibility::RenderLayers},
@@ -59,6 +60,8 @@ use bevy::{
     time::TimeUpdateStrategy,
     window::{PresentMode, ScreenEdge, WindowOccluded},
 };
+
+use options::{HELP, Options, Stop};
 
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Screen {
@@ -96,52 +99,6 @@ pub struct Clock {
     pub hush: f32,
 }
 
-/// Command-line options, mostly for unattended test runs.
-#[derive(Resource, Clone, Default)]
-pub struct Options {
-    pub headless: bool,
-    pub record: Option<PathBuf>,
-    pub replay: Option<PathBuf>,
-    pub seed: Option<u64>,
-    /// Let the autopilot play.
-    pub demo: bool,
-    /// The autopilot takes risks: it flies close past shots, without the shield.
-    pub bold: bool,
-    pub god: bool,
-    pub mute: bool,
-    /// The world to start in, instead of the one the player chose last.
-    pub world: Option<world::World>,
-    /// The same for the ship. It need not have grown yet.
-    pub ship: Option<seed::Seed>,
-    pub level: usize,
-    pub shots: Option<PathBuf>,
-    pub every: f32,
-    pub quit_after: Option<f32>,
-    pub warp: f32,
-    /// Start with every graft at this level.
-    pub kit: u8,
-    /// Show everything that can burst on the title screen.
-    pub bursts: bool,
-    /// Gifts to start with.
-    pub gifts: Vec<design::Gift>,
-    /// Nectar to start with.
-    pub nectar: u32,
-    /// Skip ahead to this cue of the first level.
-    pub at: Option<design::Cue>,
-    /// Skip the flight altogether: it was won, or lost in the first level.
-    pub over: Option<bool>,
-    pub size: Option<(u32, u32)>,
-    pub uncapped: bool,
-    /// No interface, for pictures.
-    pub bare: bool,
-    /// The mouse is a finger, to try out on a Mac what an iPhone does.
-    pub touch: bool,
-    /// Draw as a phone does that gets hot after so many seconds.
-    pub hot: Option<f32>,
-    /// Presses to make at set times, for walking through menus unattended.
-    pub press: Vec<(f32, String)>,
-}
-
 /// Inside a .app bundle the assets live in Contents/Resources, otherwise in the project, a few folders above the program.
 /// Looked up while running, so that no path of the Mac that built it ends up in the program.
 fn asset_dir() -> String {
@@ -151,135 +108,19 @@ fn asset_dir() -> String {
     places.into_iter().find(|p| p.is_dir()).unwrap_or(std::path::Path::new(&project).join("assets")).to_string_lossy().into()
 }
 
-impl Options {
-    /// Nobody is at the keys, so leave their mouse alone and carry on in the background.
-    pub fn unattended(&self) -> bool {
-        self.demo || !self.press.is_empty() || self.quit_after.is_some()
-    }
-}
-
-const HELP: &str = "DIASTOLE
-  --record <file>     record a headless flight to a new .flight file. Use --press 1:pause,2:pause to pause and resume
-  --replay <file>     check a .flight file with this same binary, without other options
-  --seed <number>     use a repeatable flight seed with --demo or --headless
-  --headless          fly one automated campaign without a display, sound, assets or player files
-  --demo              let the autopilot play
-  --bold              the autopilot flies close past shots and without the shield, for points
-  --world <name>      living or bionic, instead of the last one chosen
-  --ship <name>       samara, dandelion, burr or coconut, instead of the last one chosen
-  --level <1-7>       start on a level
-  --god               take no hull damage
-  --mute              start silent
-  --shots <dir>       save screenshots
-  --every <seconds>   screenshot interval (default 5); 0 films every frame at 30 a second
-  --bare              hide the interface
-  --bursts            show every kind of hit and explosion, on the title screen
-  --quit-after <s>    exit after this many seconds
-  --warp <x>          run the simulation x times faster
-  --kit <0-4>         start with every graft at this level
-  --gifts <list>      start with these gifts, such as bark,nerves
-  --nectar <n>        start with this much nectar
-  --at <cue>          skip to the guardian, shop or boss
-  --over <end>        skip to the screen after a flight that was lost or won
-  --size <w>x<h>      window size, instead of the display setting
-  --press <list>      press these at these seconds, such as 2:down,3:accept
-  --touch             the mouse is a finger, as on an iPhone. Goes with --size 1748x804, the iPhone lying on its side.
-                      In --press, tap@437x200 taps there, and down@, move@ and up@ move a finger that stays
-  --hot <seconds>     draw as an iPhone that gets hot after this many seconds. Goes with --touch
-  --uncapped          do not wait for the display, to measure speed";
-
-fn options() -> Result<Options, String> {
-    let mut o = Options { every: 5.0, warp: 1.0, ..default() };
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
-        let mut value = || args.next().ok_or(format!("{a} needs a value"));
-        let number = |v: String| v.parse::<f32>().map_err(|_| format!("not a number: {v}"));
-        match a.as_str() {
-            "--record" | "--replay" => {
-                (o.headless, o.demo) = (true, true);
-                let path = Some(value()?.into());
-                if a == "--record" {
-                    o.record = path;
-                } else {
-                    o.replay = path;
-                }
-            }
-            "--headless" => (o.headless, o.demo) = (true, true),
-            "--seed" => o.seed = Some(value()?.parse().map_err(|_| "expected an unsigned 64-bit seed")?),
-            "--demo" => o.demo = true,
-            "--bold" => (o.demo, o.bold) = (true, true),
-            "--god" => o.god = true,
-            "--mute" => o.mute = true,
-            "--world" => {
-                let v = value()?;
-                o.world = Some(world::World::parse(&v).ok_or(format!("unknown world {v}"))?);
-            }
-            "--ship" => {
-                let v = value()?;
-                o.ship = Some(seed::Seed::parse(&v).ok_or(format!("unknown ship {v}"))?);
-            }
-            "--level" => o.level = (number(value()?)? as usize).saturating_sub(1),
-            "--shots" => o.shots = Some(value()?.into()),
-            "--every" => o.every = number(value()?)?,
-            "--quit-after" => o.quit_after = Some(number(value()?)?),
-            "--warp" => o.warp = number(value()?)?.clamp(0.1, 8.0),
-            "--uncapped" => o.uncapped = true,
-            "--bare" => o.bare = true,
-            "--touch" => o.touch = true,
-            "--hot" => o.hot = Some(number(value()?)?),
-            "--bursts" => o.bursts = true,
-            "--size" => {
-                let v = value()?;
-                o.size = Some(v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or(format!("not a size: {v}"))?);
-            }
-            "--press" => {
-                for step in value()?.split(',') {
-                    let (at, what) = step.split_once(':').ok_or(format!("not a press: {step}"))?;
-                    o.press.push((number(at.into())?, what.into()));
-                }
-            }
-            "--kit" => o.kit = number(value()?)? as u8,
-            "--gifts" => {
-                for name in value()?.split(',') {
-                    o.gifts.push(design::GIFTS.into_iter().find(|g| g.key() == name).ok_or(format!("unknown gift {name}"))?);
-                }
-            }
-            "--nectar" => o.nectar = number(value()?)? as u32,
-            "--at" => {
-                o.at = Some(match value()?.as_str() {
-                    "guardian" => design::Cue::Guardian,
-                    "shop" => design::Cue::Shop,
-                    "boss" => design::Cue::Boss,
-                    v => return Err(format!("unknown cue {v}")),
-                })
-            }
-            "--over" => {
-                o.over = Some(match value()?.as_str() {
-                    "won" => true,
-                    "lost" => false,
-                    v => return Err(format!("unknown end {v}")),
-                })
-            }
-            _ => return Err(HELP.into()),
-        }
-    }
-    if o.replay.is_some() && std::env::args().len() != 3 {
-        return Err("Use --replay with a file and no other options.".into());
-    }
-    if o.seed.is_some() && !o.demo {
-        return Err("--seed needs --demo or --headless".into());
-    }
-    Ok(o)
-}
-
 fn main() -> AppExit {
     let started = std::time::Instant::now();
-    let opts = match options() {
+    let refuse = |why: String| {
+        eprintln!("{why}");
+        AppExit::from_code(2)
+    };
+    let opts = match options::parse(std::env::args().skip(1)) {
         Ok(o) => o,
-        Err(e) => {
-            eprintln!("{e}");
-            return AppExit::from_code(2);
+        Err(Stop::Help) => {
+            println!("{HELP}");
+            return AppExit::Success;
         }
+        Err(Stop::Wrong(why)) => return refuse(why),
     };
     if opts.headless {
         return headless::run(opts);
@@ -287,6 +128,9 @@ fn main() -> AppExit {
     // Unattended runs look the same on every machine.
     let mut settings = if opts.demo { settings::Settings::default() } else { settings::Settings::load() };
     settings.world = opts.world.unwrap_or(settings.world);
+    if let Err(why) = opts.fits(settings.world) {
+        return refuse(why);
+    }
     settings.ship = opts.ship.unwrap_or(settings.ship);
     if cfg!(target_os = "ios") {
         settings.display = settings::Display::Full;

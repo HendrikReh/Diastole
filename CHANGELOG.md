@@ -5,6 +5,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Changed
+
+- The options for test runs are checked before the game starts or opens a save. A wrong one ends the start with a line that names the option and what it takes, such as `--kit 2.7: expected a whole number from 0 to 4`. That goes for fractions of levels, negative times, `nan`, a region the world does not have, a missing value and an unknown press, which all used to be bent into something else or ignored. `--help` counts as a success.
+
 ## [0.4.2] - 2026-12-31
 
 ### Fixed

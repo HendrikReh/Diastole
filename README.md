@@ -168,6 +168,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `assets/levels/` | The seven regions as text files, and the six of the bionic world in `bionic`. [How they work](assets/levels/README.md) |
 | `src/simulation.rs`, `src/headless.rs` | Shared flight schedule, pending commands and the display-free campaign runner |
 | `src/headless/campaigns.rs`, `src/headless/timing.rs` | Test-only campaign checks and 60 Hz trials |
+| `src/options.rs` | The options for test runs and their limits, with tests |
 | `src/measure.rs` | Optional startup, update and steering markers for local measurement |
 | `src/play/presentation.rs` | Attaches models, lights, shield, grafts and hit effects to the flight |
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, contacts, pickups, laser, bombs and drones |

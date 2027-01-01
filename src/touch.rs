@@ -282,7 +282,7 @@ fn feel(
 pub fn script(what: &str, window: Entity) -> Option<Vec<TouchInput>> {
     let (verb, at) = what.split_once('@')?;
     let (x, y) = at.split_once('x')?;
-    let position = vec2(x.parse().ok()?, y.parse().ok()?);
+    let position = Some(vec2(x.parse().ok()?, y.parse().ok()?)).filter(|p| p.is_finite())?;
     let (id, phases): (u64, &[TouchPhase]) = match verb {
         "tap" => (2, &[TouchPhase::Started, TouchPhase::Ended]),
         "down" => (1, &[TouchPhase::Started]),

@@ -96,15 +96,15 @@ DIASTOLE
   --bold              the autopilot flies close past shots and without the shield, for points
   --world <name>      living or bionic, instead of the last one chosen
   --ship <name>       samara, dandelion, burr or coconut, instead of the last one chosen
-  --level <1-7>       start on a level
+  --level <1-7>       start on a level. The bionic world has 6
   --god               take no hull damage
   --mute              start silent
   --shots <dir>       save screenshots
   --every <seconds>   screenshot interval (default 5); 0 films every frame at 30 a second
   --bare              hide the interface
   --bursts            show every kind of hit and explosion, on the title screen
-  --quit-after <s>    exit after this many seconds
-  --warp <x>          run the simulation x times faster
+  --quit-after <s>    exit after this many seconds, 0.1 or more
+  --warp <x>          run the simulation x times faster, 0.1 to 8
   --kit <0-4>         start with every graft at this level
   --gifts <list>      start with these gifts, such as bark,nerves
   --nectar <n>        start with this much nectar
@@ -116,4 +116,5 @@ DIASTOLE
                       In --press, tap@437x200 taps there, and down@, move@ and up@ move a finger that stays
   --hot <seconds>     draw as an iPhone that gets hot after this many seconds. Goes with --touch
   --uncapped          do not wait for the display, to measure speed
+  --help              show this list
 ~~~
