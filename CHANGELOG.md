@@ -5,6 +5,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- Privacy Policy in About opens the whole policy in your browser. The game itself still never goes online.
+
 ### Changed
 
 - The iPhone version is made for iPhones only. An iPad runs it as an iPhone app.
