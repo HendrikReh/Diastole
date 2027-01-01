@@ -99,7 +99,7 @@ pub(crate) fn surface(world: World, plug: bool, valve: bool) -> Option<&'static 
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Injury {
+pub(super) enum Injury {
     Ignored,
     Shield,
     Hull,
@@ -107,7 +107,7 @@ enum Injury {
 }
 
 impl Run {
-    fn injure(&mut self, player: &mut Player, damage: f32) -> Injury {
+    pub(super) fn injure(&mut self, player: &mut Player, damage: f32) -> Injury {
         let crushed = damage == CRUSHED;
         if (player.invuln > 0.0 && !crushed) || self.cleared() {
             return Injury::Ignored;

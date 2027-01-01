@@ -18,7 +18,7 @@ pub struct Offer {
     pub refund: Option<u32>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visit {
     Equip,
     Stop,

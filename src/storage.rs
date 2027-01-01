@@ -27,6 +27,41 @@ pub fn scratch_profile(check: impl FnOnce(&Path)) {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// JSON documents that are sound, except that here and there a value is missing or of another kind, and that some end too early.
+#[cfg(test)]
+pub mod damage {
+    use proptest::{collection::vec, option::weighted, prelude::{Just, Strategy, any, prop_oneof}};
+    use serde_json::{Map, Value, json};
+
+    pub fn junk() -> impl Strategy<Value = Value> {
+        prop_oneof![
+            Just(Value::Null), Just(json!([])), Just(json!({})), Just(json!([[1], {"score": 1}])),
+            any::<bool>().prop_map(Value::from), any::<i64>().prop_map(Value::from), any::<u64>().prop_map(Value::from), any::<f64>().prop_map(Value::from), ".{0,14}".prop_map(Value::from),
+        ]
+    }
+
+    /// Mostly the value that belongs there.
+    pub fn mostly(good: impl Strategy<Value = Value>) -> impl Strategy<Value = Option<Value>> {
+        weighted(0.97, prop_oneof![30 => good, 1 => junk()])
+    }
+
+    pub fn object<const N: usize>(fields: [(&'static str, Option<Value>); N]) -> Value {
+        fields.into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect::<Map<_, _>>().into()
+    }
+
+    pub fn document(list: &'static str, world: impl Strategy<Value = Value>, row: impl Strategy<Value = Value>) -> impl Strategy<Value = String> {
+        let version = mostly(Just(json!(super::VERSION)));
+        (version, mostly(world), mostly(vec(row, 0..14).prop_map(Value::from)), weighted(0.1, any::<proptest::sample::Index>())).prop_map(move |(version, world, rows, end)| {
+            let mut text = super::pretty(object([("version", version), ("world", world), (list, rows)]));
+            if let Some(end) = end {
+                let ends: Vec<_> = text.char_indices().map(|(i, _)| i).collect();
+                text.truncate(*end.get(&ends));
+            }
+            text
+        })
+    }
+}
+
 #[cfg(test)]
 fn file(name: &str) -> Option<PathBuf> {
     PROFILE.with_borrow(|dir| dir.as_ref().map(|d| d.join(name)))
