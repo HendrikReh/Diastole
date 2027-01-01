@@ -232,7 +232,7 @@ pub(super) fn bury_the_dead(
             }
         }
         // Now and then the whole body falls out of the burst and down to the ground.
-        if rendered.is_some() && flyer.is_some() && fastrand::u8(..5) < 2 {
+        if rendered.is_some() && flyer.is_some() && chance::u8(..5) < 2 {
             commands.entity(e).remove::<(Enemy, Flyer, Tied)>().insert(Fallen::new(Vec2::NEG_Y * 3.0));
             wicks.iter().filter(|(_, of)| of.parent() == e).for_each(|(w, _)| commands.entity(w).despawn());
         } else {

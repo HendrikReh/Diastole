@@ -101,6 +101,8 @@ DIASTOLE
   --mute              start silent
   --shots <dir>       save screenshots
   --every <seconds>   screenshot interval (default 5); 0 films every frame at 30 a second
+  --steady <list>     take the pictures at these seconds instead, such as 4,12.5, and exit. Every run draws the same, shows no window
+                      and leaves a note beside each picture
   --bare              hide the interface
   --bursts            show every kind of hit and explosion, on the title screen
   --quit-after <s>    exit after this many seconds, 0.1 or more
@@ -115,6 +117,7 @@ DIASTOLE
   --touch             the mouse is a finger, as on an iPhone. Goes with --size 1748x804, the iPhone lying on its side.
                       In --press, tap@437x200 taps there, and down@, move@ and up@ move a finger that stays
   --hot <seconds>     draw as an iPhone that gets hot after this many seconds. Goes with --touch
+  --graphics <name>   auto, high or fast, instead of the setting
   --uncapped          do not wait for the display, to measure speed
   --help              show this list
 ~~~

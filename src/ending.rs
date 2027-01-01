@@ -12,6 +12,7 @@ use crate::{
     audio::Sfx,
     boss::Piece,
     burst::Tint,
+    chance,
     controls::Controls,
     gift::{self, smooth, spring},
     play::{Enemy, NUMERALS, Pickup, Player, Run, Shot},
@@ -165,8 +166,8 @@ fn open(mut paint: Painter, mut end: ResMut<Epilogue>, run: Res<Run>, screen: Re
     };
     for i in 0..if won { DRIFT } else { DRIFT / 2 } {
         let (mesh, mat) = paint.art.bit(bits[i % bits.len()], Tint::Gold);
-        let from = vec3(fastrand::f32() * 2.4 - 1.2, fastrand::f32() * 2.4 - 1.2, if i % 7 == 0 { 8.0 + 2.0 * fastrand::f32() } else { 12.5 + 3.5 * fastrand::f32() });
-        paint.prop((Drift(from, fastrand::f32() * TAU), NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), below));
+        let from = vec3(chance::f32() * 2.4 - 1.2, chance::f32() * 2.4 - 1.2, if i % 7 == 0 { 8.0 + 2.0 * chance::f32() } else { 12.5 + 3.5 * chance::f32() });
+        paint.prop((Drift(from, chance::f32() * TAU), NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), below));
     }
     if !opts.bare {
         let view = paint.view(NEAR);

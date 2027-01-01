@@ -9,6 +9,7 @@ use crate::{
     art::Art,
     audio::Sfx,
     burst::Tint,
+    chance,
     controls::Controls,
     gift::{smooth, spring},
     play::NUMERALS,
@@ -90,8 +91,8 @@ fn open(mut paint: Painter, mut pod: ResMut<Pod>, settings: Res<Settings>, progr
     let fluff = if settings.world == World::Living { ["tuft", "tuft", "samara"] } else { ["tuft", "vane", "samara"] };
     for i in 0..DOWN {
         let (mesh, mat) = paint.art.bit(fluff[i % fluff.len()], Tint::Cream);
-        let from = vec3(fastrand::f32() * 2.4 - 1.2, fastrand::f32() * 2.4 - 1.2, 13.0 + 3.5 * fastrand::f32());
-        paint.prop((Fluff(from, fastrand::f32() * TAU), NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), below));
+        let from = vec3(chance::f32() * 2.4 - 1.2, chance::f32() * 2.4 - 1.2, 13.0 + 3.5 * chance::f32());
+        paint.prop((Fluff(from, chance::f32() * TAU), NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), below));
     }
 }
 

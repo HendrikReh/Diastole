@@ -8,6 +8,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ### Added
 
 - Contributors get [generated tests](docs/testing.md#generated-sequences) for trades, shield heat, scoring rights and damaged or old saves. A failure is shrunk to its shortest case and kept for later runs. The game itself has no new library.
+- Contributors can [compare pictures of two builds](docs/testing.md#comparing-pictures). The tool takes every region, guardian, boss, ship and screen at the same moments, in high and fast graphics and in the shape of an iPhone, and makes a page of what differs, of texts that are cut off and of shots that are hard to see. Test runs have `--steady` and `--graphics` for that.
 - Privacy Policy in About opens the whole policy in your browser. The game itself still never goes online.
 
 ### Changed

@@ -8,6 +8,7 @@ mod bindings;
 mod boss;
 mod burst;
 mod catalogue;
+mod chance;
 mod controls;
 mod design;
 #[cfg(test)]
@@ -40,6 +41,7 @@ mod shop;
 mod simulation;
 #[cfg(target_os = "ios")]
 mod stage;
+mod steady;
 mod storage;
 mod touch;
 mod ui;
@@ -132,11 +134,13 @@ fn main() -> AppExit {
         return refuse(why);
     }
     settings.ship = opts.ship.unwrap_or(settings.ship);
+    settings.graphics = opts.graphics.unwrap_or(settings.graphics);
     if cfg!(target_os = "ios") {
         settings.display = settings::Display::Full;
     }
     let size = opts.size.unwrap_or(settings::Display::size(1000.0));
     let film = opts.shots.is_some() && opts.every == 0.0;
+    let steady = !opts.steady.is_empty();
     let mut app = App::new();
     measure::install(&mut app, started);
     if film {
@@ -154,7 +158,11 @@ fn main() -> AppExit {
     }
     #[cfg(target_os = "ios")]
     app.add_plugins(stage::plugin);
-    app.add_plugins(DefaultPlugins.set(AssetPlugin { file_path: asset_dir(), ..default() }).set(WindowPlugin {
+    let mut plugins = DefaultPlugins.build();
+    if steady {
+        plugins = steady::plugins(plugins);
+    }
+    app.add_plugins(plugins.set(AssetPlugin { file_path: asset_dir(), ..default() }).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "DIASTOLE".into(),
                 resolution,
@@ -164,6 +172,8 @@ fn main() -> AppExit {
                 prefers_home_indicator_hidden: true,
                 prefers_status_bar_hidden: true,
                 preferred_screen_edges_deferring_system_gestures: ScreenEdge::All,
+                // Nobody watches a steady run. Without a window the display does not hold it up, and no mouse gets into it.
+                visible: !steady,
                 ..default()
             }),
             ..default()
@@ -179,8 +189,11 @@ fn main() -> AppExit {
         .add_plugins((art::plugin, scene::plugin, audio::plugin, controls::plugin, simulation::plugin, play::presentation::plugin, fx::plugin, (nerve::plugin, sea::plugin, serum::plugin), ui::plugin, regions::plugin, gift::plugin, shop::plugin, scores::plugin, (settings::plugin, setup::plugin, progress::plugin)))
         .add_plugins((shield::plugin, voice::plugin, nursery::plugin, ending::plugin, touch::plugin, handover::plugin, heat::plugin))
         .add_systems(PreUpdate, (tick.after(simulation::Phase::Input), darkroom, storage::report))
-        .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))))
-        .run()
+        .add_systems(Update, camera_roll.run_if(not(in_state(Screen::Loading))));
+    if steady {
+        steady::install(&mut app);
+    }
+    app.run()
 }
 
 fn tick(time: Res<Time>, opts: Res<Options>, settings: Res<settings::Settings>, screen: Res<State<Screen>>, halted: Res<shop::Halted>, mut c: ResMut<Clock>) {
@@ -222,7 +235,7 @@ fn darkroom(mut commands: Commands, opts: Res<Options>, policy: Res<heat::Policy
         commands.spawn((Sprite { image: handle.clone(), custom_size: Some(window.size()), ..default() }, layer.clone()));
         commands.entity(from).insert(RenderTarget::Image(ImageRenderTarget { handle, scale_factor: size.x as f32 / window.width() }));
         // The picture from the camera before fills all of this one, so this camera can skip clearing it.
-        let camera = if late { handover::keeps_its_picture(order as isize) } else { Camera { order: order as isize, ..default() } };
+        let camera = if late { handover::keeps_its_picture(order as isize) } else { Camera { order: order as isize, is_active: opts.steady.is_empty() || order < 2, ..default() } };
         commands.spawn((Camera2d, camera, Msaa::Off, layer)).id()
     };
     let finished = if policy.compact {
@@ -254,7 +267,7 @@ enum Roll {
 
 /// Unattended screenshots, timing and exit for test runs. A picture arrives some frames after it was asked for, and is lost when the game ends
 /// before. So when the time is up, no more are asked for, and the game ends once all are written.
-fn camera_roll(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, opts: Res<Options>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<measure::Frames>, mut covered: MessageReader<WindowOccluded>, target: Option<Single<&RenderTarget, With<IsDefaultUiCamera>>>, undeveloped: Query<(), With<Screenshot>>, mut roll: Local<Roll>, mut exit: MessageWriter<AppExit>) {
+fn camera_roll(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, opts: Res<Options>, pose: Option<Res<steady::Pose>>, mut since: Local<f32>, mut n: Local<u32>, mut age: Local<f32>, mut frames: Local<measure::Frames>, mut covered: MessageReader<WindowOccluded>, target: Option<Single<&RenderTarget, With<IsDefaultUiCamera>>>, undeveloped: Query<(), With<Screenshot>>, mut roll: Local<Roll>, mut exit: MessageWriter<AppExit>) {
     for c in covered.read() {
         info!("window {}", if c.occluded { "covered: the system stops drawing it" } else { "visible" });
     }
@@ -279,13 +292,18 @@ fn camera_roll(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, o
     if !matches!(*roll, Roll::Running) {
         return;
     }
+    let due = pose.map_or(*since >= opts.every, |p| p.held);
     if let (Some(dir), Some(target)) = (&opts.shots, &target)
-        && *since >= opts.every
+        && due
     {
         *since = 0.0;
         *n += 1;
         if std::fs::create_dir_all(dir).is_ok() {
-            commands.spawn(Screenshot((**target).clone())).observe(save_to_disk(dir.join(format!("shot-{:04}.png", *n))));
+            let path = dir.join(format!("shot-{:04}.png", *n));
+            commands.spawn((Screenshot((**target).clone()), steady::Exposed(path.clone()))).observe(save_to_disk(path));
+        }
+        if *n as usize == opts.steady.len() {
+            *roll = Roll::Closing(real.elapsed());
         }
     }
 }

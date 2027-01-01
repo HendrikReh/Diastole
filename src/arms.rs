@@ -8,6 +8,7 @@ use crate::{
     art::Glow,
     audio::Sfx,
     burst::{self, Weapon},
+    chance,
     input::Intent,
     design::*,
     fx::{Boom, What},
@@ -256,7 +257,7 @@ pub(crate) fn drones(
         for (id, et, mut en) in &mut enemies {
             if et.translation.truncate().distance(at) < 0.45 + en.radius
                 && en.strike(&mut commands, id, Attack::Drone(9.0 * run.nature.bite * clock.real)).landed()
-                && fastrand::f32() < 9.0 * clock.real
+                && chance::f32() < 9.0 * clock.real
             {
                 let way = et.translation.truncate() - at;
                 boom.write(Boom::hit(at + way.normalize_or_zero() * 0.45, Weapon::Burr, way, 0.8, Some(burst::of(en.kind, run.world(), run.level))).over(et.translation.z));

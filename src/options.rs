@@ -4,7 +4,7 @@ use std::{fmt::Display, ops::RangeInclusive, path::PathBuf, str::FromStr};
 
 use bevy::prelude::*;
 
-use crate::{controls, design::{Cue, GIFTS, Gift, Item}, seed::Seed, world::World};
+use crate::{controls, design::{Cue, GIFTS, Gift, Item}, seed::Seed, settings::Graphics, steady, world::World};
 
 /// The most nectar to start with. The other half of the number is for what the flight finds.
 pub const PURSE: u32 = u32::MAX / 2;
@@ -50,6 +50,10 @@ pub struct Options {
     /// Skip the flight altogether: it was won, or lost in the first level.
     pub over: Option<bool>,
     pub size: Option<(u32, u32)>,
+    /// Take pictures at these seconds of a run that is the same to the pixel every time, and end with the last one.
+    pub steady: Vec<f32>,
+    /// Instead of the setting.
+    pub graphics: Option<Graphics>,
     pub uncapped: bool,
     /// No interface, for pictures.
     pub bare: bool,
@@ -64,7 +68,7 @@ pub struct Options {
 impl Options {
     /// Nobody is at the keys, so leave their mouse alone and carry on in the background.
     pub fn unattended(&self) -> bool {
-        self.demo || !self.press.is_empty() || self.quit_after.is_some()
+        self.demo || !self.steady.is_empty() || !self.press.is_empty() || self.quit_after.is_some()
     }
 
     /// The worlds have different numbers of regions. Without `--world` the settings of the player say which one it is.
@@ -88,6 +92,8 @@ pub const HELP: &str = "DIASTOLE
   --mute              start silent
   --shots <dir>       save screenshots
   --every <seconds>   screenshot interval (default 5); 0 films every frame at 30 a second
+  --steady <list>     take the pictures at these seconds instead, such as 4,12.5, and exit. Every run draws the same, shows no window
+                      and leaves a note beside each picture
   --bare              hide the interface
   --bursts            show every kind of hit and explosion, on the title screen
   --quit-after <s>    exit after this many seconds, 0.1 or more
@@ -102,6 +108,7 @@ pub const HELP: &str = "DIASTOLE
   --touch             the mouse is a finger, as on an iPhone. Goes with --size 1748x804, the iPhone lying on its side.
                       In --press, tap@437x200 taps there, and down@, move@ and up@ move a finger that stays
   --hot <seconds>     draw as an iPhone that gets hot after this many seconds. Goes with --touch
+  --graphics <name>   auto, high or fast, instead of the setting
   --uncapped          do not wait for the display, to measure speed
   --help              show this list";
 
@@ -179,6 +186,20 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, Stop> {
             "--touch" => o.touch = true,
             "--hot" => o.hot = Some(decimal(&a, &value()?, 0.0..=DAY)?),
             "--bursts" => o.bursts = true,
+            "--steady" => {
+                o.steady = value()?.split(',').map(|at| decimal(&a, at, 0.0..=DAY)).collect::<Result<_, _>>()?;
+                if !o.steady.is_sorted_by(|a, b| a < b) {
+                    return Err(format!("{a}: expected every second to be later than the one before").into());
+                }
+            }
+            "--graphics" => {
+                o.graphics = Some(match value()?.as_str() {
+                    "auto" => Graphics::Auto,
+                    "high" => Graphics::High,
+                    "fast" => Graphics::Fast,
+                    v => return Err(format!("unknown graphics {v}").into()),
+                })
+            }
             "--size" => {
                 let v = value()?;
                 let (w, h) = v.split_once('x').ok_or(format!("{a} {v}: expected a width and a height, such as 1280x720"))?;
@@ -221,8 +242,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, Stop> {
     if o.replay.is_some() && count > 1 {
         return Err("Use --replay with a file and no other options.".to_string().into());
     }
-    if o.seed.is_some() && !o.demo {
-        return Err("--seed needs --demo or --headless".to_string().into());
+    if o.seed.is_some() && !o.demo && o.steady.is_empty() {
+        return Err("--seed needs --demo, --headless or --steady".to_string().into());
+    }
+    if !o.steady.is_empty() {
+        if o.shots.is_none() {
+            return Err("--steady needs --shots: it shows no window".to_string().into());
+        }
+        if o.quit_after.is_some() {
+            return Err("--steady ends with its last picture, and its frames say nothing about speed: omit --quit-after".to_string().into());
+        }
+        o.seed.get_or_insert(steady::SEED);
     }
     // The demo reads no settings and flies in the living world.
     if let Some(world) = o.world.or(o.demo.then(World::default)) {
@@ -250,6 +280,7 @@ mod tests {
             ("--quit-after", "0 -5 nan inf 1e40 86401"),
             ("--warp", "0 -1 nan inf 0.05 8.5"),
             ("--hot", "-1 nan inf"),
+            ("--steady", "-1 nan x 4,3 4,4 4, 86401"),
             ("--size", "1280 1280x 0x0 1280x0 63x64 -1280x720 1280.5x720 16385x720 1280x720x2 nanxnan 4294967296x720"),
             ("--press", "down 2 :down -1:down nan:down inf:down 2: 2:dwn 2:tap 2:tap@437 2:tap@nanx200 2:poke@4x2 2:down,3 2:down,,3:up"),
         ];
@@ -261,7 +292,7 @@ mod tests {
                 }
             }
         }
-        for line in ["--world moon", "--ship rock", "--gifts bark,stone", "--at tea", "--over drawn", "--seed 44", "--replay a.flight --god", "--fly", "4"] {
+        for line in ["--world moon", "--ship rock", "--gifts bark,stone", "--at tea", "--over drawn", "--seed 44", "--steady 4", "--shots s --steady 4 --quit-after 9", "--graphics best", "--replay a.flight --god", "--fly", "4"] {
             assert!(matches!(read(line), Err(Stop::Wrong(_))), "{line}");
         }
     }
@@ -317,6 +348,7 @@ mod tests {
             "--touch --size 1748x804 --hot 9 --press 2:tap@437x258,3:down@10x10,3.5:move@20.5x10,4:up@20x10",
             "--level 4 --god --press 2:accept,11:bomb",
             "--god --over won --press 5:accept,10:KeyJ,11:shield,12:back,13:sell,14:Digit1",
+            "--mute --shots s --steady 12,13.5 --graphics high --world bionic --seed 7",
             "--bold --ship burr --gifts bark,nerves --bursts",
         ] {
             assert!(read(line).is_ok(), "{line}: {:?}", read(line).err());

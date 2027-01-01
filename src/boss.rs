@@ -23,6 +23,7 @@ use crate::{
     art::Glow,
     audio::Sfx,
     burst::{self, BOSS_END, GUARDIAN_END, Make},
+    chance,
     design::*,
     fx::{Boom, Toast, What},
     play::{self, Enemy, HitPlayer, Killed, LevelThing, Player, Run, Shot, Unlit, Whirl, foe_shot, ring},
@@ -660,7 +661,7 @@ fn direct(
         *dust -= dt;
         if *dust <= 0.0 && age < entrance * 0.8 {
             *dust = 0.17;
-            boom.write(Boom::new(b.pos + Vec2::from_angle(fastrand::f32() * TAU) * (3.0 + 4.5 * fastrand::f32()), 0.5 + 0.7 * fastrand::f32()));
+            boom.write(Boom::new(b.pos + Vec2::from_angle(chance::f32() * TAU) * (3.0 + 4.5 * chance::f32()), 0.5 + 0.7 * chance::f32()));
         }
     }
     // Out of reach until it has arrived.
@@ -1146,8 +1147,8 @@ fn fall(
         // The body comes apart and sinks into the land.
         for (part, t) in &body {
             let out = (t.translation.truncate() - k.pos).normalize_or(Vec2::NEG_Y);
-            let vel = (out * (1.0 + 3.5 * fastrand::f32())).extend(1.0 + 4.0 * fastrand::f32());
-            let spin = vec3(fastrand::f32() - 0.5, fastrand::f32() - 0.5, fastrand::f32() - 0.5) * 2.4;
+            let vel = (out * (1.0 + 3.5 * chance::f32())).extend(1.0 + 4.0 * chance::f32());
+            let spin = vec3(chance::f32() - 0.5, chance::f32() - 0.5, chance::f32() - 0.5) * 2.4;
             commands.entity(part).remove::<(Prop, Link)>().insert(Falling { vel, spin });
         }
         commands.spawn((LevelThing, Wreck { age: 0.0, next: 0.0, at: k.pos, guardian: b.guardian(), made: burst::of(k.kind, b.world, b.level) }));
@@ -1188,9 +1189,9 @@ fn wrecks(mut commands: Commands, clock: Res<Clock>, mut q: Query<(Entity, &mut 
             // Faster and faster, and larger.
             let k = w.age / long;
             w.next += 0.17 - 0.09 * k;
-            let off = Vec2::from_angle(fastrand::f32() * TAU) * fastrand::f32().sqrt() * size * (0.6 + 0.6 * k);
+            let off = Vec2::from_angle(chance::f32() * TAU) * chance::f32().sqrt() * size * (0.6 + 0.6 * k);
             // On top of the body for as long as that is there.
-            boom.write(Boom::large(w.at + off, 0.7 + 0.8 * k + 0.7 * fastrand::f32(), What::Crumble(w.made)).over(1.6 * (1.0 - k)));
+            boom.write(Boom::large(w.at + off, 0.7 + 0.8 * k + 0.7 * chance::f32(), What::Crumble(w.made)).over(1.6 * (1.0 - k)));
             shake.0 = shake.0.max(0.55);
         }
     }

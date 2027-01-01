@@ -24,6 +24,7 @@ use crate::{
     audio::Sfx,
     boss::{BossDown, SpawnBoss},
     burst::{self, Weapon},
+    chance,
     input::Intent,
     design::*,
     fx::{Boom, Fallen, Toast, What},
@@ -630,7 +631,7 @@ fn hooks(
             pose.translation = vec3(0.0, 0.0, 0.25);
             pose.rotation = Quat::from_rotation_z(Vec2::Y.angle_to(way));
             pose.scale = vec3(THICK, long, THICK);
-            if b.out >= 1.0 && e.strike(&mut commands, id, Attack::Hook(bite)).landed() && fastrand::f32() < 11.0 * clock.real {
+            if b.out >= 1.0 && e.strike(&mut commands, id, Attack::Hook(bite)).landed() && chance::f32() < 11.0 * clock.real {
                 boom.write(Boom::hit(at + way.normalize_or_zero() * long, Weapon::Burr, way, 0.9, Some(burst::of(e.kind, run.world, run.level))).over(t.translation.z));
             }
         }
@@ -767,7 +768,7 @@ fn scroll(
         if run.dark() && cell.blocks() {
             for side in open_sides(&run.here().rows, run.next_row - 1, c) {
                 let turned = Quat::from_rotation_z(side as f32 * std::f32::consts::FRAC_PI_2);
-                commands.spawn((LevelThing, Fixed, Appearance::Model(EDGES[fastrand::usize(..EDGES.len())]), Transform::from_xyz(column_x(c), y, 0.0).with_rotation(turned)));
+                commands.spawn((LevelThing, Fixed, Appearance::Model(EDGES[chance::usize(..EDGES.len())]), Transform::from_xyz(column_x(c), y, 0.0).with_rotation(turned)));
             }
         }
     }
@@ -805,9 +806,9 @@ fn spawn_cell(commands: &mut Commands, run: &mut Run, cell: Cell, x: f32, y: f32
         Cell::Open => {}
         Cell::Wall | Cell::Turret | Cell::Gun => {
             let entry = world.region(region);
-            let model = entry.walls[fastrand::usize(..entry.walls.len())];
+            let model = entry.walls[chance::usize(..entry.walls.len())];
             // Quarter turns hide the repetition between the two blocks.
-            let turned = at.with_rotation(Quat::from_rotation_z(fastrand::u8(..4) as f32 * std::f32::consts::FRAC_PI_2));
+            let turned = at.with_rotation(Quat::from_rotation_z(chance::u8(..4) as f32 * std::f32::consts::FRAC_PI_2));
             commands.spawn((LevelThing, Fixed, block(), Appearance::Model(model), turned));
             if cell == Cell::Turret {
                 commands.spawn((
@@ -1115,7 +1116,7 @@ pub fn foe_shot(commands: &mut Commands, at: Vec2, vel: Vec2, ammo: Ammo) {
         Shot { vel, damage: 12.0, radius: 0.20, foe: true, homing: false, splash: 0.0, life: 9.0 },
         Whirl(ammo),
         Appearance::Shot(ammo),
-        Transform::from_translation(at.extend(0.3)).with_rotation(heading(vel) * Quat::from_rotation_z(if ammo.spin().is_some() { fastrand::f32() * 6.0 } else { 0.0 })),
+        Transform::from_translation(at.extend(0.3)).with_rotation(heading(vel) * Quat::from_rotation_z(if ammo.spin().is_some() { chance::f32() * 6.0 } else { 0.0 })),
     ));
 }
 

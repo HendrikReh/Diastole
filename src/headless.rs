@@ -293,7 +293,7 @@ mod tests {
                 bought |= matches!(frame.choice, Choice::Buy(_));
                 hurt |= original.world().resource::<Run>().hull < play::HULL;
                 let mut recorded: Frame = serde_json::from_slice(&serde_json::to_vec(&frame).unwrap()).unwrap();
-                for _ in 0..7 { fastrand::f32(); }
+                for _ in 0..7 { crate::chance::f32(); }
                 let dt = Duration::from_nanos(recorded.nanos);
                 assert_eq!(advance_by(&mut copy, dt, recorded.pause, Some(&recorded)), screen);
                 assert_eq!(observe(&mut copy, &mut traces[1], tick, screen != last, Some(&recorded)).unwrap(), frame);

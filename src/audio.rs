@@ -8,7 +8,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 
-use crate::{Clock, Options, Screen, boss::{self, Boss}, play::Run, scene::Theme, scores::Scores, settings::Settings, shop::Halted, voice::Speaking, world::World};
+use crate::{Clock, Options, Screen, boss::{self, Boss}, chance, play::Run, scene::Theme, scores::Scores, settings::Settings, shop::Halted, voice::Speaking, world::World};
 
 /// Plays `assets/audio/sfx_<name>.flac`.
 #[derive(Message, Clone, Copy)]
@@ -76,7 +76,7 @@ struct Track {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Listening>().init_resource::<Heard>().add_systems(PreStartup, load).add_systems(Update, ((choose, mix).chain(), hear.run_if(in_state(Screen::Settings)))).add_systems(PostUpdate, effects.in_set(crate::simulation::Phase::Feedback));
+    app.init_resource::<Listening>().init_resource::<Heard>().add_systems(PreStartup, load).add_systems(Update, ((choose, mix).chain(), hear.run_if(in_state(Screen::Settings).and_then(|o: Res<Options>| o.steady.is_empty())))).add_systems(PostUpdate, effects.in_set(crate::simulation::Phase::Feedback));
 }
 
 /// Every piece of music there is.
@@ -280,7 +280,7 @@ fn effects(mut commands: Commands, time: Res<Time>, settings: Res<Settings>, tal
         deck.last.insert(name, now);
         commands.spawn((
             AudioPlayer(deck.clips[name].clone()),
-            PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(gain * calm * settings.sound as f32 / USUAL), speed: 0.95 + 0.1 * fastrand::f32(), ..default() },
+            PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(gain * calm * settings.sound as f32 / USUAL), speed: 0.95 + 0.1 * chance::f32(), ..default() },
         ));
     }
 }

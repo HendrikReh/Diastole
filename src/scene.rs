@@ -33,6 +33,7 @@ use crate::{
     Clock, Screen,
     art::{Art, Flap, Glow, Pulse, Spin, Sway},
     catalogue::RegionId,
+    chance,
     design::{HALF_H, HALF_W},
     play::{Player, Run},
     sea::Sea,
@@ -627,8 +628,8 @@ fn drift(clock: Res<Clock>, run: Option<Res<Run>>, mut q: Query<(&mut Transform,
         if t.translation.y < -d.span / 2.0 {
             t.translation.y += d.span;
             if d.scatter {
-                t.translation.x = t.translation.x.signum() * (2.0 + fastrand::f32() * 13.0);
-                t.rotate_z(fastrand::f32() * std::f32::consts::TAU);
+                t.translation.x = t.translation.x.signum() * (2.0 + chance::f32() * 13.0);
+                t.rotate_z(chance::f32() * std::f32::consts::TAU);
             }
         }
     }
@@ -711,14 +712,14 @@ fn motes(
     if theme.is_changed() {
         q.iter().for_each(|(e, ..)| commands.entity(e).despawn());
         for _ in 0..50 {
-            let z = -16.0 + fastrand::f32() * 20.0;
+            let z = -16.0 + chance::f32() * 20.0;
             commands.spawn((
-                Mote(Vec3::new(fastrand::f32() - 0.5, -0.8 - fastrand::f32() * 1.6, 0.0)),
+                Mote(Vec3::new(chance::f32() - 0.5, -0.8 - chance::f32() * 1.6, 0.0)),
                 NotShadowCaster,
                 Mesh3d(art.orb.clone()),
                 art.glow(look(*theme).motes),
-                Transform::from_xyz((fastrand::f32() - 0.5) * 34.0, (fastrand::f32() - 0.5) * 34.0, z)
-                    .with_scale(Vec3::splat(0.06 + fastrand::f32() * 0.09)),
+                Transform::from_xyz((chance::f32() - 0.5) * 34.0, (chance::f32() - 0.5) * 34.0, z)
+                    .with_scale(Vec3::splat(0.06 + chance::f32() * 0.09)),
             ));
         }
         return;

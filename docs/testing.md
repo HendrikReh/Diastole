@@ -155,6 +155,36 @@ The optional `--report` adds a build digest, OS, arguments and timings for each 
 
 `DIASTOLE_METRICS=1` enables the [game markers](../src/measure.rs) in a rendered run. Startup times begin at entry to the program. The first completed update, title and first playable update per region are distinct events. Entering Title bounds asset readiness because the game waits for loading and mip generation. Main update windows hold the count, mean and maximum elapsed milliseconds, including any waits. CPU time covers all threads of the Mac process, including startup. Display intervals and GPU times come from the overlay after warmup. The input marker measures the first directional sample followed by a changed ship transform during movement. It cannot measure a physical button or a displayed pixel. Unobserved channels stay null. See the [timing decision](decisions/03.md).
 
+## Comparing pictures
+
+[scenes.py](../tools/scenes.py) takes the same pictures from two builds and shows what has changed between them. Take a set before a change and one after it:
+
+```sh
+python3 tools/scenes.py take reference
+python3 tools/scenes.py take softer-light
+python3 tools/scenes.py compare reference softer-light
+```
+
+A set covers every region, guardian, boss and ship of both worlds, all screens of the menus, the shop, gifts, both endings, bombs and the whole range of bursts, each in high and in fast graphics. Further scenes have the shape and the fast graphics of an iPhone, cool and hot, and the shape of a whole MacBook display. `list` shows them with their options and seconds. `--only boss,high/region-3` takes parts of names, `--game <program>` pictures another build with the assets beside it, and `--replace` takes a set again. Sets stay in `shots/scenes`, outside of Git. A whole one has some 400 pictures, 550 MB, and takes about nine minutes on the M4 Pro, or twice that while other programs draw. Do not build the game meanwhile: a set of two builds is refused.
+
+Every scene is a start of its own with `--steady`, which needs `--shots`. The game then shows no window, counts a sixtieth of a second for every frame, draws every chance from seed 44 and holds the world still for some frames before each picture. So the same build takes the same pictures, but for the shimmer of single pixels. Chances of looks and sounds come from [chance.rs](../src/chance.rs) for that reason: Bevy draws from the generator of `fastrand` too, whenever its threads happen to need it. A test keeps the two apart.
+
+Three things are different from normal play in such a run. The camera does without indirect drawing, because with it Bevy 0.20 loses the order of bursts that overlap. The processor finds out which lights reach what, because the graphics chip answers some frames late and a light can be missing until then. And the bars on the music page follow a made-up tune, as the sound card has a clock of its own. So these pictures cannot show a fault in any of the three.
+
+`set.json` has the revision, the hashes of program and assets, the Mac, macOS, the renderer, the scale, the graphics and the command of every scene. `compare` names every difference between those of two sets. Pictures from another Mac or macOS can differ with nothing changed in the game, so take the reference again after an update.
+
+| What `compare` reports | What it means |
+| --- | --- |
+| Places that differ | Both pictures are averaged over 4 by 4 pixels and compared in CIELAB, where equal distances look about equally far apart. A place is a tile of 32 pixels with at least six such cells that are 6 or more apart. |
+| Another light or colour all over | The mean of all cells is 1 or more apart. |
+| A new fault of a text | The game itself notes texts that leave the picture or their box, or cross another text. Faults that were there before stay listed below the picture. |
+| Shots that are hard to see | The colours of more shots than before are less than 18 away from those of the ground around them. |
+| The flight itself went another way | The ship or a shot is somewhere else, so rules, balance or random choices have changed. The picture has to look different then. Judge it by itself. |
+
+It writes a page beside the sets and ends with 1 if something needs a look. Hold a picture there to see the other one. The tool cannot say whether a change is good: that is for a person. Once the change is accepted, its set is the next reference. The name entry after a good flight is the one screen it cannot reach, because flights with test options never count.
+
+Frame times of these runs say nothing about speed, and `--steady` refuses `--quit-after`, which would print them. Use [timing trials](#timing-trials) for that. The scenes of a phone show its layout and its coarser picture, drawn by the chip of the Mac. They are no evidence for a real iPhone.
+
 ## Packaging and measurements
 
 Run these checks in the checkout with Python 3.11 or newer. The fixtures use temporary bundles, simulated build output and recorded log formats. They exercise failed staging, stale assets, mismatched versions, mixed graphics quality and incompatible phone runs offline.
@@ -261,7 +291,7 @@ Run `python3 tools/provenance.py` to recheck the existing app against `dist/Dias
 
 For balance, compare repeated seeded distributions using the current approximate kit of half the region number. The historical careful pilot loses zero to two ships per region and up to four in the last. Typical Nerve ranges are ×1.2–3 careful and ×2–5 bold. Both reach ×5 with God Mode and no kit. Treat these as references for investigation. Keep intentional differences separate from defects and compare ambiguous changes individually.
 
-For pictures fix initial state, viewpoint, input, seed and capture tick where possible. Record build, renderer, OS, window, scale and quality. Cover every region, boss, guardian, ship, major screen and intense effect in both graphics modes, plus representative touch layouts and hot rendering. Use perceptual comparisons and review meaningful changes by eye. Preserve raw evidence outside tracked assets. Measure delivery without capture.
+For pictures use [the comparison of two builds](#comparing-pictures). It fixes initial state, viewpoint, input, seed and capture tick, and records build, renderer, OS, window, scale and quality. Cover every region, boss, guardian, ship, major screen and intense effect in both graphics modes, plus representative touch layouts and hot rendering. Review what it reports by eye. Preserve raw evidence outside tracked assets. Measure delivery without capture.
 
 ## Delivery discipline
 
