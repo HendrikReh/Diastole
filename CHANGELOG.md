@@ -5,6 +5,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Changed
+
+- The iPhone version is made for iPhones only. An iPad runs it as an iPhone app.
+
 ## [0.4.2] - 2026-12-31
 
 ### Fixed

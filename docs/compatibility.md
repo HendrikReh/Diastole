@@ -38,7 +38,7 @@ Full unfinished-flight restoration is deferred. Developer recordings are version
 | Apple silicon Mac | Keep wide and full-screen behaviour. Validate 16:9, 16:10 and ultrawide with identical playable boundaries. The first production release prioritizes this M4 Pro Mac with 64 GiB. M1 with 8 GB in fast mode is a candidate floor. |
 | macOS 13 and iOS 17 | Declared packaging minima at review. Check actual deployment targets, dependencies, native startup and return from background. Advertise only verified support. |
 | iPhone landscape | First mobile distribution target. iPhone 14 is the performance reference. Exercise the smallest layout, oldest compatible physical device and recent hardware separately. |
-| iPad | Experimental until layouts, orientations, controls, performance and screenshots have separate evidence. [The current package](../tools/ios.sh) still declares both families. Xenon2-8ro.5 covers the change. |
+| iPad | Experimental until layouts, orientations, controls, performance and screenshots have separate evidence. [The package](../tools/ios.sh) declares the iPhone family alone, so an iPad runs it as an iPhone app. |
 | Other targets | Portrait phone play, Intel Mac, Windows, Linux and Android are outside the current scope. Phone controller support is a separate enhancement. |
 
 Across platforms preserve the 44 × 26 field, spawn concealment and collision geometry. Wide margins must not reveal extra threats early. Match rules, scoring, equipment, progression and difficulty. Adjust input, safe areas, font sizes, contrast and controls for the device. Exercise every menu and essential action by touch, including a distinct resale action, with no keyboard-only instructions.
