@@ -6,6 +6,8 @@ mod eligibility;
 mod lifecycle;
 mod random;
 pub mod presentation;
+#[cfg(test)]
+mod sequences;
 
 use combat::{Attack, Impact, bury_the_dead, crumble, take_hits};
 use eligibility::{Eligibility, Speeds};

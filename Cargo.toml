@@ -16,6 +16,10 @@ half = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
+# Makes up inputs for the tests and shrinks what fails. It never gets into the game.
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+
 # What copies to the clipboard knows no iPhone.
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { version = "0.20.1", default-features = false, features = ["system_clipboard"] }

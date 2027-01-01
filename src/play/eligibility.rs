@@ -3,7 +3,7 @@
 use super::{Run, Seed, World};
 use crate::{Options, progress::Progress, settings::Settings};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Eligibility {
     Full,
     ProgressOnly,

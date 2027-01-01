@@ -118,3 +118,102 @@ fn legacy_entry(world: World, line: &str) -> Option<Entry> {
     let old = !signs.contains(TODAY) && elder.is_none();
     Some(Entry { name, score: elder.unwrap_or(score), region, speed, ship, old })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::damage::{document, mostly, object};
+    use proptest::{collection::vec, prelude::{Just, Strategy, any, prop_oneof}, proptest, sample::select};
+
+    /// Names as the game keeps them, and some that it never writes.
+    fn names() -> impl Strategy<Value = String> {
+        prop_oneof![4 => "[A-Z0-9. -]{0,10}", 1 => "[A-Z]{9,13}", 1 => ".{0,12}", 1 => select(ELDERS.map(|e| e.0.to_string()).to_vec())]
+    }
+
+    fn rows(world: World) -> impl Strategy<Value = Value> {
+        let regions: Vec<_> = world.route().iter().map(|r| r.key).chain(["freed"]).map(Value::from).collect();
+        let speeds: Vec<_> = SPEEDS.into_iter().map(Value::from).chain(["mixed".into()]).collect();
+        let score = prop_oneof![any::<u32>(), 1..2000u32].prop_map(Value::from);
+        let ships = SEEDS.map(|s| Value::from(s.key())).to_vec();
+        (mostly(names().prop_map(Value::from)), mostly(score), mostly(select(regions)), mostly(prop_oneof![9 => select(speeds), 1 => any::<u8>().prop_map(Value::from)]), mostly(select(ships)), mostly(any::<bool>().prop_map(Value::from)))
+            .prop_map(|(name, score, region, speed, ship, old)| object([("name", name), ("score", score), ("region", region), ("speed", speed), ("ship", ship), ("old", old)]))
+    }
+
+    fn worlds() -> impl Strategy<Value = World> {
+        select(&World::ALL[..])
+    }
+
+    /// Whatever a table holds, the game can show it, and it comes back from the disk as it was.
+    fn sound(world: World, table: &[Entry]) {
+        assert!(!table.is_empty() && table.len() <= PLACES && table.is_sorted_by(|a, b| a.score >= b.score), "{table:?}");
+        for e in table {
+            assert!(e.score > 0 && e.name.len() <= LONGEST && e.name.chars().all(|c| WHEEL.contains(c)), "{e:?}");
+            assert!((e.speed == 0 || SPEEDS.contains(&e.speed)) && (e.region == FREED || world.by_place(e.region).is_some()), "{e:?}");
+        }
+        let (again, quality) = decode(world, &encode(world, table)).unwrap();
+        assert_eq!((again.as_slice(), quality), (table, Quality::Good));
+    }
+
+    /// Fields of tables up to 0.3 in any order, mostly the right one.
+    fn legacy_rows() -> impl Strategy<Value = String> {
+        let numbers = || prop_oneof![9 => (0..12u32).prop_map(|n| n.to_string()), 1 => "-?[0-9]{0,12}"];
+        let score = prop_oneof![4 => (0..500_000u32).prop_map(|n| n.to_string()), 1 => select(ONCE.map(|n| n.to_string()).to_vec()), 1 => ".{0,12}"];
+        let speed = prop_oneof![9 => select(SPEEDS.map(|n| n.to_string()).to_vec()), 1 => Just("0".into()), 1 => numbers()];
+        let signs = prop_oneof![Just(String::new()), "\\t\\+?[*~^]?", "\\t.{0,3}"];
+        vec(prop_oneof![9 => (score, numbers(), speed, names(), signs).prop_map(|(score, region, speed, name, signs)| format!("{score}\t{region}\t{speed}\t{name}{signs}")), 1 => ".{0,30}"], 0..14)
+            .prop_map(|rows| rows.join("\n"))
+    }
+
+    proptest! {
+        #[test]
+        fn a_damaged_table_keeps_exactly_its_sound_rows((world, text) in worlds().prop_flat_map(|w| (Just(w), document("scores", Just(w.key().into()), rows(w))))) {
+            let result = decode(world, &text);
+            if let Ok((table, quality)) = &result {
+                sound(world, table);
+                let doc: Value = serde_json::from_str(&text).unwrap();
+                let mut good: Vec<_> = doc["scores"].as_array().unwrap().iter().filter_map(|row| entry(world, row)).collect();
+                let all = good.len() == doc["scores"].as_array().unwrap().len();
+                good.sort_by_key(|e| std::cmp::Reverse(e.score));
+                good.truncate(PLACES);
+                assert_eq!(&good, table);
+                assert!(all || *quality == Quality::Partial);
+            }
+            assert!(decode(world.other(), &text).is_err(), "no table counts for the other world");
+        }
+
+        #[test]
+        fn old_tables_come_over_whole_or_not_at_all(world in worlds(), text in legacy_rows()) {
+            if let Some(table) = parse_legacy(world, &text) {
+                sound(world, &table);
+                assert!(table.len() <= text.lines().count());
+            }
+        }
+
+        /// One flight after the other, named or not, with anything a keyboard, a phone or a controller can type.
+        #[test]
+        fn a_flight_takes_one_line_and_no_more(world in worlds(), flights in vec((prop_oneof![any::<u32>(), 0..5u32, Just(420_000)], any::<proptest::sample::Index>(), select(&SPEEDS[..]), select(&SEEDS[..]), proptest::option::of((prop_oneof![".{0,14}", "[a-zäöüßæñ -]{0,14}"], vec(-1..2i32, 0..6)))), 1..20)) {
+            let mut s = Scores { world, table: defaults(world), naming: None, fresh: None, last: String::new(), keep: false, age: 0.0, dirty: false };
+            for (score, region, speed, ship, name) in flights {
+                let before = s.table.clone();
+                let entered = s.enter((score, region.get(world.route()).place, speed, ship));
+                assert_eq!(entered, score > before[PLACES - 1].score);
+                if !entered {
+                    assert_eq!(s.table, before);
+                    continue;
+                }
+                let at = s.naming.unwrap();
+                assert!(s.table[..at].iter().all(|e| e.score >= score) && s.table[at + 1..].iter().all(|e| e.score < score), "behind its equals");
+                if let Some((typed, turns)) = name {
+                    let mut name = String::new();
+                    typed.chars().for_each(|c| write(&mut name, c));
+                    turns.into_iter().for_each(|by| turn(&mut name, by));
+                    s.finish(&name);
+                }
+                let mut others = s.table.clone();
+                let new = others.remove(at);
+                assert_eq!((others.as_slice(), new.score, new.old), (&before[..PLACES - 1], score, false));
+                sound(world, &s.table);
+            }
+        }
+    }
+}

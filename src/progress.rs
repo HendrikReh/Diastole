@@ -154,7 +154,47 @@ pub fn finished_by(world: World, place: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{design::{RIDGE, TRENCH}, seed::SEEDS};
+    use crate::{design::{RIDGE, TRENCH}, seed::SEEDS, storage::damage::{document, mostly, object}};
+    use proptest::{collection::vec, prelude::{Just, Strategy, prop_oneof}, proptest, sample::select};
+    use serde_json::Value;
+
+    fn places() -> impl Strategy<Value = (World, &'static str)> {
+        select(World::ALL.into_iter().flat_map(|w| w.route().iter().map(move |r| (w, r.key))).collect::<Vec<_>>())
+    }
+
+    fn rows() -> impl Strategy<Value = Value> {
+        places().prop_flat_map(|(world, key)| (mostly(Just(world.key().into())), mostly(Just(key.into())))).prop_map(|(world, region)| object([("world", world), ("region", region)]))
+    }
+
+    /// No region counts twice, and what was read can be kept.
+    fn sound(finished: Vec<RegionId>) {
+        assert!((1..finished.len()).all(|i| !finished[..i].contains(&finished[i])), "{finished:?}");
+        let p = Progress { finished, keep: false };
+        if !p.finished.is_empty() {
+            assert_eq!(decode(&p.write()), Ok((p.finished.clone(), Quality::Good)));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn a_damaged_history_opens_only_what_it_names(text in document("finished", Just(Value::Null), rows())) {
+            if let Ok((finished, _)) = decode(&text) {
+                let doc: Value = serde_json::from_str(&text).unwrap();
+                for id in &finished {
+                    let (world, key) = World::ALL.into_iter().find_map(|w| w.route().iter().find(|r| r.id == *id).map(|r| (w.key(), r.key))).unwrap();
+                    assert!(doc["finished"].as_array().unwrap().iter().any(|row| row["world"] == world && row["region"] == key), "{key} in {world}");
+                }
+                sound(finished);
+            }
+        }
+
+        #[test]
+        fn an_old_history_comes_over_without_repeats(lines in vec(prop_oneof![9 => (places(), vec(places(), 0..5)).prop_map(|((world, key), more)| format!("{} = {key} {}", world.key(), more.iter().map(|m| m.1).collect::<Vec<_>>().join(" "))), 1 => ".{0,30}"], 0..5)) {
+            let mut p = Progress::default();
+            parse(&lines.join("\n")).into_iter().for_each(|id| _ = p.add(id));
+            sound(p.finished);
+        }
+    }
 
     #[test]
     fn only_finished_regions_are_open() {

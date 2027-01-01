@@ -205,6 +205,18 @@ For a visual check, create a scratch home and populate its [profile folder](comp
 | `a_real_shop_trades_without_a_bench_or_input_device` | Enter a scheduled stop in each world and verify a purchase and the return to flight. |
 | `storage::tests` and `settings_and_progress_survive_a_damaged_save` | Inject write failures at the backup and primary replacements, then reopen files. Check the prior copy and preserve damaged bytes. |
 
+### Generated sequences
+
+Some rules have to hold whatever comes after whatever. [proptest](https://docs.rs/proptest) makes up inputs for these and shrinks what fails to the shortest case. It is a dependency of the tests only.
+
+| Where | What it makes up, and what has to hold |
+| --- | --- |
+| [Flights](../src/play/sequences.rs) | Up to 300 trades, hits, pauses for breath, gifts, fights, shops and changes of speed or god mode, in any region. Heat, hull, breath and stock stay within their limits. No trade makes anybody richer, and a refused one changes nothing. A fight pays once. A flight that has lost its right to a score never gets it back. |
+| [Scores](../src/scores/profile.rs), [regions](../src/progress.rs) | JSON with missing, wrong and foreign values or without its end, and tables of older versions. Exactly the sound rows stay, nothing is invented or counted twice, and what was read can be saved and read again. |
+| [Settings](../src/settings.rs) | Files edited by hand. The game gets settings it can use, with one key for each action, and leaves files of a later version alone. |
+
+They run with `cargo test --locked`. Add `PROPTEST_CASES=20000` in front to try more than the usual few hundred to a thousand. Only the flights and the settings on disk have a number of their own in the source. A failure prints the shortest case and writes its seed to `proptest-regressions/`, under the name of the source file. Commit that file together with the fix: every later run starts with it. The seed only fits the generator that made it, so also write the case out as an ordinary test when it matters. After a change to a rule or a generator, break the rule on purpose once and see that a test notices.
+
 The schedule tests do not compile shaders, run a native window or simulate a physical power cut. Keep the rendered campaign and device checks separate.
 
 ## Verification tiers
@@ -241,7 +253,7 @@ Run `python3 tools/provenance.py` to recheck the existing app against `dist/Dias
 | Interrupt a boss death | Delay across multiple message rotations. Exactly one reward, transition and completion where eligible. Simulate simultaneous last-ship death. |
 | Enable God Mode only while paused | Buy in Equip and disable before resume. Assert permanent disqualification, including refunds and direct endings. |
 | Change speed while firing or breathing | Check point totals, multiplier record, both clocks, cooldowns and input edges under stalls. |
-| Generate command and save sequences | Minimize and retain failing seeds. No currency underflow, net item creation by sale, duplicate rewards, unbounded heat, regained eligibility or invalid settings. |
+| [Generate command and save sequences](#generated-sequences) | Minimize and retain failing seeds. No currency underflow, net item creation by sale, duplicate rewards, unbounded heat, regained eligibility or invalid settings. |
 | Reorder or rename content | Stable identity, old table numbers, generated links, costs, unlocks and boss behaviour remain consistent. |
 | Interrupt persistence | Fail every replacement and migration stage, restart twice, retain the last valid data and distinguish an unsupported version. |
 | Fail a load | Missing and corrupt direct and indirect assets lead to an actionable message or nonzero unattended exit. Normal slow loads finish. |

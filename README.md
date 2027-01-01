@@ -173,6 +173,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/play.rs`, `src/arms.rs` | Scrolling, waves, shots, contacts, pickups, laser, bombs and drones |
 | `src/play/combat.rs` | Armour, damage, hit flashes, credit for kills, points and drops |
 | `src/input.rs` | Held controls, presses and accumulated pointer movement for one flight update |
+| `src/play/sequences.rs` | Test-only flights of made-up commands. [What they check](docs/testing.md#generated-sequences) |
 | `src/play/random.rs` | Independent random choices for encounters, rewards, gifts, bosses and the pilot |
 | `src/replay.rs` | Versioned developer recordings and gameplay checksums |
 | `src/play/lifecycle.rs` | Ship loss and replacement, boss credit and the next destination |

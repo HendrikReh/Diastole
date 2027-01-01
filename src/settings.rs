@@ -395,6 +395,7 @@ pub fn resolution(size: (u32, u32)) -> WindowResolution {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::{collection::vec, prelude::{ProptestConfig, Strategy, prop_oneof}, proptest, sample::select};
 
     #[test]
     fn settings_and_progress_survive_a_damaged_save() {
@@ -524,6 +525,63 @@ mod tests {
         assert_eq!(s.pace(), 1.5);
         assert!(SPEEDS.contains(&Settings::default().speed));
         assert_eq!(Settings::read("speed = 255").speed, 100, "only the offered speeds count");
+    }
+
+    /// Files that somebody has edited by hand, or that a disk has damaged: known names with known, wrong and foreign values.
+    fn files() -> impl Strategy<Value = String> {
+        let mut known: Vec<String> = Settings::default().write().lines().map(String::from).collect();
+        known.extend(["own buttons = l1 l2 r1 r2", "own buttons = l1 l1 r1 r2", "key up = KeyA =", "key fire = KeyW", "button bomb = l3", "version = 1", "version = 2"].map(String::from));
+        let names: Vec<String> = known.iter().map(|l| l.split('=').next().unwrap().trim().into()).collect();
+        let values: Vec<String> = known.iter().map(|l| l.split_once('=').unwrap().1.trim().into()).collect();
+        let line = prop_oneof![
+            4 => select(known.clone()),
+            4 => (select(names.clone()), select(values)).prop_map(|(k, v)| format!("{k} = {v}")),
+            2 => (select(names.clone()), "-?[0-9]{1,12}(\\.[0-9])?").prop_map(|(k, v)| format!("{k}={v}")),
+            2 => (select(names), ".{0,12}").prop_map(|(k, v)| format!(" {k} = {v} ")),
+            1 => ".{0,40}",
+        ];
+        vec(line, 0..40).prop_map(|lines| lines.join("\n"))
+    }
+
+    proptest! {
+        #[test]
+        fn any_file_gives_settings_the_game_can_use(text in files()) {
+            let s = Settings::read(&text);
+            assert!([s.music, s.sound, s.voice, s.mouse].iter().all(|v| *v <= LOUDEST) && SPEEDS.contains(&s.speed), "{s:?}");
+            assert!((1..s.keys.len()).all(|i| bindings::assignable(s.keys[i].code) && s.keys[..i].iter().all(|k| k.code != s.keys[i].code)), "one key for one action: {:?}", s.keys);
+            for pad in [Some(s.pad), s.own].into_iter().flatten() {
+                assert!((1..pad.len()).all(|i| !pad[..i].contains(&pad[i])), "one button for one action: {pad:?}");
+            }
+            assert_eq!(Settings::read(&s.write()), s, "what was read can be kept");
+        }
+    }
+
+    proptest! {
+        // Each case writes files.
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn a_changed_setting_outlives_any_file_but_that_of_a_later_version(text in files(), backup in proptest::option::of(files())) {
+            crate::storage::scratch_profile(|dir| {
+                let file = dir.join("settings.txt");
+                std::fs::write(&file, &text).unwrap();
+                if let Some(backup) = &backup {
+                    std::fs::write(dir.join("settings.txt.bak"), backup).unwrap();
+                }
+                let later = |text: &str| {
+                    let versions: Vec<_> = text.lines().filter_map(|l| l.split_once('=')).filter(|(k, _)| k.trim() == "version").map(|(_, v)| v.trim().parse()).collect();
+                    versions.len() > 1 || versions.iter().any(|v| *v != Ok(crate::storage::VERSION))
+                };
+                let mut s = Settings::load();
+                s.step(4, 1);
+                s.save();
+                if later(&text) {
+                    assert_eq!(std::fs::read_to_string(&file).unwrap(), text, "another version left this, so it stays");
+                } else if !backup.as_deref().is_some_and(later) {
+                    assert_eq!(Settings::load(), s);
+                }
+            });
+        }
     }
 
     /// God mode lends the ships only as long as it is on.

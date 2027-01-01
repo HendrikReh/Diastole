@@ -5,6 +5,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- Contributors get [generated tests](docs/testing.md#generated-sequences) for trades, shield heat, scoring rights and damaged or old saves. A failure is shrunk to its shortest case and kept for later runs. The game itself has no new library.
+
 ## [0.4.2] - 2026-12-31
 
 ### Fixed
