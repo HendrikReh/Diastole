@@ -9,6 +9,7 @@ use crate::{
     art::Art,
     audio::Sfx,
     burst::Tint,
+    chance,
     controls::Controls,
     design::{Gift, Nature, OFFER},
     play::{Player, Run},
@@ -119,8 +120,8 @@ fn open(mut paint: Painter, mut altar: ResMut<Altar>, mut run: ResMut<Run>, mut 
     for i in 0..PETALS {
         let (mesh, mat) = paint.art.bit(JOY[i % JOY.len()], Tint::Gold);
         // A few close to the lens, most of them between the flowers and the land.
-        let z = if i % 8 == 0 { 6.5 + fastrand::f32() * 2.0 } else { 11.0 + 5.0 * fastrand::f32() };
-        let joy = Joy { from: vec3(fastrand::f32() * 2.2 - 1.1, -1.15 - 1.6 * fastrand::f32(), z), speed: 0.10 + 0.13 * fastrand::f32(), phase: fastrand::f32() * TAU };
+        let z = if i % 8 == 0 { 6.5 + chance::f32() * 2.0 } else { 11.0 + 5.0 * chance::f32() };
+        let joy = Joy { from: vec3(chance::f32() * 2.2 - 1.1, -1.15 - 1.6 * chance::f32(), z), speed: 0.10 + 0.13 * chance::f32(), phase: chance::f32() * TAU };
         paint.prop((joy, NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), below));
     }
 }

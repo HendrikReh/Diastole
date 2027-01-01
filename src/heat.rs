@@ -94,7 +94,7 @@ pub fn plugin(app: &mut App) {
     let quality = policy.initial(app.world().resource::<Settings>().graphics);
     app.insert_resource(policy).insert_resource(quality).init_resource::<Heat>();
     if policy.compact {
-        app.add_systems(PreUpdate, feel.before(crate::darkroom)).add_systems(Update, calm.run_if(state_changed::<Screen>));
+        app.add_systems(PreUpdate, feel.before(crate::darkroom)).add_systems(Update, calm.run_if(state_changed::<Screen>.and_then(|o: Res<Options>| o.steady.is_empty())));
     }
 }
 

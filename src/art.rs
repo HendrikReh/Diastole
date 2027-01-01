@@ -17,7 +17,7 @@ use bevy::{
 };
 use half::f16;
 
-use crate::{Screen, burst::Tint, design::Ammo, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, serum::Serum, shield::Membrane, heat::Policy, world::{self, World}};
+use crate::{Screen, burst::Tint, chance, design::Ammo, fx::Paint, nerve::Corona, scene::Theme, sea::{Sea, Swell}, serum::Serum, shield::Membrane, heat::Policy, world::{self, World}};
 
 const MODELS: [&str; 141] = [
     "samara", "seed_dandelion", "seed_burr", "seed_coconut", "seed_hook", "nursery", "clod", "regrowth", "mount_spines", "mount_tail", "mount_hornets", "mount_lance", "burr", "spore", "moth", "dangler", "dart",
@@ -650,7 +650,7 @@ fn find_moving_parts(mut commands: Commands, q: Query<(Entity, &Name, &Transform
             "flap" => commands.entity(e).insert(Flap(rate * std::f32::consts::TAU)),
             // Position gives every petal of a flower a different phase.
             "sway" => commands.entity(e).insert(Sway { rate: rate * std::f32::consts::TAU, phase: t.translation.x * 1.7 + t.translation.y * 2.3, rest: t.rotation }),
-            "pulse" => commands.entity(e).insert(Pulse { rate: rate * std::f32::consts::TAU, phase: fastrand::f32() * 6.0 }),
+            "pulse" => commands.entity(e).insert(Pulse { rate: rate * std::f32::consts::TAU, phase: chance::f32() * 6.0 }),
             _ => continue,
         };
     }

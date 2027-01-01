@@ -1,4 +1,4 @@
-//! A flight owns its random choices. Global draws are reserved for decorations and sound.
+//! A flight owns its random choices. Decorations and sound draw from `chance`.
 
 use fastrand::Rng;
 
@@ -26,7 +26,7 @@ impl Streams {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::Run;
+    use crate::{chance, play::Run};
 
     #[test]
     fn cosmetic_and_boss_draws_do_not_change_gifts_or_capsules() {
@@ -36,7 +36,7 @@ mod tests {
             b.random = Streams::new(seed);
             for _ in 0..50 {
                 for _ in 0..17 {
-                    fastrand::f32();
+                    chance::f32();
                     b.random.boss.f32();
                     b.random.encounter.f32();
                 }

@@ -177,6 +177,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/input.rs` | Held controls, presses and accumulated pointer movement for one flight update |
 | `src/play/sequences.rs` | Test-only flights of made-up commands. [What they check](docs/testing.md#generated-sequences) |
 | `src/play/random.rs` | Independent random choices for encounters, rewards, gifts, bosses and the pilot |
+| `src/chance.rs`, `src/steady.rs` | Chance for looks and sounds, and test runs that repeat to the pixel |
 | `src/replay.rs` | Versioned developer recordings and gameplay checksums |
 | `src/play/lifecycle.rs` | Ship loss and replacement, boss credit and the next destination |
 | `src/play/eligibility.rs` | Score and progress eligibility, flight identity and scoring at each speed |
@@ -216,6 +217,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `tools/ios.sh` | Build the prototype for an iPhone or its simulator, and start it there. Or pack it for the App Store |
 | `tools/ios/` | What Apple wants to know about privacy. The About dialog says the same |
 | `tools/measure.py`, `tools/hud.py` | Measures how long the graphics chip works on a frame, and compares variants or builds |
+| `tools/scenes.py`, `tools/scenes.html` | Takes the same pictures of every region, boss and screen from two builds, and the page that shows what changed |
 | `tools/phone.py` | Flies every region on a connected iPhone and makes a page of the results, with pictures. `tools/phone.html` is that page |
 | `tools/pages.sh` | Takes the pictures and the film for the project page (needs ffmpeg and ImageMagick) |
 | `AGENTS.md` | Rules and facts for coding agents. `CLAUDE.md` only imports it |

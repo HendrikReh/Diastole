@@ -11,6 +11,7 @@ use crate::{
     art::{Art, Flap, Glow, Pulse, Spin, Sway},
     audio::Sfx,
     burst::{self, BOSS_END, Deck, Flight, GUARDIAN_END, Make, Shape, TINTS, Tint, Weapon, force, lasts, pieces, reach},
+    chance,
     design::{BOMB_REACH, HALF_H, HALF_W, Kind},
     play::{LevelThing, Player, Run},
     scene::Theme,
@@ -211,7 +212,7 @@ pub struct Fallen {
 impl Fallen {
     /// `way` is where it was heading.
     pub fn new(way: Vec2) -> Self {
-        let turn = || (fastrand::f32() - 0.5) * 9.0;
+        let turn = || (chance::f32() - 0.5) * 9.0;
         Fallen { vel: (way.clamp_length_max(5.0) + any(1.5)).extend(-4.0), spin: vec3(turn(), turn(), turn() * 0.6) }
     }
 }
@@ -240,12 +241,12 @@ pub fn plugin(app: &mut App) {
 
 /// Somewhere within this distance.
 fn any(r: f32) -> Vec2 {
-    Vec2::from_angle(fastrand::f32() * std::f32::consts::TAU) * r * fastrand::f32().sqrt()
+    Vec2::from_angle(chance::f32() * std::f32::consts::TAU) * r * chance::f32().sqrt()
 }
 
 /// About 1, give or take.
 fn vary(by: f32) -> f32 {
-    1.0 + by * (2.0 * fastrand::f32() - 1.0)
+    1.0 + by * (2.0 * chance::f32() - 1.0)
 }
 
 /// Which way the pieces go, and how many of them.
@@ -292,8 +293,8 @@ impl Brush<'_, '_, '_> {
         // Each on a sheet of its own, so that they do not flicker through each other.
         self.decks.layer = (self.decks.layer + 1) % 40;
         let at = at + Vec3::Z * 0.001 * self.decks.layer as f32;
-        let turn = up.map_or(fastrand::f32() * std::f32::consts::TAU, |u| u.to_angle() - std::f32::consts::FRAC_PI_2);
-        let f = Flare { age: -delay, life, shape, tint, seed: fastrand::u32(..128), force, size, own: self.own };
+        let turn = up.map_or(chance::f32() * std::f32::consts::TAU, |u| u.to_angle() - std::f32::consts::FRAC_PI_2);
+        let f = Flare { age: -delay, life, shape, tint, seed: chance::u32(..128), force, size, own: self.own };
         self.commands.spawn((
             LevelThing,
             NotShadowCaster,
@@ -310,33 +311,33 @@ impl Brush<'_, '_, '_> {
             return;
         }
         self.bits -= 1;
-        let turn = Quat::from_euler(EulerRot::XYZ, fastrand::f32() * 6.0, fastrand::f32() * 6.0, fastrand::f32() * 6.0);
+        let turn = Quat::from_euler(EulerRot::XYZ, chance::f32() * 6.0, chance::f32() * 6.0, chance::f32() * 6.0);
         self.commands.spawn((LevelThing, NotShadowCaster, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::ZERO), b));
     }
 
     fn throw(&mut self, m: &Make, tint: Tint, at: Vec3, t: Throw) {
-        let first = fastrand::f32() * std::f32::consts::TAU;
+        let first = chance::f32() * std::f32::consts::TAU;
         for i in 0..t.n {
-            let name = m.bits[fastrand::usize(..m.bits.len())];
+            let name = m.bits[chance::usize(..m.bits.len())];
             let (mesh, mat) = self.art.bit(name, tint);
             // Evenly round, or most of them one way.
             let out = match t.way {
-                Some(w) => Vec2::from_angle(w.to_angle() + (fastrand::f32() - 0.5) * 2.0),
-                None => Vec2::from_angle(first + (i as f32 + 0.8 * fastrand::f32()) / t.n as f32 * std::f32::consts::TAU),
+                Some(w) => Vec2::from_angle(w.to_angle() + (chance::f32() - 0.5) * 2.0),
+                None => Vec2::from_angle(first + (i as f32 + 0.8 * chance::f32()) / t.n as f32 * std::f32::consts::TAU),
             };
             let (speed, side, life, drag) = match t.flight {
-                Flight::Spray => (t.speed * (0.35 + 0.75 * fastrand::f32()), 0.0, 0.85, 2.6),
-                Flight::Twirl => (t.speed * (0.45 + 0.45 * fastrand::f32()), t.speed * 0.75, 0.95, 2.4),
-                Flight::Drift => (t.speed * (0.20 + 0.35 * fastrand::f32()), t.speed * 0.15 * vary(1.0), 1.45, 1.6),
-                Flight::Gush => (t.speed * (0.35 + 0.95 * fastrand::f32()), 0.0, 0.95, 2.4),
+                Flight::Spray => (t.speed * (0.35 + 0.75 * chance::f32()), 0.0, 0.85, 2.6),
+                Flight::Twirl => (t.speed * (0.45 + 0.45 * chance::f32()), t.speed * 0.75, 0.95, 2.4),
+                Flight::Drift => (t.speed * (0.20 + 0.35 * chance::f32()), t.speed * 0.15 * vary(1.0), 1.45, 1.6),
+                Flight::Gush => (t.speed * (0.35 + 0.95 * chance::f32()), 0.0, 0.95, 2.4),
             };
-            let up = if t.free { 3.0 + 13.0 * fastrand::f32() } else { -1.4 * fastrand::f32() };
-            let tumble = 4.0 + 9.0 * fastrand::f32();
+            let up = if t.free { 3.0 + 13.0 * chance::f32() } else { -1.4 * chance::f32() };
+            let tumble = 4.0 + 9.0 * chance::f32();
             let light = m.weight < 5.0;
             let b = Bit {
                 vel: (out * speed + out.perp() * side).extend(up),
-                spin: (any(1.0) * tumble).extend(tumble * (fastrand::f32() - 0.5)),
-                age: -t.delay * fastrand::f32(),
+                spin: (any(1.0) * tumble).extend(tumble * (chance::f32() - 0.5)),
+                age: -t.delay * chance::f32(),
                 life: life * vary(0.35) * if t.free { 1.9 } else { 1.0 },
                 size: t.size * vary(0.35),
                 drag,
@@ -352,7 +353,7 @@ impl Brush<'_, '_, '_> {
     fn motes(&mut self, tint: Tint, at: Vec3, n: usize, speed: f32, size: f32) {
         for _ in 0..n {
             let b = Bit {
-                vel: (any(1.0) * speed).extend(-0.8 * fastrand::f32()), spin: Vec3::ZERO, age: -0.06 * fastrand::f32(), life: 0.75 * vary(0.55), size: size * vary(0.5),
+                vel: (any(1.0) * speed).extend(-0.8 * chance::f32()), spin: Vec3::ZERO, age: -0.06 * chance::f32(), life: 0.75 * vary(0.55), size: size * vary(0.5),
                 drag: 2.2, weight: 0.6, sway: 1.6, free: false,
             };
             self.bit(self.art.orb.clone(), self.art.mote(tint), at + Vec3::Z * 0.12, b);
@@ -375,9 +376,9 @@ impl Brush<'_, '_, '_> {
 
     /// The next look, and two of the three colours.
     fn next(&mut self, m: &'static Make) -> (&'static burst::Look, Tint, Tint) {
-        let look = &m.looks[self.decks.looks.draw(m.name, m.looks.len(), fastrand::usize(..1000))];
-        let i = self.decks.tints.draw(m.name, 3, fastrand::usize(..1000));
-        (look, m.tints[i], m.tints[(i + 1 + fastrand::usize(..2)) % 3])
+        let look = &m.looks[self.decks.looks.draw(m.name, m.looks.len(), chance::usize(..1000))];
+        let i = self.decks.tints.draw(m.name, 3, chance::usize(..1000));
+        (look, m.tints[i], m.tints[(i + 1 + chance::usize(..2)) % 3])
     }
 
     /// Something bursts. What is larger reaches further, lasts longer and goes off in more places.
@@ -389,17 +390,17 @@ impl Brush<'_, '_, '_> {
             self.flare(Shape::Flash, a, at, far * 0.60, 0.11 + 0.035 * size, 0.0, None, grand);
         }
         self.flare(look.0, a, at, far, life, 0.0, None, grand);
-        self.flare(look.1, b, at + (any(far * 0.20)).extend(0.01), far * (0.52 + 0.26 * fastrand::f32()), life * vary(0.15), 0.03 + 0.05 * fastrand::f32(), None, grand);
+        self.flare(look.1, b, at + (any(far * 0.20)).extend(0.01), far * (0.52 + 0.26 * chance::f32()), life * vary(0.15), 0.03 + 0.05 * chance::f32(), None, grand);
         // Not always, or every burst would look like a bubble.
-        if fastrand::f32() < if size > 1.0 { 0.6 } else { 0.3 } {
-            self.flare(Shape::Ring, if fastrand::bool() { a } else { b }, at, far * vary(0.12), life * 0.72, 0.0, None, grand);
+        if chance::f32() < if size > 1.0 { 0.6 } else { 0.3 } {
+            self.flare(Shape::Ring, if chance::bool() { a } else { b }, at, far * vary(0.12), life * 0.72, 0.0, None, grand);
         }
         for i in 0..(size * 2.0 - 1.2).max(0.0) as usize {
             let shape = if i % 2 == 0 { look.1 } else { look.0 };
-            let out = Vec2::from_angle(i as f32 * 2.4 + 5.0 * fastrand::f32()) * far * (0.30 + 0.30 * fastrand::f32());
-            self.flare(shape, if i % 3 == 0 { b } else { a }, at + out.extend(0.02), far * (0.24 + 0.18 * fastrand::f32()), life * 0.8, 0.05 + 0.055 * i as f32, None, grand);
+            let out = Vec2::from_angle(i as f32 * 2.4 + 5.0 * chance::f32()) * far * (0.30 + 0.30 * chance::f32());
+            self.flare(shape, if i % 3 == 0 { b } else { a }, at + out.extend(0.02), far * (0.24 + 0.18 * chance::f32()), life * 0.8, 0.05 + 0.055 * i as f32, None, grand);
         }
-        let way = (look.2 == Flight::Gush).then(|| Vec2::from_angle(fastrand::f32() * std::f32::consts::TAU));
+        let way = (look.2 == Flight::Gush).then(|| Vec2::from_angle(chance::f32() * std::f32::consts::TAU));
         let n = (pieces(size) as f32 * vary(0.30)) as usize;
         self.throw(m, b, at, Throw { n, speed: 5.0 + 4.5 * size.sqrt(), size: 0.80 + 0.16 * size, flight: look.2, way, free: false, delay: 0.03 * size });
         self.motes(a, at, 2 + (3.0 * size) as usize, 3.0 + 3.0 * size, 0.42);
@@ -408,20 +409,20 @@ impl Brush<'_, '_, '_> {
 
     /// A shot arrives. The weapon gives the flash, what it struck gives the splinters.
     fn hit(&mut self, at: Vec3, by: Weapon, way: Vec2, force: f32, on: &'static Make) {
-        let back = Vec2::from_angle((-way).to_angle() + (fastrand::f32() - 0.5) * 0.7);
+        let back = Vec2::from_angle((-way).to_angle() + (chance::f32() - 0.5) * 0.7);
         let shapes = by.shapes();
-        let shape = shapes[self.decks.looks.draw(by.name(), shapes.len(), fastrand::usize(..1000))];
+        let shape = shapes[self.decks.looks.draw(by.name(), shapes.len(), chance::usize(..1000))];
         let size = (0.62 + 1.15 * force) * vary(0.22);
         self.flare(shape, by.tint(), at, size, (0.15 + 0.10 * force) * vary(0.25), 0.0, Some(back), force);
         if !matches!(shape, Shape::Prick | Shape::Burr | Shape::Sizzle) {
             self.flare(Shape::Flash, by.tint(), at, size * 0.7, 0.08, 0.0, None, force);
         }
-        if fastrand::f32() < 0.25 + 0.65 * force {
-            let look = &on.looks[fastrand::usize(..on.looks.len())];
-            self.flare(look.1, on.tints[fastrand::usize(..3)], at + (way * 0.15 + any(0.15)).extend(0.0), size * (0.50 + 0.30 * fastrand::f32()), 0.28 * vary(0.3), 0.02, None, 0.0);
+        if chance::f32() < 0.25 + 0.65 * force {
+            let look = &on.looks[chance::usize(..on.looks.len())];
+            self.flare(look.1, on.tints[chance::usize(..3)], at + (way * 0.15 + any(0.15)).extend(0.0), size * (0.50 + 0.30 * chance::f32()), 0.28 * vary(0.3), 0.02, None, 0.0);
         }
-        let n = (force * 2.6 + fastrand::f32()) as usize;
-        self.throw(on, on.tints[fastrand::usize(..3)], at, Throw { n, speed: 5.5 + 4.0 * force, size: 0.36 + 0.26 * force, flight: Flight::Spray, way: Some(back), free: false, delay: 0.0 });
+        let n = (force * 2.6 + chance::f32()) as usize;
+        self.throw(on, on.tints[chance::usize(..3)], at, Throw { n, speed: 5.5 + 4.0 * force, size: 0.36 + 0.26 * force, flight: Flight::Spray, way: Some(back), free: false, delay: 0.0 });
     }
 
     /// The last of something large. After a boss, flowers open all over the healed land.
@@ -442,8 +443,8 @@ impl Brush<'_, '_, '_> {
         }
         for i in 0..if guardian { 5 } else { 11 } {
             let shape = [look.0, look.1, if machine { Shape::Weld } else { Shape::Burr }][i % 3];
-            let out = Vec2::from_angle(i as f32 * 2.4) * far * (0.25 + 0.45 * fastrand::f32());
-            self.flare(shape, m.tints[i % 3], at + out.extend(0.12), far * (0.20 + 0.14 * fastrand::f32()), life * 0.7, 0.08 + 0.07 * i as f32, None, 0.3);
+            let out = Vec2::from_angle(i as f32 * 2.4) * far * (0.25 + 0.45 * chance::f32());
+            self.flare(shape, m.tints[i % 3], at + out.extend(0.12), far * (0.20 + 0.14 * chance::f32()), life * 0.7, 0.08 + 0.07 * i as f32, None, 0.3);
         }
         // Nothing shoots any more, so the pieces may fly right past the camera.
         self.throw(m, b, at, Throw { n: pieces(size) * 3 / 2, speed: 9.0 + 2.2 * size, size: 1.3, flight: look.2, way: None, free: true, delay: 0.10 });
@@ -453,17 +454,17 @@ impl Brush<'_, '_, '_> {
         if !guardian && machine {
             // All over the land the lights go out, and what was caught below them comes into flower.
             for _ in 0..14 {
-                let spot = vec3((fastrand::f32() * 2.0 - 1.0) * HALF_W, (fastrand::f32() * 2.0 - 1.0) * HALF_H, -4.0 - 4.0 * fastrand::f32());
-                let shape = [Shape::Cells, Shape::Arc][fastrand::usize(..2)];
-                self.flare(shape, Tint::Signal(self.place.1 as u8), spot, 1.8 + 1.8 * fastrand::f32(), 1.1 * vary(0.3), 0.2 + 1.0 * fastrand::f32(), None, 0.3);
+                let spot = vec3((chance::f32() * 2.0 - 1.0) * HALF_W, (chance::f32() * 2.0 - 1.0) * HALF_H, -4.0 - 4.0 * chance::f32());
+                let shape = [Shape::Cells, Shape::Arc][chance::usize(..2)];
+                self.flare(shape, Tint::Signal(self.place.1 as u8), spot, 1.8 + 1.8 * chance::f32(), 1.1 * vary(0.3), 0.2 + 1.0 * chance::f32(), None, 0.3);
             }
         }
         if !guardian {
             for i in 0..if machine { 18 } else { 30 } {
-                let spot = vec3((fastrand::f32() * 2.0 - 1.0) * HALF_W, (fastrand::f32() * 2.0 - 1.0) * HALF_H, -4.0 - 4.0 * fastrand::f32());
+                let spot = vec3((chance::f32() * 2.0 - 1.0) * HALF_W, (chance::f32() * 2.0 - 1.0) * HALF_H, -4.0 - 4.0 * chance::f32());
                 let shape = [Shape::Bloom, Shape::Seeds, Shape::Bloom, Shape::Gills][i % 4];
                 let tint = [m.tints[i % 3], Tint::Lime, Tint::Gold, Tint::Rose][i % 4];
-                self.flare(shape, tint, spot, 1.0 + 1.5 * fastrand::f32(), 1.5 * vary(0.3), if machine { 1.0 } else { 0.35 } + 2.2 * fastrand::f32(), None, 0.0);
+                self.flare(shape, tint, spot, 1.0 + 1.5 * chance::f32(), 1.5 * vary(0.3), if machine { 1.0 } else { 0.35 } + 2.2 * chance::f32(), None, 0.0);
             }
         }
     }
@@ -494,7 +495,7 @@ impl Brush<'_, '_, '_> {
         self.flare(look.1, b, at + Vec3::Z * 0.05, BOMB_REACH * 0.66, 1.05, 0.09, None, 0.5);
         for i in 0..12 {
             let out = Vec2::from_angle(i as f32 * 2.4) * BOMB_REACH * ((i as f32 + 0.5) / 12.0).sqrt() * 0.9;
-            let shape = [Shape::Bloom, Shape::Burr, Shape::Seeds][fastrand::usize(..3)];
+            let shape = [Shape::Bloom, Shape::Burr, Shape::Seeds][chance::usize(..3)];
             self.flare(shape, m.tints[i % 3], at + out.extend(0.10), 1.5 * vary(0.4), 0.75 * vary(0.2), 0.45 * out.length() / BOMB_REACH, None, 0.0);
         }
         self.throw(m, b, at, Throw { n: 44, speed: 21.0, size: 1.15, flight: look.2, way: None, free: false, delay: 0.05 });
@@ -534,22 +535,22 @@ fn explode(mut commands: Commands, art: Res<Art>, theme: Res<Theme>, run: Option
                 // On a boss it lies above the shots, and some of those are violet too: there it is over sooner.
                 let brief = if at.z > LEVEL { 0.55 } else { 1.0 };
                 brush.flare(Shape::Ring, Tint::Violet, at, 2.05, 0.30 * brief, 0.0, None, 1.0);
-                brush.flare(if fastrand::bool() { Shape::Bloom } else { Shape::Burr }, Tint::Violet, at, 1.5 * vary(0.15), 0.34 * brief, 0.0, None, 0.0);
+                brush.flare(if chance::bool() { Shape::Bloom } else { Shape::Burr }, Tint::Violet, at, 1.5 * vary(0.15), 0.34 * brief, 0.0, None, 0.0);
                 brush.lamp(Tint::Violet, at, 0.6);
             }
             What::Spark(g) => {
                 let shapes = if g == Glow::Signal { [Shape::Arc, Shape::Weld, Shape::Cells] } else { [Shape::Burr, Shape::Splash, Shape::Prick] };
-                let shape = shapes[brush.decks.looks.draw("spark", 3, fastrand::usize(..1000))];
+                let shape = shapes[brush.decks.looks.draw("spark", 3, chance::usize(..1000))];
                 brush.flare(shape, hue(g), at, 0.80 * vary(0.25), 0.24 * vary(0.2), 0.0, None, 0.4);
             }
             What::Flower => {
-                let (shape, tint) = ([Shape::Bloom, Shape::Seeds, Shape::Bloom, Shape::Gills][fastrand::usize(..4)], [Tint::Teal, Tint::Lime, Tint::Rose, Tint::Gold][fastrand::usize(..4)]);
-                brush.flare(shape, tint, at, 0.95 * vary(0.3), 0.95 * vary(0.25), 0.25 * fastrand::f32(), None, 0.0);
+                let (shape, tint) = ([Shape::Bloom, Shape::Seeds, Shape::Bloom, Shape::Gills][chance::usize(..4)], [Tint::Teal, Tint::Lime, Tint::Rose, Tint::Gold][chance::usize(..4)]);
+                brush.flare(shape, tint, at, 0.95 * vary(0.3), 0.95 * vary(0.25), 0.25 * chance::f32(), None, 0.0);
             }
             What::Shield(from, heat) => {
                 let (out, tint) = (from.normalize_or(Vec2::Y), Tint::shield(heat));
                 let edge = at + (out * 1.8).extend(0.0);
-                brush.flare(if fastrand::bool() { Shape::Prick } else { Shape::Splash }, tint, edge, 1.5 * vary(0.2), 0.30, 0.0, Some(out), 1.0);
+                brush.flare(if chance::bool() { Shape::Prick } else { Shape::Splash }, tint, edge, 1.5 * vary(0.2), 0.30, 0.0, Some(out), 1.0);
                 brush.flare(Shape::Ring, tint, edge, 1.35 * vary(0.15), 0.32, 0.0, None, 1.0);
             }
             What::Torn => {
@@ -562,7 +563,7 @@ fn explode(mut commands: Commands, art: Res<Art>, theme: Res<Theme>, run: Option
             What::Hurt(from) => {
                 let out = from.normalize_or(Vec2::Y);
                 brush.flare(Shape::Prick, Tint::Blood, at + (out * 0.4).extend(0.0), 2.1 * vary(0.15), 0.32, 0.0, Some(out), 1.0);
-                brush.flare(if fastrand::bool() { Shape::Roots } else { Shape::Splash }, Tint::Blood, at.with_z(UNDER), 2.6 * vary(0.15), 0.55, 0.0, None, 1.0);
+                brush.flare(if chance::bool() { Shape::Roots } else { Shape::Splash }, Tint::Blood, at.with_z(UNDER), 2.6 * vary(0.15), 0.55, 0.0, None, 1.0);
                 brush.throw(burst::ship(brush.ship, world), Tint::Gold, at, Throw { n: 5, speed: 8.0, size: 0.55, flight: Flight::Spray, way: Some(out), free: false, delay: 0.0 });
                 brush.lamp(Tint::Blood, at, 0.8);
             }
@@ -688,13 +689,13 @@ fn exhaust(mut commands: Commands, clock: Res<Clock>, art: Res<Art>, player: Que
     *due = 0.022;
     let push = 1.0 + (p.vel.y / 11.0).max(-0.6) * 0.6;
     for s in [-1.0, 1.0] {
-        let life = 0.13 + 0.10 * push * fastrand::f32();
+        let life = 0.13 + 0.10 * push * chance::f32();
         commands.spawn((
             LevelThing,
             NotShadowCaster,
             Mesh3d(art.orb.clone()),
-            art.glow(if fastrand::u8(..5) == 0 { Glow::Moon } else { Glow::Amber }),
-            Bit { vel: Vec3::new((fastrand::f32() - 0.5) * 1.6, -10.0 * push, 0.0), spin: Vec3::ZERO, age: 0.0, life, size: 0.62, drag: 2.0, weight: 0.0, sway: 0.0, free: false },
+            art.glow(if chance::u8(..5) == 0 { Glow::Moon } else { Glow::Amber }),
+            Bit { vel: Vec3::new((chance::f32() - 0.5) * 1.6, -10.0 * push, 0.0), spin: Vec3::ZERO, age: 0.0, life, size: 0.62, drag: 2.0, weight: 0.0, sway: 0.0, free: false },
             Transform::from_translation(t.translation + Vec3::new(s * 0.40, -1.12, -0.05)).with_scale(Vec3::splat(0.62)),
         ));
     }

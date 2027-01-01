@@ -37,6 +37,7 @@ and sounds are made by Python scripts inside Blender 5.3, the announcer by the s
 | Build the iPhone prototype and start it in the simulator | `./tools/ios.sh sim` |
 | Pack the iPhone version for the App Store, on this Mac only. With `SIGN=store` before it Xcode changes things in the user's account at Apple, so only when asked to | `./tools/ios.sh store` |
 | Measure the GPU time of a frame, and compare variants or builds | `python3 tools/measure.py --level 5 --vs="--size 1280x720"` |
+| Take the same pictures of everything from two builds and see what changed | `python3 tools/scenes.py take reference`, later `take <name>` and `compare reference <name>` |
 | Fly every region on the connected iPhone, and compare with earlier runs | `python3 tools/phone.py --name "<what is new>"`, or only some: `--only l5,b6` |
 | List all options for test runs | `cargo run --release -- --help` |
 | Retake the project page's pictures and film | `./tools/pages.sh`, or only some: `./tools/pages.sh boss-4 shop` |
@@ -77,12 +78,14 @@ docstring says which, and `every_line_is_recorded` fails while a line is missing
    to x1.2 to x3. With `--god` and no `--kit` both get to x5.
 4. The log ends with frame times. At 1920×1080 on an M4 Pro the median is 16.7 ms, and the 99th percentile stays below 25.
    Time it only on a quiet Mac: builds and other programs that keep the CPU busy push it past 33 with nothing wrong in the game.
-5. After changes to light, shadows, materials or models, compare with before. Frame times hide a slower picture until it no longer
-   fits between two refreshes of the display, `tools/measure.py` shows it at once. Keep a copy of the old `target/release/diastole`
-   and fly both in turns: `python3 tools/measure.py --level 5 --vs="@/tmp/before/diastole"`. The first line is the new one. Rounds
-   of the same build differ by up to a fifth while other programs draw, so believe only what is clearly more than that, or add
-   `--rounds`. To find out what one thing costs, let the code ask for an environment variable of your own while you try, and switch it
-   off in one of the variants: `--vs="NO_CLOUDS=1"`.
+5. After changes to light, shadows, materials, models or layouts, compare with before. `tools/scenes.py` pictures every region,
+   boss and screen of two builds at the same moments and lists what differs: [how to read
+   it](docs/testing.md#comparing-pictures). Frame times hide a slower picture until it no longer fits between two refreshes of
+   the display, `tools/measure.py` shows it at once. Keep a copy of the old `target/release/diastole` and fly both in turns:
+   `python3 tools/measure.py --level 5 --vs="@/tmp/before/diastole"`. The first line is the new one. Rounds of the same build
+   differ by up to a fifth while other programs draw, so believe only what is clearly more than that, or add `--rounds`. To find
+   out what one thing costs, let the code ask for an environment variable of your own while you try, and switch it off in one of
+   the variants: `--vs="NO_CLOUDS=1"`.
 6. Whatever should make the game faster on a phone has to show there: `python3 tools/phone.py --name "<what is new>"`, and look at
    the pictures on the page it makes. Go by the frames per second, and where those stay the same, by the change of the fastest tenth
    of the frames, from three percent on. Two runs of the same build, over five regions, differed by up to 1.4 frames per second and
@@ -110,6 +113,8 @@ while the screen is locked. Take frame times from a run without it.
   the land. Without that, drones vanish against the ground.
 - **Two clocks.** `Clock.dt` is the world's time and slows down while the player holds their breath. `Clock.real` is the
   player's time, for the ship, its weapons and its shots. Both already contain the game speed. Menus and texts use `Time`.
+- **Chance has two sources.** What decides a flight comes from `src/play/random.rs`. What only looks or sounds comes from `src/chance.rs`, never from
+  `fastrand` itself, which Bevy shares. Otherwise pictures of `--steady` stop being comparable, and a test fails.
 - **Points go through `Run::earn`**, which multiplies them by the game speed and by `Nerve`, what daring is worth. Nectar is money and is never multiplied.
   `Run::counts` says whether a flight may enter the high scores: neither god mode nor `--god` may.
 - **The play field** is 44 by 26 units around the origin at z = 0, all that a 16:9 window shows, and the camera stands at z = 40.
