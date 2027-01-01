@@ -465,6 +465,8 @@ fn menu_cursor(menu: Res<Menu>, screen: Res<State<Screen>>, mut rows: Query<(&Ro
 // --- about --------------------------------------------------------------------
 
 const REVIEW: &str = "REVIEW BUG REPORT";
+/// What the About dialog can do, from left to right.
+const DEEDS: [&str; 3] = ["DONE", REVIEW, "PRIVACY POLICY"];
 
 #[derive(Component, Default)]
 struct Report(Option<String>);
@@ -474,7 +476,7 @@ struct Report(Option<String>);
 struct Told;
 
 fn about_panel(mut commands: Commands, art: Res<Art>, graphics: Option<Res<RenderAdapterInfo>>) {
-    commands.insert_resource(Menu { row: 0, rows: 2 });
+    commands.insert_resource(Menu { row: 0, rows: DEEDS.len() });
     commands.spawn((Panel, overlay(JustifyContent::Center), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)))).with_children(|root| {
         root.spawn(card(680.0)).insert(BackgroundColor(GLASS.with_alpha(0.97))).with_children(|c| {
             c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|head| {
@@ -498,7 +500,7 @@ fn about_panel(mut commands: Commands, art: Res<Art>, graphics: Option<Res<Rende
             c.spawn(text(about::LICENCE, 12.0, IVORY, 0.0));
             c.spawn(text(about::THANKS, 12.0, DIM, 0.0));
             c.spawn(Node { justify_content: JustifyContent::Center, column_gap: px(14), margin: UiRect::top(px(16)), ..default() }).with_children(|r| {
-                for (i, label) in ["DONE", REVIEW].into_iter().enumerate() {
+                for (i, label) in DEEDS.into_iter().enumerate() {
                     r.spawn((
                         Row(i),
                         Node { padding: UiRect::axes(px(26), px(10)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(10)), ..default() },
@@ -529,7 +531,7 @@ fn about_input(
     mut mouse: Mouse,
     mut sfx: MessageWriter<Sfx>,
     mut next: ResMut<NextState<Screen>>,
-    _main: NonSendMarker,
+    main: NonSendMarker,
 ) {
     // The buttons lie side by side.
     let go = Controls { up: input.up || input.left, down: input.down || input.right, ..*input };
@@ -546,10 +548,19 @@ fn about_input(
             };
             title.0 = REVIEW.into();
             #[cfg(target_os = "ios")]
-            let done = crate::platform::copy(&words, &_main);
+            let done = crate::platform::copy(&words, &main);
             #[cfg(not(target_os = "ios"))]
             let done = clipboard.set_text(words).is_ok();
             told.0 = if done { "Copied. Now paste it into your report." } else { "The clipboard would not take it." }.into();
+            sfx.write(Sfx(if done { "buy" } else { "deny" }));
+        }
+        Some(2) => {
+            // Its line takes the place of the preview, and nobody should copy what they cannot see.
+            let (mut title, mut preview) = report.into_inner();
+            preview.0 = None;
+            title.0 = REVIEW.into();
+            let done = crate::platform::browse(about::POLICY, &main);
+            told.0 = if done { "It opens in your browser.".into() } else { format!("Your browser would not open {}", about::POLICY.trim_start_matches("https://")) };
             sfx.write(Sfx(if done { "buy" } else { "deny" }));
         }
         Some(_) => next.set(Screen::Title),

@@ -1,4 +1,4 @@
-//! Native system facts, clipboard access, thermal state and Mac window lifetime. Scene creation stays in stage.rs.
+//! Native system facts, clipboard access, links, thermal state and Mac window lifetime. Scene creation stays in stage.rs.
 
 use bevy::{prelude::*, window::RawHandleWrapper};
 
@@ -57,6 +57,30 @@ pub fn copy(words: &str, _main: &bevy::ecs::system::NonSendMarker) -> bool {
         let _: () = msg_send![&board, setString: &*words];
     }
     true
+}
+
+/// Leaves a page to the browser. The game itself never goes online. Only from the main thread, and only because the player asked for it.
+#[cfg(target_os = "ios")]
+pub fn browse(page: &str, _main: &bevy::ecs::system::NonSendMarker) -> bool {
+    use objc2::{class, msg_send, rc::Retained, runtime::{AnyObject, Bool}};
+    let Ok(page) = std::ffi::CString::new(page) else { return false };
+    // SAFETY: The text ends with a zero and lives until NSString has copied it. Without a block nobody is told how it went.
+    unsafe {
+        let page: Option<Retained<AnyObject>> = msg_send![class!(NSString), stringWithUTF8String: page.as_ptr()];
+        let app: Option<Retained<AnyObject>> = msg_send![class!(UIApplication), sharedApplication];
+        let options: Option<Retained<AnyObject>> = msg_send![class!(NSDictionary), dictionary];
+        let (Some(page), Some(app), Some(options)) = (page, app, options) else { return false };
+        let url: Option<Retained<AnyObject>> = msg_send![class!(NSURL), URLWithString: &*page];
+        let Some(url) = url else { return false };
+        let done: Option<&block2::Block<dyn Fn(Bool)>> = None;
+        let _: () = msg_send![&app, openURL: &*url, options: &*options, completionHandler: done];
+    }
+    true
+}
+
+#[cfg(not(target_os = "ios"))]
+pub fn browse(page: &str, _main: &bevy::ecs::system::NonSendMarker) -> bool {
+    std::process::Command::new("/usr/bin/open").arg(page).status().is_ok_and(|s| s.success())
 }
 
 #[cfg(not(target_os = "ios"))]

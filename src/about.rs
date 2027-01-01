@@ -12,6 +12,8 @@ pub const COPYRIGHT: &str = "© 2026 Hendrik Reh";
 pub const LICENCE: &str = "Free for noncommercial use under the PolyForm Noncommercial License 1.0.0.";
 /// Has to stay true, and to say the same as `tools/ios/PrivacyInfo.xcprivacy` and `pages/privacy.html`.
 pub const PRIVACY: &str = "Diastole collects nothing about you and never goes online. Your scores, the names you enter and your settings are saved on this device and sent to nobody.";
+/// The whole policy. The game never fetches it, it only asks the system to show it in the browser.
+pub const POLICY: &str = "https://hendrikreh.github.io/Diastole/privacy.html";
 pub const ENGINE: &str = "Bevy 0.20.1, written in Rust";
 pub const THANKS: &str = "Bevy is open source, licensed under MIT or Apache 2.0. The announcer was recorded with Kokoro-82M, Apache 2.0.";
 
@@ -76,6 +78,12 @@ mod tests {
         for online in ["hyper", "reqwest", "ureq", "curl", "rustls", "native-tls", "openssl", "tungstenite", "quinn"] {
             assert!(!include_str!("../Cargo.lock").contains(&format!("name = \"{online}\"\n")), "{online} goes online");
         }
+    }
+
+    #[test]
+    fn the_link_leads_to_the_page_we_publish() {
+        assert!(include_str!("../pages/privacy.html").contains(&format!("<link rel=\"canonical\" href=\"{POLICY}\">")));
+        assert!(POLICY.starts_with("https://") && !POLICY.contains(['?', '#', ' ']), "the address says nothing about the player");
     }
 
     /// The package script takes these lines from this file, so they have to keep their form.

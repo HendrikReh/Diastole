@@ -56,7 +56,7 @@ echo '{"info":{"author":"xcode","version":1}}' > $icons/Assets.xcassets/Contents
 echo '{"images":[{"filename":"AppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' \
   > $icons/Assets.xcassets/AppIcon.appiconset/Contents.json
 xcrun actool $icons/Assets.xcassets --compile "$app" --app-icon AppIcon --platform $sdk --minimum-deployment-target $least \
-  --target-device iphone --target-device ipad --output-partial-info-plist $icons/icons.plist --warnings --errors > $icons/actool.log || { cat $icons/actool.log; exit 1 }
+  --target-device iphone --output-partial-info-plist $icons/icons.plist --warnings --errors > $icons/actool.log || { cat $icons/actool.log; exit 1 }
 
 # What Xcode writes into every app about itself. The App Store looks there for the version of the SDK. The game encrypts nothing. Without the
 # line that says so, Apple asks about it at every upload.
@@ -94,7 +94,7 @@ cat > "$app/Info.plist" <<P
       <key>UISceneConfigurationName</key><string>Game</string>
     </dict></array></dict>
   </dict>
-  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+  <key>UIDeviceFamily</key><array><integer>1</integer></array>
   <key>UILaunchScreen</key><dict/>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string><string>metal</string></array>
   <key>UIRequiresFullScreen</key><true/>
@@ -219,7 +219,7 @@ P
   C0 = { isa = XCConfigurationList; buildConfigurations = (D0); defaultConfigurationName = Release; };
   C1 = { isa = XCConfigurationList; buildConfigurations = (D1); defaultConfigurationName = Release; };
   D0 = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = $least; }; };
-  D1 = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = Signing; PRODUCT_BUNDLE_IDENTIFIER = $id; GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = $team; TARGETED_DEVICE_FAMILY = "1,2"; }; };
+  D1 = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = Signing; PRODUCT_BUNDLE_IDENTIFIER = $id; GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = $team; TARGETED_DEVICE_FAMILY = 1; }; };
 }; }
 P
   xcodebuild -quiet -project $asks/Signing.xcodeproj -scheme Signing -configuration Release -destination "id=$found" -derivedDataPath $asks/build \

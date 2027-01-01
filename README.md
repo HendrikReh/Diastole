@@ -147,7 +147,8 @@ enter the high scores. Esc pauses it, and from there you can end it.
 
 **About** on the title screen has the version, what the game does with your data, and Review Bug Report.
 Read the preview, then choose Copy Report if you want to share it. It includes game, system and engine versions, window size,
-graphics mode and the number of controllers. You choose where to paste it.
+graphics mode and the number of controllers. You choose where to paste it. Privacy Policy opens the
+[whole policy](https://hendrikreh.github.io/Diastole/privacy.html) in your browser. The game itself never goes online.
 
 Your high scores, settings and finished regions live in `~/Library/Application Support/Diastole`.
 The first launch after an upgrade converts older saves automatically. Keep the whole folder together when backing up.
@@ -188,7 +189,7 @@ The [engineering plan](docs/modernization.md) explains the proposed architecture
 | `src/art.rs` | Models and materials |
 | `src/burst.rs` | What everything is made of, and how it looks when it is struck or bursts, with tests |
 | `src/fx.rs`, `src/fx.wesl` | Hits and explosions: drawings of light, flying pieces and lamps; the shader that draws them |
-| `src/platform.rs` | Native system version, thermal state, phone clipboard and Mac window lifetime |
+| `src/platform.rs` | Native system version, thermal state, phone clipboard, links to the browser and Mac window lifetime |
 | `src/ui.rs`, `src/about.rs` | Title and menus; what the About dialog and the bug report say |
 | `src/regions.rs`, `src/progress.rs` | The branch with all regions; which of them the player has finished |
 | `src/ending.rs` | The screen after a flight |
