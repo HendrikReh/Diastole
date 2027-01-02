@@ -19,6 +19,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ### Fixed
 
 - Bursts that overlap, such as a bomb and what it hits, no longer change places for single frames.
+- Announcements in flight, such as BEHIND YOU and OUT OF STEP, no longer print across each other. A new one takes the first free line, on an iPhone with its larger letters, too.
 
 ## [0.4.2] - 2026-12-31
 
