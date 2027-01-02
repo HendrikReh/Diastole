@@ -65,7 +65,7 @@ pub fn install(app: &mut App) {
         .add_systems(Update, hum)
         .add_systems(Last, note);
     // With indirect drawing the graphics chip fills each batch in the order in which its threads arrive, whatever Bevy 0.20 has sorted
-    // before. Bursts that overlap would then lie in another order every time.
+    // before. Bursts stay out of batches for that reason, but edges where solid models touch would still differ every time.
     app.register_required_components::<Camera3d, NoIndirectDrawing>();
     // Every thread has chances of its own, and which one a system runs on is chance, too.
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
