@@ -67,8 +67,12 @@ enum Gauge {
 }
 #[derive(Component)]
 struct BossPanel;
+/// An announcement: for how many more seconds it shows, and how large its letters are.
 #[derive(Component)]
-struct Callout(f32);
+struct Callout {
+    left: f32,
+    size: f32,
+}
 #[derive(Component)]
 pub struct Panel;
 #[derive(Component)]
@@ -796,22 +800,35 @@ fn gauges(
     }
 }
 
-fn callouts(mut commands: Commands, time: Res<Time>, opts: Res<Options>, mut msgs: MessageReader<Toast>, mut q: Query<(Entity, &mut Callout, &mut TextColor, &mut Node)>) {
+/// Where a text this high can go: at `home`, or else as little below it as the others allow. `taken` has the top and the height of each of them.
+fn free_line(home: f32, high: f32, taken: &[(f32, f32)]) -> f32 {
+    let fits = |top: f32| taken.iter().all(|&(t, h)| top >= t + h || top + high <= t);
+    taken.iter().map(|&(t, h)| t + h).filter(|&top| top > home).chain([home]).filter(|&top| fits(top)).min_by(f32::total_cmp).unwrap_or(home)
+}
+
+fn callouts(mut commands: Commands, time: Res<Time>, opts: Res<Options>, scale: Res<UiScale>, window: Single<&Window>, mut msgs: MessageReader<Toast>, mut q: Query<(Entity, &mut Callout, &mut TextColor, &mut Node)>) {
+    // A line and the gap below it, in percent of the window. Letters are larger on a phone.
+    let high = |size: f32| size * 1.56 * scale.0 / window.height().max(1.0) * 100.0;
+    let mut taken = vec![];
     for (e, mut c, mut col, mut n) in &mut q {
-        c.0 -= time.delta_secs();
-        col.0.set_alpha((c.0 * 2.0).clamp(0.0, 1.0));
-        n.top = percent(n.top.resolve_percent() - 1.6 * time.delta_secs());
-        if c.0 <= 0.0 {
+        c.left -= time.delta_secs();
+        col.0.set_alpha((c.left * 2.0).clamp(0.0, 1.0));
+        let top = n.top.resolve_percent() - 1.6 * time.delta_secs();
+        n.top = percent(top);
+        if c.left > 0.0 {
+            taken.push((top, high(c.size)));
+        } else {
             commands.entity(e).despawn();
         }
     }
-    // Several at once line up instead of overprinting.
-    let busy = q.iter().filter(|(_, c, ..)| c.0 > 0.7).count();
-    for (line, t) in (busy..).zip(msgs.read()).filter(|_| !opts.bare) {
-        let (size, top, life) = if t.big { (27.0, 36.0, 2.6) } else { (15.0, 58.0 + 2.6 * (line % 5) as f32, 1.5) };
+    // All of them rise equally fast, so whatever is clear of the others now stays clear of them.
+    for t in msgs.read().filter(|_| !opts.bare) {
+        let (size, home, left) = if t.big { (27.0, 36.0, 2.6) } else { (15.0, 58.0, 1.5) };
+        let top = free_line(home, high(size), &taken);
+        taken.push((top, high(size)));
         commands.spawn((
             LevelThing,
-            Callout(life),
+            Callout { left, size },
             text(t.text.clone(), size, if t.big { IVORY } else { HONEY }, if t.big { 7.0 } else { 4.0 }),
             TextLayout::justify(Justify::Center),
             TextShadow { offset: Vec2::splat(2.0), color: Color::srgba(0.0, 0.0, 0.0, 0.8) },
@@ -887,6 +904,7 @@ fn pause_panel(mut commands: Commands, art: Res<Art>, run: Option<Res<Run>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::{collection::vec, prelude::{Just, ProptestConfig, any, prop_oneof}, proptest, sample::select};
 
     #[test]
     fn defeat_survives_a_pause_on_the_same_tick() {
@@ -952,5 +970,58 @@ mod tests {
         assert!(r.fps < 40, "{}", r.fps);
         (0..31).for_each(|_| r.frame(1.0 / 60.0));
         assert_eq!(r.fps, 60);
+    }
+
+    /// Shows these announcements, each so many frames after the one before, and looks at every frame for two that cross.
+    /// None of them may be missing.
+    fn announce(height: f32, larger: f32, toasts: &[(usize, bool)]) {
+        let mut app = App::new();
+        app.init_resource::<Time>().init_resource::<Options>().insert_resource(UiScale(height / 900.0 * larger)).add_message::<Toast>().add_systems(Update, callouts);
+        app.world_mut().spawn(Window { resolution: bevy::window::WindowResolution::new((height * 16.0 / 9.0) as u32, height as u32), ..default() });
+        let frame = |app: &mut App| {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs_f32(1.0 / 60.0));
+            app.update();
+            let w = app.world_mut();
+            let mut lines: Vec<(f32, f32)> = w.query::<(&Node, &TextFont)>().iter(w).map(|(n, f)| {
+                let FontSize::Px(size) = f.font_size else { panic!("not in points") };
+                // Bevy makes a line a fifth taller than its letters.
+                (n.top.resolve_percent(), size * 1.2 * larger / 9.0)
+            }).collect();
+            lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert!(lines.windows(2).all(|l| l[0].0 + l[0].1 <= l[1].0), "{lines:?} after {toasts:?}");
+            lines.len()
+        };
+        for &(wait, big) in toasts {
+            (0..wait).for_each(|_| _ = frame(&mut app));
+            app.world_mut().write_message(Toast { text: "DONE".into(), big });
+        }
+        let together = 1 + toasts[1..].iter().rev().take_while(|t| t.0 == 0).count();
+        assert!(frame(&mut app) >= together, "{toasts:?}");
+        (0..160).for_each(|_| _ = frame(&mut app));
+        assert_eq!(frame(&mut app), 0, "all of them go");
+    }
+
+    #[test]
+    fn a_new_announcement_stays_clear_of_a_younger_one() {
+        // The oldest is almost gone when the newest comes, and the one between them is still on its way up.
+        announce(720.0, 1.0, &[(0, false), (30, false), (21, false)]);
+    }
+
+    #[test]
+    fn announcements_go_back_to_the_first_line() {
+        assert_eq!(free_line(58.0, 2.6, &[]), 58.0);
+        assert_eq!(free_line(58.0, 2.6, &[(58.0, 2.6)]), 60.6);
+        assert_eq!(free_line(58.0, 2.6, &[(60.7, 2.6)]), 58.0, "above a younger one");
+        assert_eq!(free_line(58.0, 2.6, &[(57.0, 2.6), (61.0, 2.6)]), 61.0 + 2.6, "too narrow between the two");
+    }
+
+    proptest! {
+        // Each case is a flight of up to twenty seconds.
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        #[test]
+        fn announcements_never_cross(toasts in vec((prop_oneof![Just(0), 1..100usize], any::<bool>()), 1..12), height in select(vec![402.0, 720.0, 1080.0]), larger in select(vec![1.0, 1.9])) {
+            announce(height, larger, &toasts);
+        }
     }
 }

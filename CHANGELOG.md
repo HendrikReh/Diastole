@@ -15,6 +15,10 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - The options for test runs are checked before the game starts or opens a save. A wrong one ends the start with a line that names the option and what it takes, such as `--kit 2.7: expected a whole number from 0 to 4`. That goes for fractions of levels, negative times, `nan`, a region the world does not have, a missing value and an unknown press, which all used to be bent into something else or ignored. `--help` counts as a success.
 - The iPhone version is made for iPhones only. An iPad runs it as an iPhone app.
 
+### Fixed
+
+- Announcements in flight, such as BEHIND YOU and OUT OF STEP, no longer print across each other. A new one takes the first free line, on an iPhone with its larger letters, too.
+
 ## [0.4.2] - 2026-12-31
 
 ### Fixed
