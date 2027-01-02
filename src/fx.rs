@@ -4,7 +4,7 @@
 //! a lamp that lights up what is near. The squares lie below the enemies' shots and the ship, so that they hide neither. Only on
 //! walls and bosses they lie above both, or those would hide them: there they are fainter, short, and never in the colour of the shots.
 
-use bevy::{asset::embedded_asset, light::NotShadowCaster, mesh::MeshTag, prelude::*, render::render_resource::{AsBindGroup, ShaderType}, shader::ShaderRef};
+use bevy::{asset::embedded_asset, light::NotShadowCaster, mesh::MeshTag, prelude::*, render::{batching::NoAutomaticBatching, render_resource::{AsBindGroup, ShaderType}}, shader::ShaderRef};
 
 use crate::{
     Clock, Options, Screen,
@@ -298,6 +298,9 @@ impl Brush<'_, '_, '_> {
         self.commands.spawn((
             LevelThing,
             NotShadowCaster,
+            // Bevy 0.20 sorts them by distance, but the graphics chip then fills a batch in the order in which its threads arrive. Those that
+            // overlap would change places for single frames.
+            NoAutomaticBatching,
             Mesh3d(self.art.square.clone()),
             MeshMaterial3d(self.art.paint.clone()),
             f.tag(),
